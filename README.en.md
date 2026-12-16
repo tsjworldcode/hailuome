@@ -1,0 +1,222 @@
+# Hailuome — Self-hosted Decentralized Social Network on Cloudflare Workers
+
+**English** | [简体中文](./README.md)
+
+> **Run your own Personal Social Node inside your Cloudflare account.**
+>
+> Hailuome is a **Decentralized Social Network** and **Self-hosted Social Network** designed for individuals and independent communities. It runs as a **Serverless Social Platform** on Cloudflare Workers — Worker A (private write layer) + Worker B (public read layer) + Pages frontend — with D1 and KV storing your posts, follows, direct messages, and group chats. No VPS to maintain; it is effectively your own **private social server** on a serverless stack.
+>
+> All node data stays in your own Cloudflare account. The project maintainers cannot access it.
+
+- **Data ownership**: posts, follows, direct messages, and group chats live in your Cloudflare D1 / KV.
+- **Separated read/write layers**: Worker A handles owner writes and authentication and is never exposed publicly; Worker B is the only public read entry point for followers and other nodes.
+- **Low operational overhead**: built on Cloudflare Workers, D1, KV, and Pages. No VPS to maintain (you still configure GitHub and Cloudflare).
+- **Open source**: licensed under AGPL-3.0-only. Contributions, deployment feedback, and testing are welcome.
+
+---
+
+## Screenshots
+
+<p align="center">
+  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/login.png">
+    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/login.png" alt="Hailuome Chinese owner login — self-hosted social platform" width="340" />
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/login.en.png">
+    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/login.en.png" alt="Hailuome English owner login — personal social node" width="340" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/home.png">
+    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/home.png" alt="Hailuome home timeline — decentralized social network feed" width="880" />
+  </a>
+</p>
+
+<p align="center"><sub>Chinese login / English login / Home timeline (click an image to open the full-size screenshot)</sub></p>
+
+> These are real screenshots of the running app. More UI screenshots and a public read-only demo node will be added later; please treat the running app as the source of truth.
+
+---
+
+## What you get
+
+| Area | Capabilities |
+|---|---|
+| Core social | Create / delete posts (text + images), follow / unfollow, timeline, likes, replies, bookmarks, drafts, offline support, PWA |
+| Private messaging | 1:1 end-to-end encrypted DMs (mutual followers), end-to-end encrypted group chats (Gossip-tree relay), group membership and approval management, 1:1 voice calls (WebRTC, optional Cloudflare TURN) |
+| Privacy and access control | Five read-protection modes (`public-read` / `token-required` / `following-only` / `mutual-only` / `owner-only`), blocklists, token revocation, TOTP 2FA |
+| Data and security | Ed25519 post signatures, follower tokens with 24h TTL and revocation, Worker A never public, node export / import migration |
+| Owner tools | Private notes (owner-only, optional E2EE), interest-based ranking with explanations, media storage routing (KV / R2 / B2 / Filebase) |
+| Discovery and federation | Register via the Hailuo Registry, exact handle lookup, daily sync, official posts and global blocklist delivery; nodes read each other directly from Worker B |
+
+> End-to-end encryption covers DM and group-chat message content; the server only forwards and stores ciphertext. This project has **not** completed an independent third-party security audit. See [Security and privacy](#security-and-privacy).
+
+---
+
+## Architecture and trust boundaries
+
+```mermaid
+flowchart LR
+  Owner[Owner browser] --> Pages[Cloudflare Pages / Owner Gateway]
+  Pages -->|Service Binding + HMAC| A[Worker A private write layer]
+  A --> D1[(D1 authoritative data)]
+  A --> KV1[(KV cache / state)]
+  A -->|signed requests| Registry[Hailuo Registry]
+
+  Follower[Followers / other nodes] --> B[Worker B public read layer]
+  B --> KV2[(posts / images / state KV)]
+  OtherNode[Other nodes] --> B
+```
+
+- **Worker A is the private write layer**: it handles owner login, posting, follows, token issuance, and blocklists. Its address is never written to public docs, CORS, or the registry. Owner write requests go from Pages Functions (Owner Gateway) to Worker A over a Cloudflare Service Binding with HMAC.
+- **Worker B is the only public entry point**: followers and other nodes read posts, images, and state through Worker B. Worker B does not bind D1.
+- **The registry is an external dependency**: it provides node discovery, registration, handle lookup, official content, and related services, but does not keep an authoritative copy of node posts. Nodes read other nodes directly from their Worker B endpoints.
+- **Not ActivityPub**: this is not an ActivityPub or AT Protocol implementation and does not interoperate with Mastodon, Bluesky, etc. out of the box.
+- **Not "zero centralization"**: nodes connect through the Hailuo Registry and the node protocol. If the registry is unavailable, local data and direct reads between known nodes still work, but registration, lookup, and other registry-dependent features are affected.
+
+---
+
+## Quick start (GitHub Actions)
+
+The first deployment must use **GitHub Actions**. It automatically creates D1 / KV / Pages resources and deploys Worker A, Worker B, and the frontend. Button-based one-click deploy templates do not create these resources and will fail on first run.
+
+### Prerequisites
+
+- A **GitHub account** (fork this repository)
+- A **Cloudflare account** (Free Tier is enough; using a separate account from the official registry is recommended to avoid shared quotas and permission boundaries)
+- A Cloudflare API Token with at least **Edit Cloudflare Workers**, **D1 Edit**, **Workers KV Storage Edit**, **Cloudflare Pages Edit**, and **Account Settings Read**. Add **Realtime Admin** if you want automatic TURN key creation, and **Workers R2 Storage Edit** if you want optional R2 media storage.
+
+### Five steps
+
+1. **Fork this repository** to your GitHub account.
+2. In your fork, open **Settings → Secrets and variables → Actions** and add:
+
+   | Secret | Required | Purpose |
+   |---|---|---|
+   | `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare API Token |
+   | `OWNER_SEED_PASSWORD` | ✅ (first deploy) | Initial owner password: at least 8 characters and must include both letters and digits. Only written when the owner table is empty; an existing owner is never overwritten. Missing or weak passwords abort the first deployment |
+   | `OWNER_SEED_USERNAME` | Optional | Initial owner login name (defaults to `admin`; change username and password after first login) |
+   | `CLOUDFLARE_ACCOUNT_ID` | ✅ | Cloudflare Account ID (shown on the right side of the dashboard); configure it before deploying |
+   | `WORKER_SECRETS_JSON` | Optional | Custom Worker secrets (JSON object); generated automatically on first deploy if omitted |
+   | `REGISTRY_URL` | Optional | Override the default registry URL |
+   | `TURN_KEY_ID` / `TURN_KEY_SECRET` | Optional | Reuse existing TURN credentials; first deploy can also create them automatically |
+   | `GH_SECRETS_TOKEN` | Optional | Persists an auto-created TURN key back into repository Secrets |
+
+3. Open **Actions → Deploy hailuome → Run workflow** in your fork and run the `main` branch.
+4. Wait about 10–20 minutes (first-time resource creation is slow). When it finishes, open the run's **Summary** to get the Worker B public URL, Pages URL, and placeholder handle.
+5. Open the Pages URL and sign in with your `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD`. Change your username and password when prompted, then register with the registry in Settings.
+
+> **The Worker A address is never shown in the Summary, logs, or public docs** (private write layer; owner writes go through the Pages Owner Gateway).
+>
+> Re-running the workflow is idempotent: existing D1 / KV / Pages resources, owner credentials, and live secrets are not deleted or reset.
+
+Full deployment guide (currently in Chinese): **[docs/deploy-github-actions.md](./docs/deploy-github-actions.md)**. Local PowerShell deployment: **[docs/部署指南.md](./docs/部署指南.md)**. Technical reference: **[docs/deploy.md](./docs/deploy.md)**.
+
+---
+
+## Free tier and real costs
+
+The following reflects Cloudflare's Free plan limits **checked in December 2026**. Always verify with the [Cloudflare pricing docs](https://developers.cloudflare.com/workers/platform/pricing/) and your account dashboard:
+
+| Resource | Free plan limits (daily unless noted) |
+|---|---|
+| Workers | ~100,000 requests/day; limited CPU time |
+| D1 | ~5,000,000 rows read/day, 100,000 rows written/day; ~5 GB total storage (account-level) |
+| KV | ~100,000 reads/day, 1,000 writes/day; ~1 GB total storage (account-level) |
+| Pages | Free static requests and bandwidth with limited builds |
+| R2 / TURN | Optional add-ons; usage beyond free allowances may incur charges. Basic deployment works without them |
+
+- The project is designed around the Free Tier: counters, rate limits, sessions, and other per-request writes use D1 instead of burning the 1,000/day KV write limit.
+- A node uses several D1 databases and KV namespaces. **Use one dedicated Cloudflare account per node**, not the same account as the official registry.
+- Do not read this as "free forever" or "unlimited": actual cost depends on node activity and optional features such as R2 and TURN.
+
+---
+
+## FAQ
+
+**How is Hailuome different from Mastodon / GoToSocial?**  
+Hailuome runs on Cloudflare Workers / D1 / KV / Pages with no VPS to maintain and separates a private write layer from a public read layer. It is not an ActivityPub implementation and does not interoperate with Mastodon or Bluesky by default.
+
+**What happens if the registry goes down?**  
+Your node data remains in your Cloudflare account, and content pulls between already-followed nodes can continue directly against each other's Worker B. Registry-dependent features such as new node registration, handle lookup, official content, and recommendations are affected. Running your own registry is outside this repository.
+
+**Why can't Worker A be public?**  
+Worker A is the private write layer with owner write access and signing keys. Exposing its address expands the attack surface and breaks read/write isolation. Only Worker B is public; owner writes go through the Pages Owner Gateway, a Service Binding, and HMAC.
+
+**Does deployment cost money?**  
+Basic deployment targets Cloudflare's Free Tier, but you need your own GitHub and Cloudflare accounts and must stay within the free limits above. Optional R2 or TURN usage beyond free allowances may cost money.
+
+**Are DMs and group chats really end-to-end encrypted?**  
+Message content is encrypted in the browser and the server only forwards and stores ciphertext. The project has not yet been independently audited; do not advertise it as "absolutely secure".
+
+**Can I migrate or export my node data?**  
+Yes. Node export / import migration is supported, including a staged cutover flow. See the migration and deployment docs under `docs/`.
+
+**I forgot to set a password on the first deployment.**  
+The first deployment requires `OWNER_SEED_PASSWORD` with sufficient strength; otherwise the seed step aborts with an error. After deployment, use `scripts/reset-owner-login.ps1` to explicitly reset credentials (it rotates the salt, so the old wrapped vault must be rebuilt).
+
+---
+
+## Security and privacy
+
+- Worker A is never public; followers and external nodes read only from Worker B.
+- Follower access uses Ed25519 follower tokens (24h TTL) with blocklist revocation; posts carry Ed25519 signatures for verification.
+- DM and group-chat content is end-to-end encrypted; the server only forwards and stores ciphertext.
+- Logs and examples never contain real IP addresses, email addresses, tokens, node handles, or Worker A addresses.
+- This project has not completed an independent third-party security audit; do not treat design goals as audit results.
+- For security issues, read [SECURITY.md](./SECURITY.md) and report privately through GitHub Security. Do not open a public issue.
+
+---
+
+## Local development and checks
+
+```bash
+npm ci
+npm run typecheck
+npm run dev:worker-a     # default port 8787
+npm run dev:worker-b     # default port 8788
+npm run dev:web          # default port 4321
+```
+
+Apply local D1 migrations to the relevant binding:
+
+```bash
+npm exec -- wrangler d1 migrations apply IDENTITY_DB --local --config apps/worker-a/wrangler.toml
+```
+
+The public repository ships four read-only deployment contract checks that never call Cloudflare:
+
+```bash
+npm run test:deploy-github-actions
+npm run test:ed25519-key-consistency
+npm run test:deploy-config-consistency
+npm run audit:deploy-shell-hazards
+```
+
+Repository layout:
+
+```text
+apps/worker-a/     # Private write layer: posts, follows, tokens, blocklists, Cron
+apps/worker-b/     # Public read layer: posts, images, follower tokens, federation reads
+web/               # Astro + Preact frontend; functions/ is the owner write gateway
+packages/          # Shared libraries: crypto / types / utils / otel / registry-protocol
+scripts/           # Deployment and gate scripts
+docs/              # Deployment, API contracts, troubleshooting
+```
+
+---
+
+## Contributing
+
+- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before submitting.
+- First-time PRs must confirm the [Contributor License Agreement (CLA)](./.github/CLA.md).
+- Cloudflare developers and self-hosting enthusiasts are welcome to try it, report deployment issues, and contribute improvements.
+
+## License
+
+This project is licensed under **AGPL-3.0-only**. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
+
+- Self-hosting, modification, and commercial use are allowed under the AGPL.
+- If you run a modified version as a network service, you must offer the corresponding source to its users (AGPL §13).
+- Closed-source commercial use or closed-source hosted services require a separate [commercial license](./COMMERCIAL_LICENSE.md).
