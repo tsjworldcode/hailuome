@@ -43,7 +43,7 @@
 
 | Area | Capabilities |
 |---|---|
-| Core social | Create / delete posts (text + images), follow / unfollow, timeline, likes, replies, bookmarks, drafts, offline support, PWA |
+| Core social | Create / edit / delete posts (text + images), follow / unfollow, timeline, likes, replies, bookmarks, drafts, offline support, PWA |
 | Private messaging | 1:1 end-to-end encrypted DMs (mutual followers), end-to-end encrypted group chats (Gossip-tree relay), group membership and approval management, 1:1 voice calls (WebRTC, optional Cloudflare TURN) |
 | Privacy and access control | Five read-protection modes (`public-read` / `token-required` / `following-only` / `mutual-only` / `owner-only`), blocklists, token revocation, TOTP 2FA |
 | Data and security | Ed25519 post signatures, follower tokens with 24h TTL and revocation, Worker A never public, node export / import migration |
