@@ -32,6 +32,8 @@ const LK = {
   FOLLOWER_TOKEN_EXPIRES_AT: 'hailuo:follower-token-expires-at',
   /** localStorage only：粉丝 Token 是否跨会话保留（'on' | 'off'，默认 off → sessionStorage） */
   FOLLOWER_TOKEN_REMEMBER: 'hailuo:follower-token-remember',
+  /** localStorage only：最近一次成功登录的站主用户名，仅用于登录页预填（改名后避免仍用旧用户名） */
+  LAST_LOGIN_USERNAME: 'hailuo:last-login-username',
   /**
    * localStorage：本节点写层地址（§F-02 红线：不从 env 注入，由用户登录后在 M7-5 设置页手动填写）。
    * JS 标识符与 storage key 都故意避开 `WORKER_A_URL` 与 `worker-a` 字面量，
@@ -117,6 +119,31 @@ export function setOwnerJwt(jwt: string): void {
 export function clearOwnerJwt(): void {
   if (typeof window === 'undefined') return;
   window.sessionStorage.removeItem(SK.OWNER_JWT);
+}
+
+/**
+ * 最近一次成功登录的站主用户名（仅登录页预填，不是凭证）。
+ * 退出登录不清除：站主在设置页改过登录名后，下次打开登录页自动带入新名，避免仍用旧名登录失败。
+ */
+export function getLastLoginUsername(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (window.localStorage.getItem(LK.LAST_LOGIN_USERNAME) ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+/** 登录成功 / 改名后记住登录名，供登录页预填 */
+export function saveLastLoginUsername(username: string): void {
+  if (typeof window === 'undefined') return;
+  const normalized = username.trim();
+  if (!normalized) return;
+  try {
+    window.localStorage.setItem(LK.LAST_LOGIN_USERNAME, normalized);
+  } catch {
+    // storage 不可用时忽略：仅预填便利，不影响登录
+  }
 }
 
 /**

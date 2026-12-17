@@ -10,7 +10,7 @@ import type { VNode } from 'preact';
 import type { ComponentChildren } from 'preact';
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
-import { getOwnerJwt, resolveWorkerAUrl } from '../lib/auth';
+import { getOwnerJwt, getLastLoginUsername, resolveWorkerAUrl } from '../lib/auth';
 import { ApiError, getErrorMessage } from '../lib/errors';
 import {
   loginOwner,
@@ -86,6 +86,11 @@ async function bootstrapSession(options: { readonly silent?: boolean } = {}): Pr
   }
   sessionInfo.value = null;
   phase.value = 'login';
+  // 预填最近一次登录 / 改名后的新用户名（改名后若仍用旧用户名会一直 AUTH_INVALID）
+  if (!usernameInput.value) {
+    const remembered = getLastLoginUsername();
+    if (remembered) usernameInput.value = remembered;
+  }
 }
 
 async function handleSubmit(e: Event): Promise<void> {

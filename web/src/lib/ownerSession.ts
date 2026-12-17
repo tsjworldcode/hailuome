@@ -10,6 +10,7 @@ import {
   clearWorkerAUrl,
   getOwnerJwt,
   resolveWorkerAUrl,
+  saveLastLoginUsername,
   setOwnerJwt,
   setWorkerAUrl,
   stripTrailingSlash,
@@ -44,6 +45,12 @@ export interface LoginOwnerInput {
   readonly totpCode?: string;
   /** M12-1：或恢复码 */
   readonly recoveryCode?: string;
+  /**
+   * 改密后静默重登专用：只签发新 JWT / 刷新身份，不执行 ensureVault 自动重建与 DM/笔记 hydrate。
+   * 此时保险箱外层仍是旧密码包裹，若在这里 ensureVault 会误判不可恢复并换掉 vault 主密钥，
+   * 导致旧私信/群密钥永久解不开；交由改密流程继续用旧材料重包外层。
+   */
+  readonly skipVaultBootstrap?: boolean;
 }
 
 const OWNER_SESSION_HANDLE_KEY = 'hailuo:owner-handle';
@@ -212,6 +219,7 @@ export async function loginOwner(input: LoginOwnerInput): Promise<OwnerSession> 
     ...(input.recoveryCode ? { recoveryCode: input.recoveryCode } : {}),
   });
   setOwnerJwt(result.token);
+  saveLastLoginUsername(username);
   setDmKekMaterial(passwordHash);
   if (result.session_id) {
     const { setStoredOwnerSessionId } = await import('./ownerUnreadStore');
@@ -221,38 +229,40 @@ export async function loginOwner(input: LoginOwnerInput): Promise<OwnerSession> 
   const authed = createWorkerAClient({ baseUrl, getJwt: () => result.token });
   const me = await authed.getMe();
   writeCachedOwnerIdentity(me);
-  try {
-    // M-VAULT-3/5：先打开保险箱；DM 新建 wrap 依赖 vault，失败时旧包裹仍可尝试 password 解
-    await ensureVault(authed, passwordHash);
-    setVaultUnlockFailed(false);
-  } catch (err) {
-    // VAULT-REPAIR-AUTO：旧外层与当前凭证不匹配（重部署/凭证重播种换 salt）时，
-    // 旧外层已不可恢复；直接静默重建，站主无需理解或点击。失败才在设置页留一个重试入口。
-    if (err instanceof VaultUnrecoverableError) {
-      try {
-        await rebuildVaultOuter(authed, passwordHash);
-        setVaultUnlockFailed(false);
-      } catch {
-        setVaultUnlockFailed(true);
-      }
-    } else {
-      // 网络/API 抖动：不重建（可能只是暂时读不到），保持静默
+  if (!input.skipVaultBootstrap) {
+    try {
+      // M-VAULT-3/5：先打开保险箱；DM 新建 wrap 依赖 vault，失败时旧包裹仍可尝试 password 解
+      await ensureVault(authed, passwordHash);
       setVaultUnlockFailed(false);
+    } catch (err) {
+      // VAULT-REPAIR-AUTO：旧外层与当前凭证不匹配（重部署/凭证重播种换 salt）时，
+      // 旧外层已不可恢复；直接静默重建，站主无需理解或点击。失败才在设置页留一个重试入口。
+      if (err instanceof VaultUnrecoverableError) {
+        try {
+          await rebuildVaultOuter(authed, passwordHash);
+          setVaultUnlockFailed(false);
+        } catch {
+          setVaultUnlockFailed(true);
+        }
+      } else {
+        // 网络/API 抖动：不重建（可能只是暂时读不到），保持静默
+        setVaultUnlockFailed(false);
+      }
     }
-  }
-  try {
-    await purgeLegacyDmIdbStores();
-    await hydrateDmWrappedIdentity(authed, passwordHash);
-    await hydrateDmWrappedKeys(authed, passwordHash);
-    await hydratePrivateNotesMasterKey(authed, passwordHash);
-  } catch {
-    // 私信 / 私有记录 hydrate 失败不阻断登录
-  }
-  try {
-    // M-VAULT-7：旧 password 包裹迁 vault；单类失败跳过，不阻断登录
-    await migrateLegacyWrapsToVault(authed, passwordHash);
-  } catch {
-    // 迁移失败可下次登录再试
+    try {
+      await purgeLegacyDmIdbStores();
+      await hydrateDmWrappedIdentity(authed, passwordHash);
+      await hydrateDmWrappedKeys(authed, passwordHash);
+      await hydratePrivateNotesMasterKey(authed, passwordHash);
+    } catch {
+      // 私信 / 私有记录 hydrate 失败不阻断登录
+    }
+    try {
+      // M-VAULT-7：旧 password 包裹迁 vault；单类失败跳过，不阻断登录
+      await migrateLegacyWrapsToVault(authed, passwordHash);
+    } catch {
+      // 迁移失败可下次登录再试
+    }
   }
   return profileToSession(me, result.legacy_mode === true);
 }

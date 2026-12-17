@@ -616,7 +616,9 @@ export function Messages() {
       setError(
         err instanceof DmDeliveryFailedError || err instanceof ApiError
           ? err.message
-          : t('messagesSendFailed'),
+          : err instanceof Error && err.message
+            ? err.message
+            : t('messagesSendFailed'),
       );
     }
   }
@@ -992,7 +994,13 @@ export function Messages() {
         setPendingDm((prev) =>
           prev.map((p) => (p.tempId === tempId ? { ...p, status: 'failed' } : p)),
         );
-        setError(err instanceof ApiError ? err.displayMessage : t('messagesSendFailed'));
+        setError(
+          err instanceof ApiError
+            ? err.displayMessage
+            : err instanceof Error && err.message
+              ? err.message
+              : t('messagesSendFailed'),
+        );
       }
     }
   }

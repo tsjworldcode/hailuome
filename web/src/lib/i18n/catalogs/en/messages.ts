@@ -303,7 +303,7 @@ export default {
   messagesImagePendingAlt: 'Image preview before send',
   messagesImageTooLarge: 'Image must be 10 MB or smaller',
   messagesImageTypeInvalid: 'Only image files are supported',
-  messagesLegacyIdentityWarning: 'This node has a DM public key but no cloud identity backup; DMs are unavailable. Go to Settings → DM & privacy and regenerate and back up the DM identity.',
+  messagesLegacyIdentityWarning: 'Your DM identity key is unavailable (no cloud backup, or the old key cannot be unlocked after a password/credential change), so DMs cannot be sent or received. Go to Settings → DM & privacy and click "Regenerate and backup DM identity"; new messages will work after regeneration, while old messages stay unreadable.',
   messagesListCount: '{count} total',
   messagesLoadFailed: 'Failed to load direct messages',
   messagesLoading: 'Loading direct messages…',

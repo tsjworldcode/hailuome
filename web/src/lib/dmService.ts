@@ -279,14 +279,25 @@ export async function hydrateDmWrappedIdentity(
 
   const remote = await client.getDmWrappedIdentity();
   if (remote) {
-    const wrapped = JSON.parse(remote.wrapped_identity_json) as DmWrappedIdentityJson;
-    const privateKeyHex = await unwrapIdentityFlexible(wrapped, passwordHash);
-    const pubHex = await deriveIdentityPublicKeyHex(privateKeyHex);
+    // 凭证重置 / 保险箱重建后，旧身份私钥可能已无法用当前材料解开：
+    // 归入 legacy_pending（可行动态）而不是抛普通 Error，让消息页展示明确提示并引导重新生成身份。
+    let privateKeyHex = '';
+    let pubHex = '';
+    try {
+      const wrapped = JSON.parse(remote.wrapped_identity_json) as DmWrappedIdentityJson;
+      privateKeyHex = await unwrapIdentityFlexible(wrapped, passwordHash);
+      pubHex = await deriveIdentityPublicKeyHex(privateKeyHex);
+    } catch {
+      setDmLegacyIdentityPending(true);
+      return 'legacy_pending';
+    }
     if (pubHex.toLowerCase() !== remote.public_key_hex.toLowerCase()) {
-      throw new Error('云端身份包裹校验失败');
+      setDmLegacyIdentityPending(true);
+      return 'legacy_pending';
     }
     if (me.dm_pubkey && me.dm_pubkey.toLowerCase() !== pubHex.toLowerCase()) {
-      throw new Error('身份公钥与节点登记不一致');
+      setDmLegacyIdentityPending(true);
+      return 'legacy_pending';
     }
     await saveDmIdentity({ public_key_hex: pubHex, private_key_hex: privateKeyHex });
     if (!me.dm_pubkey) {
@@ -341,7 +352,10 @@ export async function rotateDmIdentity(
 export async function ensureDmIdentity(client: WorkerAClient, passwordHash: string): Promise<void> {
   const result = await hydrateDmWrappedIdentity(client, passwordHash);
   if (result === 'legacy_pending') {
-    throw new Error('私信身份未云端备份，请在设置中重新生成并备份');
+    // 明确说明原因与恢复入口：私信身份密钥不可用（缺备份 / 改密或重置凭证后旧密钥解不开）
+    throw new Error(
+      '私信身份密钥不可用（缺少云端备份，或改密/重置凭证后旧密钥已无法解开），无法收发私信。请前往「设置 → 私信与隐私」点击「重新生成并备份私信身份」；重新生成后新消息可正常收发，旧消息无法解密',
+    );
   }
 }
 

@@ -1,6 +1,11 @@
 /** M-REFACTOR-1d：账户 / 改密 view model；M-VAULT-4：改密只重包保险箱外层 */
 import { signal } from '@preact/signals';
-import { getOwnerJwt, getOwnerLoginUsername, getWorkerAUrl } from '../../../lib/auth';
+import {
+  getOwnerJwt,
+  getOwnerLoginUsername,
+  getWorkerAUrl,
+  saveLastLoginUsername,
+} from '../../../lib/auth';
 import { createWorkerAClient } from '../../../lib/workerA';
 import {
   buildChangePasswordHashes,
@@ -308,14 +313,21 @@ export async function handleChangePassword(e: Event): Promise<void> {
         : t('settingsPasswordChanged');
 
     // OWNER-RENAME：改了登录名 → 旧 JWT 的 oun 已过期，立即用新用户名 + 新密码静默重登。
-    // 重登同时会触发保险箱自愈；失败也不打断后续，只提示稍后重新登录。
+    // skipVaultBootstrap：此刻保险箱外层仍用旧密码包裹，不能让 loginOwner 在这里自动重建
+    // （会换掉 vault 主密钥，旧私信/群密钥永久解不开）；外层重包由下方改密流程完成后再用新密码恢复。
     if (res.username_changed_to) {
       let relogged = false;
       try {
-        await loginOwner({ username: res.username_changed_to, password: newPassword });
+        await loginOwner({
+          username: res.username_changed_to,
+          password: newPassword,
+          skipVaultBootstrap: true,
+        });
         relogged = true;
       } catch {
         relogged = false;
+        // 重登失败也要把新登录名留给下次登录页预填，避免仍填旧用户名
+        saveLastLoginUsername(res.username_changed_to);
       }
       if (!relogged) {
         successMsg = `${successMsg} ${t('settingsUsernameReloginNeeded', undefined, {

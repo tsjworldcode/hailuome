@@ -301,7 +301,7 @@ export default {
   messagesImagePendingAlt: '待发送图片预览',
   messagesImageTooLarge: '图片不能超过 10 MB',
   messagesImageTypeInvalid: '仅支持图片文件',
-  messagesLegacyIdentityWarning: '本节点已有私信公钥但缺少云端身份备份，无法收发私信。请前往「设置 → 私信与隐私」执行「重新生成并备份私信身份」。',
+  messagesLegacyIdentityWarning: '私信身份密钥不可用（缺少云端备份，或改密/重置凭证后旧密钥无法解开），无法收发私信。请前往「设置 → 私信与隐私」点击「重新生成并备份私信身份」；重新生成后新消息可正常收发，旧消息无法解密。',
   messagesListCount: '共 {count} 个',
   messagesLoadFailed: '加载私信失败',
   messagesLoading: '正在加载私信…',
