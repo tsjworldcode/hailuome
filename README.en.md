@@ -90,6 +90,12 @@ The first deployment must use **GitHub Actions**. It automatically creates D1 / 
 ### Five steps
 
 1. **Fork this repository** to your GitHub account.
+
+   > The two shortcuts below point to the upstream repository. After forking, replace `tsjworldcode/hailuome` in the URL with your own username and repository name.
+   >
+   > - [① Add the Cloudflare token to Secrets](https://github.com/tsjworldcode/hailuome/settings/secrets/actions/new)
+   > - [② Run the workflow: Deploy hailuome to Cloudflare](https://github.com/tsjworldcode/hailuome/actions/workflows/deploy.yml)
+
 2. In your fork, open **Settings → Secrets and variables → Actions** and add:
 
    | Secret | Required | Purpose |

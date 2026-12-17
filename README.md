@@ -91,6 +91,12 @@ flowchart LR
 ### 五步部署
 
 1. **Fork 本仓库**到你的 GitHub 账号。
+
+   > 下面两个快捷入口指向上游仓库。Fork 后请把 URL 里的 `tsjworldcode/hailuome` 换成你自己的用户名和仓库名。
+   >
+   > - [① 将 Cloudflare Token 添加到 Secrets](https://github.com/tsjworldcode/hailuome/settings/secrets/actions/new)
+   > - [② 运行工作流程：将海螺节点部署到 Cloudflare](https://github.com/tsjworldcode/hailuome/actions/workflows/deploy.yml)
+
 2. 在你的 fork 仓库进入 **Settings → Secrets and variables → Actions**，添加：
 
    | Secret | 必填 | 用途 |
