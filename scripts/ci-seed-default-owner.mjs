@@ -9,6 +9,7 @@
  * 运行：node scripts/ci-seed-default-owner.mjs
  */
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareCfEnvForWrangler } from './ci-prepare-cf-env.mjs';
@@ -22,8 +23,31 @@ function die(msg) {
   process.exit(2);
 }
 
+/**
+ * M-PWD-PEPPER-1：写站主凭证需要 pepper。来源优先级：GitHub Secret（环境变量）→ 本次 state。
+ * 不在这里报错：--if-empty 发现已有站主时 seed 会直接跳过，不需要 pepper；
+ * 真要写库时 seed 自己 fail-closed 并给出原因。
+ */
+function resolvePasswordProofPepper() {
+  const fromEnv = (process.env.PASSWORD_PROOF_PEPPER || '').trim();
+  if (fromEnv) return fromEnv;
+  const statePath =
+    process.env.CI_DEPLOY_STATE_PATH || path.join(repoRoot, 'scripts', '.ci-deploy-state.json');
+  try {
+    const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    return String(state?.secrets?.PASSWORD_PROOF_PEPPER || '').trim();
+  } catch {
+    return '';
+  }
+}
+
 async function main() {
-  console.log('\n════ CI：seed 默认站主凭证（--if-empty）════\n');
+  // 中文注释：默认 --if-empty 不碰已有站主；只有工作流手动勾选 reset_owner_credentials 才显式 --force 重置
+  const resetOwner =
+    process.env.RESET_OWNER_CREDENTIALS === 'true' || process.env.RESET_OWNER_CREDENTIALS === '1';
+  console.log(
+    `\n════ CI：${resetOwner ? '强制重置站主凭证（--force，换 salt）' : 'seed 默认站主凭证（--if-empty）'}════\n`,
+  );
 
   try {
     prepareCfEnvForWrangler({ requireAccountId: true });
@@ -31,7 +55,7 @@ async function main() {
     die(err?.message || String(err));
   }
 
-  const args = [seedScript, '--production', '--if-empty', '--yes'];
+  const args = [seedScript, '--production', resetOwner ? '--force' : '--if-empty', '--yes'];
   if (process.env.OWNER_SEED_USERNAME || process.env.OWNER_SEED_PASSWORD) {
     args.push('--from-env');
   }
@@ -41,7 +65,7 @@ async function main() {
     r = spawnSync(process.execPath, args, {
       cwd: repoRoot,
       encoding: 'utf8',
-      env: { ...process.env, CI: 'true' },
+      env: { ...process.env, CI: 'true', PASSWORD_PROOF_PEPPER: resolvePasswordProofPepper() },
       shell: process.platform === 'win32',
     });
   } catch (err) {
@@ -53,12 +77,17 @@ async function main() {
 
   if ((r.status ?? 1) !== 0) {
     console.error(
-      '[ci-seed-default-owner] 失败。常见原因：IDENTITY_DB 未 migrate、Worker A 未 deploy、ACCOUNT_ID 缺失。',
+      '[ci-seed-default-owner] 失败。常见原因：IDENTITY_DB 未 migrate、Worker A 未 deploy、ACCOUNT_ID 缺失、' +
+        'PASSWORD_PROOF_PEPPER 缺失（首次写站主必须有：GitHub Secret 或 state 备份）。',
     );
     die(`seed-default-owner 失败（exit ${r.status}）`);
   }
 
-  console.log('  ✓ 站主凭证已处理（空表需 OWNER_SEED_PASSWORD 强密码写入；已有站主则跳过）\n');
+  console.log(
+    resetOwner
+      ? '  ✓ 站主凭证已按 OWNER_SEED_USERNAME / OWNER_SEED_PASSWORD 强制重置（旧保险箱需重建）\n'
+      : '  ✓ 站主凭证已处理（空表需 OWNER_SEED_PASSWORD 强密码写入；已有站主则跳过）\n',
+  );
 }
 
 main().catch((err) => {

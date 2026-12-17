@@ -12,7 +12,7 @@
 
 import {
   buildOtpauthUrl,
-  comparePasswordHashProof,
+  verifyStoredPasswordProof,
   generateRecoveryCodes,
   generateTotpSecretBase32,
   hashRecoveryCode,
@@ -294,17 +294,19 @@ export async function getTotpStatus(db: D1Database, username: string): Promise<T
 
 /**
  * 校验站主密码 hash proof（登录 / step-up 共用）。
+ * 落库值是 keyed verifier，必须用 pepper 重算后再比对（M-PWD-PEPPER-1）。
  *
  * @param db `D1Database` — IDENTITY_DB。
+ * @param pepper `PASSWORD_PROOF_PEPPER`；缺失时抛错（fail-closed）。
  */
 export async function verifyOwnerPasswordHash(
   db: D1Database,
   username: string,
   passwordHash: string,
+  pepper: string,
 ): Promise<boolean> {
   const stored = await loadOwnerCredentialHash(db, username);
-  if (!stored) return false;
-  return comparePasswordHashProof(passwordHash, stored);
+  return verifyStoredPasswordProof(passwordHash, stored, pepper);
 }
 
 /**

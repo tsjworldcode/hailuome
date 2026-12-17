@@ -48,7 +48,10 @@ export type OwnerLoginResult = {
 
 export type OwnerCredential = {
   username: string;
+  /** 落库的 keyed verifier（v2:HMAC-SHA256:…） */
   password_hash: string;
+  iterations: number;
+  salt: string;
 };
 
 export type TotpGateOutcome =
@@ -70,8 +73,8 @@ export type OwnerLoginDeps = {
     getMustChange(): Promise<boolean>;
   };
   passwordProof: {
-    compare(clientHash: string, storedHash: string): boolean;
-    dummyStoredHash(): string;
+    /** 客户端 proof 与落库 verifier 比对；storedVerifier 为 null（用户不存在）时仍做等量计算 */
+    verifyStored(clientHash: string, storedVerifier: string | null): Promise<boolean>;
   };
   totpGate: {
     evaluate(
@@ -171,7 +174,10 @@ export type OwnerChangePasswordDeps = {
     clear(): Promise<void>;
   };
   passwordProof: {
-    compare(clientHash: string, storedHash: string): boolean;
+    /** 两个客户端 proof 直接比对（同密码检测） */
+    compare(clientHash: string, otherClientHash: string): boolean;
+    /** 旧 proof 与落库 verifier 比对（改密时校验旧密码） */
+    verifyStored(clientHash: string, storedVerifier: string | null): Promise<boolean>;
   };
   passwordFormat: {
     validateNewHash(hash: string): { ok: boolean; reason?: string };
@@ -231,7 +237,7 @@ export type OwnerLoginParamsDeps = {
     loadByUsername(username: string): Promise<OwnerCredential | null>;
   };
   kdfParams: {
-    fromStored(storedHash: string): OwnerPasswordKdfParamsData | null;
+    fromRow(cred: OwnerCredential): OwnerPasswordKdfParamsData | null;
     dummy(): OwnerPasswordKdfParamsData;
   };
 };
@@ -256,7 +262,7 @@ export type OwnerPasswordParamsDeps = {
     loadByUsername(username: string): Promise<OwnerCredential | null>;
   };
   kdfParams: {
-    fromStored(storedHash: string): OwnerPasswordKdfParamsData | null;
+    fromRow(cred: OwnerCredential): OwnerPasswordKdfParamsData | null;
   };
 };
 

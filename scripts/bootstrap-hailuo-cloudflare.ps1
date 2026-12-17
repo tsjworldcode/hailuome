@@ -247,6 +247,32 @@ function Ensure-NodeApiTokenWrapSecret([psobject]$Config, [string]$TokenPath) {
   return $Config
 }
 
+# M-PWD-PEPPER-1：站主凭证校验值的 HMAC 密钥。只在 token 缺失时生成。
+# 线上 Worker A 已有 pepper 却没有本地备份时拒绝生成：新值会让所有站主凭证失效（锁死站主），必须先从备份恢复。
+function Ensure-PasswordProofPepper([psobject]$Config, [string]$TokenPath) {
+  if (-not (Test-SecretMissing (Get-ConfigValue $Config @("PASSWORD_PROOF_PEPPER")))) {
+    return $Config
+  }
+  $probeScript = Join-Path $PSScriptRoot "lib\ensure-password-proof-pepper.mjs"
+  $probeOut = (& node $probeScript --probe --token-file $TokenPath 2>&1 | Out-String).Trim()
+  $probeCode = $LASTEXITCODE
+  if ($probeCode -ne 0) {
+    throw "无法确认线上 PASSWORD_PROOF_PEPPER 状态（$probeOut）。拒绝生成新值以免覆盖线上密钥；请检查 Cloudflare 凭证后重试"
+  }
+  $state = ($probeOut -split "\r?\n" | Select-Object -Last 1).Trim()
+  if ($state -eq "present") {
+    throw "线上 Worker A 已有 PASSWORD_PROOF_PEPPER，但 token 文件没有备份。拒绝生成新值（会锁死站主登录）。请从密码管理器恢复该值写入 token 文件后重试"
+  }
+  $hex = (& node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))")
+  if ([string]::IsNullOrWhiteSpace($hex) -or $hex.Trim().Length -lt 32) {
+    throw "生成 PASSWORD_PROOF_PEPPER 失败"
+  }
+  $Config | Add-Member -NotePropertyName PASSWORD_PROOF_PEPPER -NotePropertyValue $hex.Trim() -Force
+  Write-JsonUtf8NoBom $Config $TokenPath
+  Ok "已生成 PASSWORD_PROOF_PEPPER 并写回 token 文件（勿提交 git）。请立即备份到密码管理器，丢失将锁死站主"
+  return $Config
+}
+
 # M12-1：包裹站主 TOTP secret。缺了它，设置页开启二次验证会 INTERNAL_ERROR（前端显示「服务暂时不可用」）。
 function Ensure-TotpWrapSecret([psobject]$Config, [string]$TokenPath) {
   if (-not (Test-SecretMissing (Get-ConfigValue $Config @("TOTP_WRAP_SECRET")))) {
@@ -770,6 +796,7 @@ if ((Test-SecretMissing (Get-ConfigValue $config @("BOOTSTRAP_HANDLE"))) -and -n
 $config = Ensure-DeploySecrets $config $TokenFile
 $config = Ensure-NodeApiTokenWrapSecret $config $TokenFile
 $config = Ensure-TotpWrapSecret $config $TokenFile
+$config = Ensure-PasswordProofPepper $config $TokenFile
 $config = Ensure-GroupOwnerKeyWrapSecret $config $TokenFile
 $config = Ensure-MediaTicketSecretLocal $config $TokenFile
 

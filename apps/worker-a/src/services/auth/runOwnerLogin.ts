@@ -105,14 +105,14 @@ export async function runOwnerLogin(
   }
 
   const cred = await deps.credentialsRepo.loadByUsername(username);
-  const expectedHash = (cred?.password_hash ?? deps.passwordProof.dummyStoredHash()).trim();
-  const ok = deps.passwordProof.compare(passwordHash, expectedHash);
+  // 用户不存在时 verifyStored 仍做等量 HMAC，避免按耗时枚举用户名
+  const ok = await deps.passwordProof.verifyStored(passwordHash, cred?.password_hash ?? null);
 
   deps.logger.diag?.(ok && cred ? 'success' : 'reject', {
     route: 'client_hash',
     reason: !cred ? 'username_not_in_d1' : ok ? undefined : 'password_hash_mismatch',
     verifyOk: ok && Boolean(cred),
-    storedHashLen: expectedHash.length,
+    storedHashLen: cred?.password_hash.length ?? 0,
     ...diagBase,
   });
 

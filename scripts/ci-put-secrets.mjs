@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareCfEnvForWrangler } from './ci-prepare-cf-env.mjs';
 import { ensureMediaTicketSecret } from './lib/ensure-media-ticket-secret.mjs';
+import { ensurePasswordProofPepper } from './lib/ensure-password-proof-pepper.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -126,6 +127,23 @@ async function main() {
     putSecret('apps/worker-a', 'TURN_KEY_SECRET', secrets.TURN_KEY_SECRET);
   } else {
     console.log('  ↷ 未启用自动 TURN（state 无 TURN Key）；通话回退 STUN/host');
+  }
+
+  // M-PWD-PEPPER-1：站主凭证校验值密钥。缺则补、有则留（线上已有绝不覆盖，否则锁死站主）。
+  // 只有本次真正 put 了（action=created）才置 password_proof_pepper_put，供 ci-persist 写回 GitHub Secret。
+  console.log('\n════ CI：确保 Worker A PASSWORD_PROOF_PEPPER（幂等）════\n');
+  try {
+    const pepper = ensurePasswordProofPepper({
+      workerDir: 'apps/worker-a',
+      preferredValue: secrets.PASSWORD_PROOF_PEPPER || process.env.PASSWORD_PROOF_PEPPER || '',
+      wranglerPkg: WRANGLER_PKG,
+    });
+    if (pepper.value) {
+      state.secrets = { ...(state.secrets || {}), PASSWORD_PROOF_PEPPER: pepper.value };
+    }
+    state.password_proof_pepper_put = pepper.action === 'created';
+  } catch (err) {
+    die(err?.message || String(err));
   }
 
   // 供 Pages PATCH 读（不入库明文到 git；仅本机 state，已 gitignore）

@@ -992,6 +992,11 @@ if (process.env.WORKER_SECRETS_JSON) {
   );
 }
 
+// M-PWD-PEPPER-1：备份值优先（GitHub Secret PASSWORD_PROOF_PEPPER）；没有备份才用上面生成的新值。
+// 线上已有 pepper 时由 ci-put-secrets 的 ensure 保留线上值，这里只负责 state 里的备份来源。
+const pepperBackup = (process.env.PASSWORD_PROOF_PEPPER || '').trim();
+if (pepperBackup) secrets.PASSWORD_PROOF_PEPPER = pepperBackup;
+
 const requiredSecrets = [
   'JWT_SECRET',
   'INTERNAL_FORWARD_SECRET',
@@ -1000,6 +1005,7 @@ const requiredSecrets = [
   'GROUP_OWNER_KEY_WRAP_SECRET',
   'ED25519_PRIVATE_KEY',
   'ED25519_PUBLIC_KEY',
+  'PASSWORD_PROOF_PEPPER',
 ];
 if (secretsMode !== 'preserve_existing') {
   for (const k of requiredSecrets) {
@@ -1211,6 +1217,8 @@ const state = {
     ED25519_PUBLIC_KEY: secrets.ED25519_PUBLIC_KEY,
     // SEC-6-SECRET：仅供首次 put；升级 skip 时 ci-put 仍会「缺则补」且不覆盖线上
     MEDIA_TICKET_SECRET: secrets.MEDIA_TICKET_SECRET || '',
+    // M-PWD-PEPPER-1：站主凭证校验值密钥；仅 Worker A；写回 GitHub Secret 由 ci-persist-password-pepper 负责
+    PASSWORD_PROOF_PEPPER: secrets.PASSWORD_PROOF_PEPPER || '',
     // RTC-AUTO-TURN-1：自动 TURN Key；secret 只在 Worker A，不入源码
     TURN_KEY_ID: turnKeyResult.enabled ? turnKeyResult.keyId : '',
     TURN_KEY_SECRET: turnKeyResult.enabled ? turnKeyResult.keySecret : '',

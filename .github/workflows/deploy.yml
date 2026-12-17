@@ -35,6 +35,13 @@ name: Deploy hailuome
 
 on:
   workflow_dispatch:
+    inputs:
+      # M-PWD-PEPPER-1 升级：旧 v1 站主凭证不再被接受；仅重新 seed 时手动勾选（默认关闭，避免误重置）。
+      reset_owner_credentials:
+        description: '强制重置站主凭证为 OWNER_SEED_USERNAME / OWNER_SEED_PASSWORD（换 salt，旧保险箱需重建；平时勿勾）'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -114,6 +121,8 @@ jobs:
         # RTC-AUTO-TURN-1：上次持久化的 TURN Key；为空则本次创建
         TURN_KEY_ID: ${{ secrets.TURN_KEY_ID }}
         TURN_KEY_SECRET: ${{ secrets.TURN_KEY_SECRET }}
+        # M-PWD-PEPPER-1：站主凭证校验值密钥备份；线上已有 Worker 时用它保持一致，缺失则新生成
+        PASSWORD_PROOF_PEPPER: ${{ secrets.PASSWORD_PROOF_PEPPER }}
       run: node scripts/ci-bootstrap-resources.mjs
 
     # RTC-AUTO-TURN-1：把本次创建/复用的 TURN Key 写回 GitHub Secrets，供下次部署复用。
@@ -175,6 +184,9 @@ jobs:
     # 逐条 remote apply 比升级已有节点慢得多；20 分钟不够稳，放宽到 45 分钟（超时才代表真卡住）。
     timeout-minutes: 45
     needs: bootstrap
+    env:
+      # M-PWD-PEPPER-1：用于 Persist 步骤把新注入的 pepper 备份回 GitHub Secret（未配置则跳过并告警）
+      GH_SECRETS_TOKEN: ${{ secrets.GH_SECRETS_TOKEN }}
 
     steps:
     - name: Checkout
@@ -276,6 +288,10 @@ jobs:
         CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
         OWNER_SEED_USERNAME: ${{ secrets.OWNER_SEED_USERNAME }}
         OWNER_SEED_PASSWORD: ${{ secrets.OWNER_SEED_PASSWORD }}
+        # 默认 false：只在空表写入；显式勾选 true 才 --force 重建旧凭证（换 salt）
+        RESET_OWNER_CREDENTIALS: ${{ inputs.reset_owner_credentials }}
+        # M-PWD-PEPPER-1：写站主凭证必需（空表首次）；已有站主时 seed 直接跳过，不需要它
+        PASSWORD_PROOF_PEPPER: ${{ secrets.PASSWORD_PROOF_PEPPER }}
       run: node scripts/ci-seed-default-owner.mjs
 
     # Phase 6：部署 Worker B（含 WORKER_A Service Binding；此时 A 已存在）
@@ -293,7 +309,19 @@ jobs:
         CLOUDFLARE_GLOBAL_API_KEY: ${{ secrets.CLOUDFLARE_GLOBAL_API_KEY }}
         CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
         REGISTRY_URL: ${{ secrets.REGISTRY_URL }}
+        PASSWORD_PROOF_PEPPER: ${{ secrets.PASSWORD_PROOF_PEPPER }}
       run: node scripts/ci-put-secrets.mjs
+
+    # M-PWD-PEPPER-1：只有本次新注入了 pepper 才写回 GitHub Secret（备份）；线上已有则不动备份，避免不一致
+    - name: Persist PASSWORD_PROOF_PEPPER to GitHub secrets (backup)
+      if: ${{ env.GH_SECRETS_TOKEN != '' }}
+      env:
+        GH_TOKEN: ${{ env.GH_SECRETS_TOKEN }}
+      run: node scripts/ci-persist-password-pepper.mjs
+
+    - name: Warn if PASSWORD_PROOF_PEPPER has no GitHub backup
+      if: ${{ env.GH_SECRETS_TOKEN == '' }}
+      run: echo "::warning::未配置 GH_SECRETS_TOKEN：PASSWORD_PROOF_PEPPER 无 GitHub 备份。请把它备份到密码管理器（见 docs/deploy.md）"
 
     # Phase 7：回填 WORKER_B_URL / WORKER_A_ORIGIN 到 toml vars（对齐本地 finalize；勿 secret put→10053）
     - name: Finalize URL vars (toml)

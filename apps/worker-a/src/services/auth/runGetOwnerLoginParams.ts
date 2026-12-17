@@ -33,7 +33,7 @@ export async function runGetOwnerLoginParams(
 
   const cred = await deps.credentialsRepo.loadByUsername(username);
   const params = cred
-    ? deps.kdfParams.fromStored(cred.password_hash)
+    ? deps.kdfParams.fromRow(cred)
     : deps.kdfParams.dummy();
   if (!params) {
     return {

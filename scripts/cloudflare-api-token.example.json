@@ -28,6 +28,8 @@
   "ED25519_PRIVATE_KEY": "",
   "HMAC_SECRET": "",
   "MEDIA_TICKET_SECRET": "",
+  "_comment_password_proof_pepper": "M-PWD-PEPPER-1：站主凭证校验值 HMAC 密钥（≥32 字符）；可留空由部署生成；丢失将锁死站主登录，必须备份到密码管理器；线上已有则不覆盖；禁止与 JWT/HMAC/TOTP 等复用",
+  "PASSWORD_PROOF_PEPPER": "",
   "TURN_KEY_ID": "",
   "TURN_KEY_SECRET": "",
   "_comment_turn": "RTC-AUTO-TURN-1：部署脚本用本节点 Cloudflare API Token 自动创建 Realtime TURN Key；缺 Realtime Admin 权限则留空并降级 STUN/host；secret 只在 Worker A，禁止进源码/浏览器",

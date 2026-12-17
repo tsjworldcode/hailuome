@@ -170,7 +170,7 @@ export async function runOwnerChangePassword(
       message: '当前登录态找不到对应凭证',
     };
   }
-  if (!deps.passwordProof.compare(oldPasswordHash, cred.password_hash)) {
+  if (!(await deps.passwordProof.verifyStored(oldPasswordHash, cred.password_hash))) {
     return {
       status: 'invalid',
       httpStatus: 401,

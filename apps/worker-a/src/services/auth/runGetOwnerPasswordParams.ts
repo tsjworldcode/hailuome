@@ -21,7 +21,7 @@ export async function runGetOwnerPasswordParams(
     };
   }
 
-  const params = deps.kdfParams.fromStored(cred.password_hash);
+  const params = deps.kdfParams.fromRow(cred);
   if (!params) {
     return {
       status: 'internal_error',

@@ -196,6 +196,69 @@ export function comparePasswordHashProof(provided: string, stored: string): bool
   return diff === 0;
 }
 
+/** 落库的站主凭证校验值前缀：服务端 keyed verifier，取代明文 proof 落库（M-PWD-PEPPER-1）。 */
+export const PASSWORD_VERIFIER_PREFIX = 'v2:HMAC-SHA256:';
+
+/** pepper 最短长度：仅防误配过短值，不等于熵上限。 */
+export const PASSWORD_PEPPER_MIN_LENGTH = 32;
+
+/** pepper 缺失或过短直接抛错（fail-closed，不做静默降级）。 */
+export function assertPasswordPepper(pepper: string | undefined | null): string {
+  if (!pepper || pepper.length < PASSWORD_PEPPER_MIN_LENGTH) {
+    throw new Error(`PASSWORD_PROOF_PEPPER 未配置或长度不足 ${PASSWORD_PEPPER_MIN_LENGTH}`);
+  }
+  return pepper;
+}
+
+async function hmacSha256Hex(key: string, message: string): Promise<string> {
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    new Uint8Array(encodeText(key)),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sig = await crypto.subtle.sign('HMAC', cryptoKey, new Uint8Array(encodeText(message)));
+  return bytesToHex(new Uint8Array(sig));
+}
+
+/** 由客户端派生的 proof 计算落库用的 keyed verifier：HMAC-SHA256(pepper, proof)。 */
+export async function computePasswordVerifier(providedProof: string, pepper: string): Promise<string> {
+  const safePepper = assertPasswordPepper(pepper);
+  return PASSWORD_VERIFIER_PREFIX + (await hmacSha256Hex(safePepper, providedProof.trim()));
+}
+
+/**
+ * 站主验密（登录 / 改密 / TOTP 共用）。
+ * 无论用户是否存在都执行一次 HMAC，保持时序一致；storedVerifier 为 null（用户不存在）时恒返回 false。
+ */
+export async function verifyStoredPasswordProof(
+  providedProof: string,
+  storedVerifier: string | null,
+  pepper: string,
+): Promise<boolean> {
+  const computed = await computePasswordVerifier(providedProof, pepper);
+  const matched = comparePasswordHashProof(computed, storedVerifier ?? '');
+  return storedVerifier !== null && matched;
+}
+
+/** 从 owner_credentials 的 iterations / salt 列还原 KDF 参数（不再解析存储串）。 */
+export function passwordKdfParamsFromColumns(
+  iterations: number,
+  saltHex: string,
+): PasswordKdfParams | null {
+  if (!Number.isFinite(iterations) || iterations < 1) return null;
+  // 显式校验 hex：hexToBytes 对非法字符不抛错，不能依赖它做校验
+  if (!/^(?:[0-9a-fA-F]{2})+$/.test(saltHex)) return null;
+  return {
+    kdf_version: VERSION_PREFIX,
+    kdf_algo: ALGO_NAME,
+    iterations,
+    hash_name: HASH_NAME,
+    salt_hex: saltHex,
+  };
+}
+
 export interface VerifyPasswordMeta {
   readonly ok: boolean;
   readonly ms: number;

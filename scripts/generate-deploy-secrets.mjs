@@ -32,6 +32,8 @@ const payload = {
   GROUP_OWNER_KEY_WRAP_SECRET: randomHex(32),
   // SEC-6-SECRET：仅 Worker B 媒体票据 HMAC；与其它密钥职责分离；部署侧幂等 put（已有则跳过）
   MEDIA_TICKET_SECRET: randomHex(32),
+  // M-PWD-PEPPER-1：站主凭证校验值 HMAC 密钥；仅 Worker A；丢失即锁死站主，须备份（见 docs/deploy.md）
+  PASSWORD_PROOF_PEPPER: randomHex(32),
   ...ed,
 };
 

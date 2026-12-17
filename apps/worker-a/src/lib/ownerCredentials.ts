@@ -11,7 +11,12 @@ const OWNER_MUST_CHANGE_KEY = 'owner_must_change_credentials';
 
 export interface OwnerCredentialRow {
   username: string;
+  /** 落库的 keyed verifier（v2:HMAC-SHA256:…），不是客户端 proof */
   password_hash: string;
+  /** KDF 迭代次数（浏览器派生 proof 用，GET params 直接返回） */
+  iterations: number;
+  /** KDF salt（hex） */
+  salt: string;
 }
 
 function nowIso(): string {
@@ -29,7 +34,9 @@ export async function loadOwnerCredential(
 ): Promise<OwnerCredentialRow | null> {
   try {
     return await db
-      .prepare(`SELECT username, password_hash FROM owner_credentials WHERE username = ? LIMIT 1`)
+      .prepare(
+        `SELECT username, password_hash, iterations, salt FROM owner_credentials WHERE username = ? LIMIT 1`,
+      )
       .bind(username)
       .first<OwnerCredentialRow>();
   } catch (err) {

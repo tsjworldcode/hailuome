@@ -111,6 +111,7 @@ Deploy 向导展示的中文说明来自各 Worker 的 `package.json`：
 |--------|-----|------|----------|
 | A | `JWT_SECRET` | Secret | 站主 Web 登录 JWT |
 | A | `TOTP_WRAP_SECRET` | Secret | M12-1：包裹站主 TOTP secret；启用二次验证前必须配置（部署脚本已自动生成） |
+| A | `PASSWORD_PROOF_PEPPER` | Secret（**部署自动 + 必须备份**） | M-PWD-PEPPER-1：站主凭证校验值 HMAC 密钥（≥32 字符）；丢失将锁死站主登录；见下文「PASSWORD_PROOF_PEPPER」 |
 | A | `NODE_API_TOKEN_WRAP_SECRET` | Secret | R-MSG-1d：包裹 D1 中注册中心 `nat_`；≥16 字节；部署脚本已自动生成 |
 | A | `GROUP_OWNER_KEY_WRAP_SECRET` | Secret | OWNER-KEY：包裹 `group_owner_epoch_keys.key_material`；≥32 字节；**仅 Worker A**；禁止与 JWT/HMAC/INTERNAL_FORWARD/TOTP/NODE_API_TOKEN wrap 复用。托管群密启用前必配（见 [`group-owner-held-key-2026-11-plan.md`](./group-owner-held-key-2026-11-plan.md)） |
 | A | `ED25519_PRIVATE_KEY` | Secret | `npm run keys:generate` 私钥 |
@@ -264,6 +265,58 @@ curl.exe -s -H "Authorization: Bearer %OWNER_JWT%" "%PAGES_URL%/api/node-setting
 预期：JSON `{ ok: true, ... }`；缺 binding/secret 时为 503 + `OWNER_GATEWAY_BINDING_MISSING` / `INTERNAL_FORWARD_SECRET_MISSING`。
 
 ---
+
+## PASSWORD_PROOF_PEPPER（站主凭证校验密钥）
+
+**作用**：`owner_credentials.password_hash` 落库的是 `HMAC-SHA256(PASSWORD_PROOF_PEPPER, 浏览器派生的 proof)`，不再是 proof 本身。D1 泄露后，攻击者拿到的值不能直接登录；没有 pepper 也无法对口令做离线比对。
+
+**只存在 Worker A**，禁止与 `JWT_SECRET` / `HMAC_SECRET` / `TOTP_WRAP_SECRET` 等复用。
+
+### 备份（部署前必做）
+
+Cloudflare 不回显 secret 值，**线上值只能靠备份找回**。
+
+- **本地一键部署**：值写入 `scripts/cloudflare-api-token.json`（已 gitignore）。首次生成后请立即复制到密码管理器。
+- **GitHub Actions**：配置仓库 Secret `GH_SECRETS_TOKEN` 后，本次新注入的值会由工作流写回仓库 Secret `PASSWORD_PROOF_PEPPER`，之后部署自动复用。未配置 `GH_SECRETS_TOKEN` 时，工作流会给出告警，此时必须手工备份。
+- 备份要和站主凭证一起理解：D1 有站主但 pepper 丢了，站主登录失败；pepper 还在但 D1 丢了，可以重新 seed 站主。
+
+### 部署规则（缺则补、有则留）
+
+- 部署脚本只在线上**缺失**时注入，线上已有值永远不覆盖。
+- 本地：token 缺失时才生成新值。若线上 Worker A 已有 pepper 却没有本地备份，**脚本直接停止**，不生成新值（生成会锁死站主）。
+- CI：线上已有则跳过注入；只有本次真正注入新值才写回 GitHub Secret，避免「备份」与「线上值」不一致。
+- 首次写站主（seed 空表）需要 pepper；站主已存在时 `--if-empty` 直接跳过，不需要它。
+
+### 丢失与恢复
+
+- **症状**：站主登录一直失败，但 D1 里有站主记录（校验值对不上）。
+- **有备份**：把备份值写回 token 文件或 GitHub Secret，重新部署（或按下文轮换流程 `secret put`）即可恢复。
+- **无备份**：无法校验旧站主凭证，只能重新 seed。使用 `reset-owner-login.ps1`，它会换 salt，**旧保险箱需在设置页重建**（与 OWNER-RESET-GUARD 相同）。
+
+### 轮换（当前版本未自动化，禁止手工直接改 secret）
+
+**触发条件**：pepper 或它的备份**怀疑泄露**时才轮换，不是定期动作。pepper 与 D1 同时泄露，才有机会对口令做离线猜测。
+
+**方法（已确定，自动化脚本待实现）**：
+
+1. 需要三样输入：当前站主密码、旧 pepper（用于确认密码正确）、新 pepper。
+2. 脚本用站主密码 + D1 里保存的 `iterations` / `salt` 重新派生 proof，用旧 pepper 校验通过后，再用新 pepper 重算校验值并写回 D1。**salt 与 iterations 不变，所以保险箱仍可解开**。
+3. 紧接着把 Worker secret 更新为新 pepper。两步之间有几秒登录失败窗口，建议低峰执行。
+4. 更新备份（GitHub Secret / 密码管理器）。
+
+在自动化脚本上线前，**不要直接 `wrangler secret put` 新值**：它会立即让所有站主凭证失效，只能靠重新 seed 恢复。
+
+### 从旧版本升级
+
+旧版本 `owner_credentials.password_hash` 存的是 proof 本身，新代码不再认它。升级后站主登录会失败，这是预期行为：
+
+- 当前节点均为测试用户，按上文「无备份」流程重新 seed 即可（`reset-owner-login.ps1`），然后在设置页重建保险箱。
+- 不要用「线上已有 pepper 就跳过」的方式绕过：旧格式凭证永远校验不过。
+
+### 相关检查
+
+- `node scripts/test-password-pepper-verifier.mjs`：共享库校验值语义（pepper 缺失、泄露 proof 不能直接登录、与独立 HMAC 同源）。
+- `node scripts/test-password-pepper-deploy.mjs`：部署链路接线（生成、缺则补、备份、seed 注入）。
 
 ## 升级与数据安全（M8-3）
 
@@ -471,6 +524,8 @@ npm exec -- wrangler secret put JWT_SECRET --env production --config apps/worker
 npm exec -- wrangler secret put INTERNAL_FORWARD_SECRET --env production --config apps/worker-a/wrangler.toml
 npm exec -- wrangler secret put TOTP_WRAP_SECRET --env production --config apps/worker-a/wrangler.toml
 npm exec -- wrangler secret put NODE_API_TOKEN_WRAP_SECRET --env production --config apps/worker-a/wrangler.toml
+# PASSWORD_PROOF_PEPPER：正常走部署脚本「缺则补、有则留」；手动 put 会覆盖线上值并立即锁死站主，仅在按「轮换」流程操作时使用（见下文）
+npm exec -- wrangler secret put PASSWORD_PROOF_PEPPER --env production --config apps/worker-a/wrangler.toml
 npm exec -- wrangler secret put GROUP_OWNER_KEY_WRAP_SECRET --env production --config apps/worker-a/wrangler.toml
 
 # P0-2（12-anti-deanonymization always-on）：生产子域禁止硬编码 wrangler.toml，改为 secret 注入

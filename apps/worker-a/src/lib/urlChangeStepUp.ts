@@ -95,7 +95,12 @@ export async function assertUrlChangeStepUp(
 
   const payload = c.get('ownerJwt');
   const username = resolveCredentialUsername(payload, c.env);
-  const passwordOk = await verifyOwnerPasswordHash(identityDb, username, passwordHash);
+  const passwordOk = await verifyOwnerPasswordHash(
+    identityDb,
+    username,
+    passwordHash,
+    c.env.PASSWORD_PROOF_PEPPER ?? '',
+  );
   if (!passwordOk) {
     await recordLoginFailure(identityDb, ip);
     return {

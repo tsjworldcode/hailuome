@@ -67,6 +67,13 @@ export interface Env {
   B2_REGION?: string;           // 可选 region 覆盖（M5-C6）：自定义域名 / CDN 前置场景下 B2_ENDPOINT 不含标准域名时必填，如 us-west-004
   JWT_SECRET: string;
   /**
+   * M-PWD-PEPPER-1：站主凭证校验值的 HMAC 密钥（≥32 字符）。
+   * owner_credentials.password_hash 存 HMAC-SHA256(pepper, 客户端 proof)，D1 泄露时拿不到可直接登录的值。
+   * 只存 wrangler secret / .dev.vars，禁止与 JWT_SECRET / HMAC_SECRET / TOTP_WRAP_SECRET 复用。
+   * 缺失或过短时登录 / 改密 / TOTP 直接失败（fail-closed）。
+   */
+  PASSWORD_PROOF_PEPPER?: string;
+  /**
    * M12-1：包裹 D1 中 TOTP secret 的 AES-GCM 密钥（≥16 字节）。
    * 只存 wrangler secret / .dev.vars，禁止写入 wrangler.toml 或公开文档示例值。
    */

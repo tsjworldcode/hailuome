@@ -194,6 +194,11 @@ try {
     Ok "Worker A deployed (migrations skipped)"
   }
 
+  # M-PWD-PEPPER-1：Worker A 已存在后补 PASSWORD_PROOF_PEPPER（缺则补、有则留；线上已有绝不覆盖）
+  Step "Worker A: ensure PASSWORD_PROOF_PEPPER (缺则补)"
+  $ensurePepperCode = Invoke-NpmCapture { & node (Join-Path $ScriptsDir "lib\ensure-password-proof-pepper.mjs") --token-file $TokenFile }
+  if ($ensurePepperCode -ne 0) { throw "ensure-password-proof-pepper.mjs failed（见上方输出）" }
+
   Step "Worker A: seed owner_credentials (--if-empty, then verify)"
   $seedScript = Join-Path $RepoRoot "apps\worker-a\scripts\seed-default-owner.mjs"
   $loginUser = ""
@@ -208,6 +213,8 @@ try {
   }
   $env:OWNER_SEED_USERNAME = $loginUser
   $env:OWNER_SEED_PASSWORD = $loginPass
+  # M-PWD-PEPPER-1：写站主凭证（空表）需要 pepper；已有站主时 seed 直接跳过，不需要它
+  $env:PASSWORD_PROOF_PEPPER = if ($null -ne $config -and $config.PSObject.Properties["PASSWORD_PROOF_PEPPER"]) { [string]$config.PASSWORD_PROOF_PEPPER } else { "" }
   try {
     # seed 内部调 wrangler；stderr WARNING 在 PS Stop 下会冒成终止错误（与 npm/wrangler 同类）
     $seedCode = Invoke-NpmCapture { & node $seedScript --production --if-empty --yes --from-env }
@@ -253,6 +260,7 @@ try {
   } finally {
     Remove-Item Env:OWNER_SEED_USERNAME -ErrorAction SilentlyContinue
     Remove-Item Env:OWNER_SEED_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:PASSWORD_PROOF_PEPPER -ErrorAction SilentlyContinue
   }
 
   Step "Worker B: deploy"

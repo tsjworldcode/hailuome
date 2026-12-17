@@ -63,6 +63,26 @@ function bytesToHex(b) {
   return Array.from(b).map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
+const PASSWORD_VERIFIER_PREFIX = 'v2:HMAC-SHA256:';
+
+// 落库 keyed verifier = HMAC-SHA256(PASSWORD_PROOF_PEPPER, 客户端 proof)，与 shared-crypto computePasswordVerifier 字节同源。
+// pepper 缺失或过短直接拒绝写库（fail-closed）。
+async function computeStoredVerifier(passwordProof) {
+  const pepper = process.env.PASSWORD_PROOF_PEPPER ?? '';
+  if (pepper.length < 32) {
+    throw new Error('PASSWORD_PROOF_PEPPER 未设置或长度不足 32，拒绝写入站主凭证');
+  }
+  const key = await webcrypto.subtle.importKey(
+    'raw',
+    encodeText(pepper),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sig = await webcrypto.subtle.sign('HMAC', key, encodeText(passwordProof.trim()));
+  return PASSWORD_VERIFIER_PREFIX + bytesToHex(new Uint8Array(sig));
+}
+
 async function hashPassword(password) {
   const salt = new Uint8Array(SALT_BYTES);
   crypto.getRandomValues(salt);
@@ -217,12 +237,14 @@ function queryOwnerUsername(workerADir, target) {
 }
 
 /** --force 时清空旧站主，避免多行 owner_credentials 导致登录名/密码不一致 */
-function buildForceSeedSql(seedUsername, passwordHash, saltHex, iterations, esc) {
+function buildForceSeedSql(seedUsername, storedVerifier, saltHex, iterations, esc) {
+  // 注意：runWrangler 会把多行 SQL 压成单行，此处只能用块注释。
+  // 用 `--` 行注释会把它后面的所有语句一起注释掉（历史上导致过「表被清空但凭证没写入」）。
   return `DELETE FROM owner_credentials;
--- OWNER-RESET-GUARD：换 salt 后旧会话应立即失效，避免旧 JWT 继续可用
+/* OWNER-RESET-GUARD：换 salt 后旧会话应立即失效，避免旧 JWT 继续可用 */
 DELETE FROM owner_sessions;
 INSERT INTO owner_credentials (username, password_hash, algo, iterations, salt)
-VALUES ('${esc(seedUsername)}', '${esc(passwordHash)}', 'PBKDF2-SHA256', ${iterations}, '${esc(saltHex)}');`;
+VALUES ('${esc(seedUsername)}', '${esc(storedVerifier)}', 'PBKDF2-SHA256', ${iterations}, '${esc(saltHex)}');`;
 }
 
 async function main() {
@@ -291,20 +313,22 @@ async function main() {
   }
 
   console.log('正在生成密码哈希（PBKDF2 100k，约 1–5 秒）…');
-  const { full: passwordHash, saltHex, iterations } = await hashPassword(seedPassword);
+  const { full: passwordProof, saltHex, iterations } = await hashPassword(seedPassword);
+  // 库里只存 keyed verifier，不存客户端 proof（M-PWD-PEPPER-1）
+  const storedVerifier = await computeStoredVerifier(passwordProof);
   const esc = (s) => s.replace(/'/g, "''");
 
   const insertCred = opts.force
-    ? buildForceSeedSql(seedUsername, passwordHash, saltHex, iterations, esc)
+    ? buildForceSeedSql(seedUsername, storedVerifier, saltHex, iterations, esc)
     : opts.ifEmpty
     ? `INSERT INTO owner_credentials (username, password_hash, algo, iterations, salt)
-       SELECT '${esc(seedUsername)}', '${esc(passwordHash)}', 'PBKDF2-SHA256', ${iterations}, '${esc(saltHex)}'
+       SELECT '${esc(seedUsername)}', '${esc(storedVerifier)}', 'PBKDF2-SHA256', ${iterations}, '${esc(saltHex)}'
        WHERE (SELECT COUNT(*) FROM owner_credentials) = 0;`
     : `INSERT OR REPLACE INTO owner_credentials (username, password_hash, algo, iterations, salt)
-       VALUES ('${esc(seedUsername)}', '${esc(passwordHash)}', 'PBKDF2-SHA256', ${iterations}, '${esc(saltHex)}');`;
+       VALUES ('${esc(seedUsername)}', '${esc(storedVerifier)}', 'PBKDF2-SHA256', ${iterations}, '${esc(saltHex)}');`;
 
   const setFlag = opts.force
-    ? `-- --force：凭证已重置，必须重新改密（覆盖历史 false）
+    ? `/* --force：凭证已重置，必须重新改密（覆盖历史 false） */
        INSERT OR REPLACE INTO system_config (key, value, updated_at)
        VALUES ('owner_must_change_credentials', 'true', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));`
     : `INSERT OR REPLACE INTO system_config (key, value, updated_at)

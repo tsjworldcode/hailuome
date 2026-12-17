@@ -3,12 +3,13 @@
  */
 import {
   comparePasswordHashProof,
-  DUMMY_PASSWORD_HASH,
+  computePasswordVerifier,
+  verifyStoredPasswordProof,
   signOwnerJWT,
   checkPasswordStrength,
   validatePasswordHashFormat,
   parsePasswordHashString,
-  passwordKdfParamsFromStored,
+  passwordKdfParamsFromColumns,
   passwordKdfParamsFromDummyHash,
 } from '@hailuo/shared-crypto';
 import type { Env } from '../../../env';
@@ -57,7 +58,9 @@ const JWT_TTL_SEC = 86400;
 /** NCF-2B-3：KDF 参数 adapter 共用片段 */
 function createOwnerKdfParamsAdapter() {
   return {
-    fromStored: (storedHash: string) => passwordKdfParamsFromStored(storedHash),
+    // KDF 参数来自 iterations / salt 列，不解析 password_hash（它已是 keyed verifier）
+    fromRow: (cred: { iterations: number; salt: string }) =>
+      passwordKdfParamsFromColumns(cred.iterations, cred.salt),
     dummy: () => passwordKdfParamsFromDummyHash(),
   };
 }
@@ -83,8 +86,9 @@ export function createProductionOwnerLoginDeps(env: Env): OwnerLoginDeps {
       getMustChange: () => getOwnerMustChangeCredentials(identityDb),
     },
     passwordProof: {
-      compare: (clientHash, storedHash) => comparePasswordHashProof(clientHash, storedHash),
-      dummyStoredHash: () => DUMMY_PASSWORD_HASH,
+      // pepper 缺失时 computePasswordVerifier 抛错 → fail-closed（不静默放行）
+      verifyStored: (clientHash, storedVerifier) =>
+        verifyStoredPasswordProof(clientHash, storedVerifier, env.PASSWORD_PROOF_PEPPER ?? ''),
     },
     totpGate: {
       evaluate: (username, input) => evaluateLoginTotpStep(identityDb, env, username, input),
@@ -155,32 +159,36 @@ export function createProductionOwnerChangePasswordDeps(env: Env): OwnerChangePa
     credentialsRepo: {
       isEmpty: () => isOwnerCredentialsEmpty(identityDb),
       loadByUsername: (username) => loadOwnerCredential(identityDb, username),
+      // 落库只存 keyed verifier（HMAC-SHA256(pepper, proof)），不存客户端 proof
       async insertCredential({ username, passwordHash, iterations, saltHex }) {
+        const verifier = await computePasswordVerifier(passwordHash, env.PASSWORD_PROOF_PEPPER ?? '');
         await identityDb.prepare(
           `INSERT INTO owner_credentials
              (username, password_hash, algo, iterations, salt)
            VALUES (?, ?, 'PBKDF2-SHA256', ?, ?)`,
         )
-          .bind(username, passwordHash, iterations, saltHex)
+          .bind(username, verifier, iterations, saltHex)
           .run();
       },
       async updatePassword({ username, passwordHash, iterations, saltHex }) {
+        const verifier = await computePasswordVerifier(passwordHash, env.PASSWORD_PROOF_PEPPER ?? '');
         await identityDb.prepare(
           `UPDATE owner_credentials
               SET password_hash = ?, algo = 'PBKDF2-SHA256', iterations = ?, salt = ?,
                   updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             WHERE username = ?`,
         )
-          .bind(passwordHash, iterations, saltHex, username)
+          .bind(verifier, iterations, saltHex, username)
           .run();
       },
       async replaceUsername({ fromUsername, toUsername, passwordHash, iterations, saltHex }) {
+        const verifier = await computePasswordVerifier(passwordHash, env.PASSWORD_PROOF_PEPPER ?? '');
         await identityDb.batch([
           identityDb.prepare(`DELETE FROM owner_credentials WHERE username = ?`).bind(fromUsername),
           identityDb.prepare(
             `INSERT INTO owner_credentials (username, password_hash, algo, iterations, salt)
              VALUES (?, ?, 'PBKDF2-SHA256', ?, ?)`,
-          ).bind(toUsername, passwordHash, iterations, saltHex),
+          ).bind(toUsername, verifier, iterations, saltHex),
         ]);
       },
       async usernameExists(username) {
@@ -193,7 +201,9 @@ export function createProductionOwnerChangePasswordDeps(env: Env): OwnerChangePa
       clear: () => clearOwnerMustChangeCredentials(identityDb),
     },
     passwordProof: {
-      compare: (clientHash, storedHash) => comparePasswordHashProof(clientHash, storedHash),
+      compare: (clientHash, otherClientHash) => comparePasswordHashProof(clientHash, otherClientHash),
+      verifyStored: (clientHash, storedVerifier) =>
+        verifyStoredPasswordProof(clientHash, storedVerifier, env.PASSWORD_PROOF_PEPPER ?? ''),
     },
     passwordFormat: {
       validateNewHash: (hash) => validatePasswordHashFormat(hash),
@@ -421,7 +431,8 @@ export function createProductionOwnerTotpManageDeps(env: Env): OwnerTotpManageDe
   const identityDb = resolveIdentityDb(env);
   return {
     passwordProof: {
-      verify: (username, passwordHash) => verifyOwnerPasswordHash(identityDb, username, passwordHash),
+      verify: (username, passwordHash) =>
+        verifyOwnerPasswordHash(identityDb, username, passwordHash, env.PASSWORD_PROOF_PEPPER ?? ''),
     },
     totp: {
       getStatus: (username) => getTotpStatus(identityDb, username),
