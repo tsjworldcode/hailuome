@@ -15,7 +15,7 @@
 #    可选：
 #       - WORKER_SECRETS_JSON — 若省略，首次自动生成；升级默认保留线上密钥
 #       - OTEL_ENABLED        — 设置为 "true" 即可自动激活 Workers Analytics Engine 指标收集（默认 "false"）
-#       - OWNER_SEED_USERNAME / OWNER_SEED_PASSWORD — 首次部署站主账密；OWNER_SEED_PASSWORD 必填强密码（≥8 位含字母+数字，空表才写），已有站主则跳过
+#       - OWNER_SEED_USERNAME / OWNER_SEED_PASSWORD — 仅首次部署（空表）写入站主账密；OWNER_SEED_PASSWORD 必填强密码（≥8 位含字母+数字）；重新部署不会覆盖已有站主用户名/密码
 #       - REGISTRY_URL — 覆盖默认注册中心
 # 2. Actions → 「Deploy hailuome」→ Run workflow
 #
@@ -34,14 +34,8 @@
 name: Deploy hailuome
 
 on:
+  # OWNER-RESET-GUARD：重新部署只走 --if-empty，不提供重置站主密码的输入；忘记密码请手动运行 scripts/reset-owner-login.ps1
   workflow_dispatch:
-    inputs:
-      # M-PWD-PEPPER-1 升级：旧 v1 站主凭证不再被接受；仅重新 seed 时手动勾选（默认关闭，避免误重置）。
-      reset_owner_credentials:
-        description: '强制重置站主凭证为 OWNER_SEED_USERNAME / OWNER_SEED_PASSWORD（换 salt，旧保险箱需重建；平时勿勾）'
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -280,7 +274,7 @@ jobs:
         CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
       run: npm exec -- wrangler@3.114.17 deploy --env production --config apps/worker-a/wrangler.toml
 
-    # 对齐本地 deploy-hailuo-workers.ps1：A deploy 后立刻 seed 站主（空表才写，首次必须 OWNER_SEED_PASSWORD 强密码；已有站主跳过）
+    # 对齐本地 deploy-hailuo-workers.ps1：A deploy 后立刻 seed 站主（空表才写，首次必须 OWNER_SEED_PASSWORD 强密码；已有站主跳过，不覆盖用户改过的密码）
     - name: Seed default owner credentials
       env:
         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -288,8 +282,6 @@ jobs:
         CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
         OWNER_SEED_USERNAME: ${{ secrets.OWNER_SEED_USERNAME }}
         OWNER_SEED_PASSWORD: ${{ secrets.OWNER_SEED_PASSWORD }}
-        # 默认 false：只在空表写入；显式勾选 true 才 --force 重建旧凭证（换 salt）
-        RESET_OWNER_CREDENTIALS: ${{ inputs.reset_owner_credentials }}
         # M-PWD-PEPPER-1：写站主凭证必需（空表首次）；已有站主时 seed 直接跳过，不需要它
         PASSWORD_PROOF_PEPPER: ${{ secrets.PASSWORD_PROOF_PEPPER }}
       run: node scripts/ci-seed-default-owner.mjs

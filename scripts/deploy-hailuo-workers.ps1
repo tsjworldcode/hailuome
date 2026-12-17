@@ -15,24 +15,14 @@
 .PARAMETER DryRun
   npm ci + typecheck only, no deploy.
 
-.PARAMETER ForceResetOwnerCredentials
-  显式允许把 token 里的站主凭证**强制写回** D1（`seed-default-owner --force`）。
-  默认关闭：部署**永不**因为卡片凭证登录失败而重置站主密码。
-  警告：`--force` 会换全新 salt 覆盖 owner_credentials，旧保险箱外层随之失效（需在设置页重建）。
-
 .EXAMPLE
   .\scripts\deploy-hailuo-workers.ps1 -TokenFile scripts\cloudflare-api-token.json
-
-.EXAMPLE
-  # 忘记站主密码、确认要重置成 token 里的凭证（会换 salt，旧保险箱需重建）
-  .\scripts\deploy-hailuo-workers.ps1 -TokenFile scripts\cloudflare-api-token.json -ForceResetOwnerCredentials
 #>
 param(
   [string]$TokenFile = "",
   [switch]$SkipMigrations,
   [switch]$SkipSmoke,
-  [switch]$DryRun,
-  [switch]$ForceResetOwnerCredentials
+  [switch]$DryRun
 )
 
 Set-StrictMode -Version Latest
@@ -208,15 +198,14 @@ try {
     if ($config.PSObject.Properties["OWNER_LOGIN_PASSWORD"]) { $loginPass = [string]$config.OWNER_LOGIN_PASSWORD }
   }
   if ([string]::IsNullOrWhiteSpace($loginUser)) { $loginUser = "admin" }
-  if ([string]::IsNullOrWhiteSpace($loginPass)) {
-    throw "首次部署缺少站主强密码：token 文件需配置 OWNER_LOGIN_PASSWORD（至少 8 位且含字母+数字）；可运行 bootstrap 自动生成或手动填写后重试"
-  }
+  # 重新部署时若 D1 已有站主，seed 会跳过；token 缺密码不再阻断部署（只有空表首次写入才必须提供强密码）
   $env:OWNER_SEED_USERNAME = $loginUser
   $env:OWNER_SEED_PASSWORD = $loginPass
   # M-PWD-PEPPER-1：写站主凭证（空表）需要 pepper；已有站主时 seed 直接跳过，不需要它
   $env:PASSWORD_PROOF_PEPPER = if ($null -ne $config -and $config.PSObject.Properties["PASSWORD_PROOF_PEPPER"]) { [string]$config.PASSWORD_PROOF_PEPPER } else { "" }
   try {
     # seed 内部调 wrangler；stderr WARNING 在 PS Stop 下会冒成终止错误（与 npm/wrangler 同类）
+    # OWNER-RESET-GUARD：重新部署永远只走 --if-empty，已有站主（含用户改过的密码）一律不覆盖
     $seedCode = Invoke-NpmCapture { & node $seedScript --production --if-empty --yes --from-env }
     if ($seedCode -ne 0) { throw "seed-default-owner.mjs failed" }
 
@@ -230,29 +219,20 @@ try {
 
     $verifyScript = Join-Path $RepoRoot "scripts\verify-owner-login.mjs"
     if (Test-Path $verifyScript) {
-      $httpProxy = if ($null -ne $config) { Get-ConfigValue $config @("HTTP_PROXY") } else { "" }
-      $verified = Invoke-OwnerLoginVerify $verifyScript $TokenFile $httpProxy
-      if (-not $verified) {
-        # OWNER-RESET-GUARD：卡片凭证登录失败**不得**自动重置 D1 密码。
-        # 旧实现会无提示执行 seed --force（DELETE + 新 salt），把站主自己改过的密码重置为 token 里的初始值，
-        # 并让 owner_wrapped_vault 因 salt 变化永久解不开（表现为「保险箱外层更新失败」）。
-        if ($ForceResetOwnerCredentials) {
-          Warn "已指定 -ForceResetOwnerCredentials：重置站主凭证为 token 值（会换 salt；旧保险箱需在设置页重建）"
-          $forceCode = Invoke-NpmCapture { & node $seedScript --production --force --yes --from-env }
-          if ($forceCode -ne 0) { throw "seed-default-owner.mjs --force failed" }
-          $verified = Invoke-OwnerLoginVerify $verifyScript $TokenFile $httpProxy
-          if (-not $verified) {
-            throw "owner login verify still failed; check token WORKER_A_URL and D1 binding"
-          }
-          Ok "owner credentials force-reset and verified"
-        } else {
-          # 不重置、不中断部署：只提示如何显式恢复
-          Warn "token 里的站主凭证无法登录现有 D1（很可能你已改过密码）。已跳过自动重置。"
-          Warn "确需重置：.\scripts\reset-owner-login.ps1（会换 salt，旧保险箱需在设置页重建）"
-          Warn "或用 .\scripts\deploy-all.ps1 -ForceResetOwnerCredentials 显式授权本次部署重置"
-        }
+      if ([string]::IsNullOrWhiteSpace($loginPass)) {
+        Warn "token 未配置 OWNER_LOGIN_PASSWORD，跳过登录自检（现有站主凭证保持不变）"
       } else {
-        Ok "owner credentials seeded (see deploy-login-card.txt)"
+        $httpProxy = if ($null -ne $config) { Get-ConfigValue $config @("HTTP_PROXY") } else { "" }
+        $verified = Invoke-OwnerLoginVerify $verifyScript $TokenFile $httpProxy
+        if (-not $verified) {
+          # OWNER-RESET-GUARD：卡片凭证登录失败**不得**重置 D1 密码，也不中断部署。
+          # 旧实现会无提示执行 seed --force（DELETE + 新 salt），把站主自己改过的密码重置为 token 里的初始值，
+          # 并让 owner_wrapped_vault 因 salt 变化永久解不开（表现为「保险箱外层更新失败」）。
+          Warn "token 里的站主凭证无法登录现有 D1（很可能你已改过密码）。已跳过自动重置，部署不会修改站主凭证。"
+          Warn "确需重置：.\scripts\reset-owner-login.ps1（会换 salt，旧保险箱需在设置页重建）"
+        } else {
+          Ok "owner credentials seeded (see deploy-login-card.txt)"
+        }
       }
     } else {
       Ok "owner credentials seeded (no verify script)"

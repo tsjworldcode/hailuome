@@ -61,9 +61,9 @@ node scripts/generate-deploy-secrets.mjs
 1. 打开 fork 仓库 → **Actions**
 2. 左侧选 **Deploy hailuome**
 3. **Run workflow** → 分支选 `main` → Run
-   - 平时保持 `reset_owner_credentials` **不勾选**（默认 `false`）。
-   - 仅当站主凭证需要重建时（例如从旧版本升级：旧的 `v1:` 站主凭证不再被接受，需先配好 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` Secret），才勾选它；本次会 `--force` 清空并重写站主凭证（**会换 salt，旧保险箱需在设置页重建**，其他会话失效）。
-   - 命令行等价：`gh workflow run deploy.yml -R <owner>/<repo> --ref main -f reset_owner_credentials=true`
+   - 工作流没有“重置站主凭证”选项：**重新部署不会修改已有的站主用户名和密码**，你在站点里改过的密码会保留。
+   - 仅当 `owner_credentials` 表为空（首次部署）时才会用 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 写入；已有站主时直接跳过。
+   - 命令行等价：`gh workflow run deploy.yml -R <owner>/<repo> --ref main`
 4. 等待约 10～20 分钟（首次创建资源较慢）
 5. 打开本次 run 底部的 **Summary**：可见 Worker B 公开地址、Pages 地址、占位 handle
 6. 打开 Pages 地址，用你配置的 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 登录（首次登录后强制改用户名与密码）
@@ -110,7 +110,7 @@ node scripts/generate-deploy-secrets.mjs
 
 - **D1 / KV / Pages**：按名字先列举；已有就复用原 ID，不重建、不删除。列举失败时直接**停止部署**，绝不「猜没有」然后建一个空库/空 KV 把节点指过去。
 - **Migrations**：只 apply 还没应用的记录。若库里有业务表却没有 `d1_migrations` 记录，直接拒跑——防止重放 `DROP TABLE` / `DELETE FROM` 清掉现有数据。
-- **站主凭证**：默认 `--if-empty`，已有站主不会被重置；首次部署必须提供 `OWNER_SEED_PASSWORD` 强密码，不再使用固定默认口令。只有手动运行工作流并勾选 `reset_owner_credentials` 才走 `--force` 重置（换 salt，旧保险箱需重建）。
+- **站主凭证**：始终 `--if-empty`，已有站主（含你在站点里改过的用户名/密码）不会被覆盖；首次部署必须提供 `OWNER_SEED_PASSWORD` 强密码，不再使用固定默认口令。忘记密码时只能手动运行 `scripts/reset-owner-login.ps1` 重置（换 salt，旧保险箱需重建）。
 - **PASSWORD_PROOF_PEPPER**：线上已有值永不覆盖（缺则补、有则留）；只有本次真正注入新值时才写回 GitHub Secret。
 - **Secrets**：线上已有就保留，不会重新生成覆盖。
 - 唯一会变的是代码版本、URL 变量和 Pages 部署产物，不涉及业务数据。

@@ -25,10 +25,6 @@
   基于当前 TokenFile 重新生成一个全新的海螺节点；保留 Cloudflare/注册中心等公共配置，
   清空节点身份、Worker/Pages/D1/KV 名称与 ID、URL、节点密钥后重新创建资源。
 
-.PARAMETER ForceResetOwnerCredentials
-  显式允许把 token 里的站主凭证写回 D1（覆盖你已改过的密码）。
-  默认关闭；部署不会因为卡片凭证登录失败而重置站主。重置会换 salt，旧保险箱需在设置页重建。
-
 .EXAMPLE
   Copy-Item scripts\cloudflare-api-token.example.json scripts\cloudflare-api-token.json
   # 编辑 json 后：
@@ -44,7 +40,6 @@ param(
   [switch]$SkipMigrations,
   [switch]$DryRun,
   [switch]$New,
-  [switch]$ForceResetOwnerCredentials,
   [Parameter(ValueFromRemainingArguments = $true)]
   [string[]]$RemainingArgs = @()
 )
@@ -357,9 +352,8 @@ try {
 
   Step "Phase 2：Deploy Workers（migrations 已由 bootstrap 在 patch TOML 后立即执行，跳过本步骤的 migration）"
   # bootstrap 现在在 patch TOML 后立即跑 migration；wrangler deploy 的 git checkout 不会影响已完成步骤。
-  # OWNER-RESET-GUARD：只有显式 -ForceResetOwnerCredentials 才允许重置站主密码。
+  # OWNER-RESET-GUARD：重新部署只走 --if-empty，不提供重置站主密码的开关；忘记密码请手动运行 reset-owner-login.ps1。
   $workersArgs = @{ TokenFile = $TokenFile; SkipMigrations = $true }
-  if ($ForceResetOwnerCredentials) { $workersArgs.ForceResetOwnerCredentials = $true }
   Invoke-SubScriptCapture -Command { & (Join-Path $ScriptsDir "deploy-hailuo-workers.ps1") @workersArgs } -Label "Workers deploy"
 
   Step "Phase 3：M8-8 收尾（自动 URL + Pages Production 绑定）"

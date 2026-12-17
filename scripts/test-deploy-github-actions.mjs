@@ -84,16 +84,15 @@ check(
     /OWNER_SEED_PASSWORD:\s*\$\{\{\s*secrets\.OWNER_SEED_PASSWORD/.test(wf),
 );
 check(
-  '工作流提供默认关闭的 reset_owner_credentials 输入并透传给 seed 脚本',
-  /reset_owner_credentials:/.test(wf) &&
-    /RESET_OWNER_CREDENTIALS:\s*\$\{\{\s*inputs\.reset_owner_credentials\s*\}\}/.test(wf) &&
-    /default:\s*false/.test(wf),
+  '工作流不提供站主重置输入（重新部署不改已有用户名/密码）',
+  !/reset_owner_credentials/.test(wf) && !/inputs\.reset_owner_credentials/.test(wf),
 );
 const ciSeedOwner = readText('scripts/ci-seed-default-owner.mjs');
 check(
-  'ci-seed-default-owner 默认 --if-empty，仅在 RESET_OWNER_CREDENTIALS 时 --force',
-  /resetOwner \? '--force' : '--if-empty'/.test(ciSeedOwner) &&
-    /RESET_OWNER_CREDENTIALS === 'true'/.test(ciSeedOwner),
+  'ci-seed-default-owner 始终 --if-empty，不含 --force 重置路径',
+  /'--production', '--if-empty'/.test(ciSeedOwner) &&
+    !/'--force'/.test(ciSeedOwner) &&
+    !/RESET_OWNER_CREDENTIALS === 'true'/.test(ciSeedOwner),
 );
 check('seed 在 Deploy Worker A 之后', (() => {
   // 必须用 `- name:` 前缀，避免注释里出现同名字符串误匹配（DEPLOY-SB-10143）

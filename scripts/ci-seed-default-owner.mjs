@@ -42,12 +42,12 @@ function resolvePasswordProofPepper() {
 }
 
 async function main() {
-  // 中文注释：默认 --if-empty 不碰已有站主；只有工作流手动勾选 reset_owner_credentials 才显式 --force 重置
-  const resetOwner =
-    process.env.RESET_OWNER_CREDENTIALS === 'true' || process.env.RESET_OWNER_CREDENTIALS === '1';
-  console.log(
-    `\n════ CI：${resetOwner ? '强制重置站主凭证（--force，换 salt）' : 'seed 默认站主凭证（--if-empty）'}════\n`,
-  );
+  // OWNER-RESET-GUARD：部署永远只走 --if-empty，已有站主（含用户改过的密码）一律不覆盖。
+  // 即使外部环境误设 RESET_OWNER_CREDENTIALS 也会忽略；忘记密码只能手动运行 scripts/reset-owner-login.ps1。
+  if (process.env.RESET_OWNER_CREDENTIALS) {
+    console.warn('  ⚠ 已忽略 RESET_OWNER_CREDENTIALS：重新部署不会重置站主凭证；确需重置请手动运行 reset-owner-login.ps1');
+  }
+  console.log('\n════ CI：seed 默认站主凭证（--if-empty，不覆盖已有站主）════\n');
 
   try {
     prepareCfEnvForWrangler({ requireAccountId: true });
@@ -55,7 +55,7 @@ async function main() {
     die(err?.message || String(err));
   }
 
-  const args = [seedScript, '--production', resetOwner ? '--force' : '--if-empty', '--yes'];
+  const args = [seedScript, '--production', '--if-empty', '--yes'];
   if (process.env.OWNER_SEED_USERNAME || process.env.OWNER_SEED_PASSWORD) {
     args.push('--from-env');
   }
@@ -84,9 +84,7 @@ async function main() {
   }
 
   console.log(
-    resetOwner
-      ? '  ✓ 站主凭证已按 OWNER_SEED_USERNAME / OWNER_SEED_PASSWORD 强制重置（旧保险箱需重建）\n'
-      : '  ✓ 站主凭证已处理（空表需 OWNER_SEED_PASSWORD 强密码写入；已有站主则跳过）\n',
+    '  ✓ 站主凭证已处理（空表需 OWNER_SEED_PASSWORD 强密码写入；已有站主则跳过，不修改已有密码）\n',
   );
 }
 

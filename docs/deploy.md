@@ -557,15 +557,15 @@ npm exec -- wrangler secret put WORKER_A_ORIGIN --env production --config apps/w
 
 #### 站主凭证与密码重置（OWNER-RESET-GUARD）
 
-> **部署永不改你已设置的站主密码**。`deploy-all` / `deploy-hailuo-workers` 里的播种只走 `seed-default-owner.mjs --if-empty`：`owner_credentials` 已有行就整段跳过；首次部署的初始密码由脚本随机生成强密码（写入部署卡片与 gitignored token 文件），已不再使用固定默认口令。
+> **部署永不改你已设置的站主用户名和密码**。`deploy-all` / `deploy-hailuo-workers` 里的播种只走 `seed-default-owner.mjs --if-empty`：`owner_credentials` 已有行就整段跳过；首次部署的初始密码由脚本随机生成强密码（写入部署卡片与 gitignored token 文件），已不再使用固定默认口令。部署入口不再提供任何重置开关（含 `-ForceResetOwnerCredentials`）。
 
 - 部署前会跑 `verify-owner-login.mjs` 用 token 里的凭证试登录：
   - 通过 → 打印 `OK owner credentials seeded`；
-  - 不通过（多半是你已改过密码、token 仍是初始随机密码）→ **只告警，不重置、不中断部署**。
-- 确实忘记密码要重置时，二选一（都会**换全新 salt**）：
+  - 不通过（多半是你已改过密码、token 仍是初始随机密码）→ **只告警，不重置、不中断部署**；
+  - token 未配置 `OWNER_LOGIN_PASSWORD` 时跳过自检，不阻断重新部署。
+- 确实忘记密码要重置时，只能手动运行（会**换全新 salt**）：
   ```powershell
   .\scripts\reset-owner-login.ps1                 # 显式重置为 token 里的凭证
-  .\scripts\deploy-all.ps1 -ForceResetOwnerCredentials  # 授权本次部署重置
   ```
 - 重置的后果（脚本已内置处理）：
   - `DELETE owner_credentials` + `DELETE owner_sessions` → 旧 JWT 立即失效；
