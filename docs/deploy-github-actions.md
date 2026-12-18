@@ -41,8 +41,8 @@
 | `CLOUDFLARE_API_TOKEN` | ✅ | 上表 API Token |
 | `CLOUDFLARE_ACCOUNT_ID` | ✅ | Cloudflare 账号 ID（Dashboard 右侧 Account ID）；部署前请先配置，避免依赖账号探测。**不要**在未配时依赖 step 级空 env 覆盖 |
 | `WORKER_SECRETS_JSON` | 可选 | 若省略，首次自动生成；升级默认保留线上密钥 |
-| `OWNER_SEED_USERNAME` | 可选 | 首次部署站主登录名；省略默认 `admin`，首次登录后须改用户名 |
-| `OWNER_SEED_PASSWORD` | ✅（首次部署） | 首次部署站主强密码：至少 8 位且同时包含字母和数字。仅空表写入；已有站主时自动跳过，不会覆盖已改密码。省略或弱密码会中止首次部署 |
+| `OWNER_SEED_USERNAME` | 可选 | 首次部署站主登录名；省略默认 `admin`，首次登录后须改用户名。**重置密码时默认沿用现有用户名**（仅在现有用户名仍是默认 `admin` 时强制下次登录改用户名） |
+| `OWNER_SEED_PASSWORD` | ✅（首次部署 / 重置） | 站主强密码：至少 8 位且同时包含字母和数字。首次部署（空表）写入；已有站主平时部署自动跳过、不会覆盖已改密码。**忘记密码重置时**：先把这个 Secret 改成新密码，再手动触发并勾选 `reset_owner_credentials`。密码只从 Secret 读取，绝不会放进公开的 Run workflow 输入或日志 |
 | `REGISTRY_URL` | 可选 | 覆盖默认注册中心 |
 | `TURN_KEY_ID` / `TURN_KEY_SECRET` | 可选 | 自动 TURN Key；首次部署自动创建，之后可复用。配置 `GH_SECRETS_TOKEN` 后由工作流自动写回；也可手动预置 |
 | `GH_SECRETS_TOKEN` | 推荐 | PAT（classic `repo`，或 fine-grained `Secrets: Read and write`）；用于把本次 TURN Key 与 `PASSWORD_PROOF_PEPPER` 自动持久化到仓库 Secrets，避免每次部署新建 Key，并保留站主凭证校验密钥的备份 |
@@ -60,13 +60,13 @@ node scripts/generate-deploy-secrets.mjs
 
 1. 打开 fork 仓库 → **Actions**
 2. 左侧选 **Deploy hailuome**
-3. **Run workflow** → 分支选 `main` → Run
-   - 工作流没有“重置站主凭证”选项：**重新部署不会修改已有的站主用户名和密码**，你在站点里改过的密码会保留。
-   - 仅当 `owner_credentials` 表为空（首次部署）时才会用 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 写入；已有站主时直接跳过。
-   - 命令行等价：`gh workflow run deploy.yml -R <owner>/<repo> --ref main`
+3. **Run workflow** → 分支选 `main` → 按需勾选/不勾选 `reset_owner_credentials` → Run
+   - **`reset_owner_credentials` 默认关闭**：平时不勾选 → 重新部署不会修改已有的站主用户名和密码；仅当 `owner_credentials` 表为空（首次部署）时才用 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 写入并强制首登改用户名/密码。
+   - **忘记密码要重置时**：先在 Settings → Secrets 把 `OWNER_SEED_PASSWORD` 更新为新的强密码（Secret 只写不可读；**不要**把密码填进 Run workflow 输入框），再点 **Run workflow** 勾选 `reset_owner_credentials`。本次运行会执行显式重置：沿用现有用户名（仅现有用户名为默认 `admin` 时强制下次登录改用户名），换新 salt；旧保险箱与旧私信身份密钥会失效，登录后需到「设置 → 私信与隐私」重新生成并备份私信身份。不勾选永远不会触发重置。
+   - 命令行等价：`gh workflow run deploy.yml -R <owner>/<repo> --ref main`；需要重置时追加 `-f reset_owner_credentials=true`（同样要先更新 `OWNER_SEED_PASSWORD` Secret）。
 4. 等待约 10～20 分钟（首次创建资源较慢）
 5. 打开本次 run 底部的 **Summary**：可见 Worker B 公开地址、Pages 地址、占位 handle
-6. 打开 Pages 地址，用你配置的 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 登录（首次登录后强制改用户名与密码）
+6. 打开 Pages 地址，用你配置的 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 登录（首次登录后强制改用户名与密码；若重置时沿用现有非 admin 用户名，则直接使用新密码登录）
 
 > **不会**在 Summary 里显示 Worker A 地址（私密写层；站主写请求走 Pages Owner Gateway）。
 
@@ -110,7 +110,7 @@ node scripts/generate-deploy-secrets.mjs
 
 - **D1 / KV / Pages**：按名字先列举；已有就复用原 ID，不重建、不删除。列举失败时直接**停止部署**，绝不「猜没有」然后建一个空库/空 KV 把节点指过去。
 - **Migrations**：只 apply 还没应用的记录。若库里有业务表却没有 `d1_migrations` 记录，直接拒跑——防止重放 `DROP TABLE` / `DELETE FROM` 清掉现有数据。
-- **站主凭证**：始终 `--if-empty`，已有站主（含你在站点里改过的用户名/密码）不会被覆盖；首次部署必须提供 `OWNER_SEED_PASSWORD` 强密码，不再使用固定默认口令。忘记密码时只能手动运行 `scripts/reset-owner-login.ps1` 重置（换 salt，旧保险箱需重建）。
+- **站主凭证**：默认始终 `--if-empty`，已有站主（含你在站点里改过的用户名/密码）不会被覆盖；首次部署必须提供 `OWNER_SEED_PASSWORD` 强密码，不再使用固定默认口令。忘记密码可用 `reset_owner_credentials` 显式重置密码（默认关闭、仅本次生效；沿用现有用户名，仅默认 `admin` 强制改用户名），或手动运行 `scripts/reset-owner-login.ps1`；两者都会换 salt，旧保险箱需重建、旧私信身份需重新生成。
 - **PASSWORD_PROOF_PEPPER**：线上已有值永不覆盖（缺则补、有则留）；只有本次真正注入新值时才写回 GitHub Secret。
 - **Secrets**：线上已有就保留，不会重新生成覆盖。
 - 唯一会变的是代码版本、URL 变量和 Pages 部署产物，不涉及业务数据。

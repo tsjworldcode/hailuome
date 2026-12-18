@@ -102,21 +102,21 @@ flowchart LR
    | Secret | 必填 | 用途 |
    |---|---|---|
    | `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare API Token |
-   | `OWNER_SEED_PASSWORD` | ✅（首次部署） | 站主初始强密码：至少 8 位，且同时包含字母和数字。仅空表写入；已有站主不会覆盖。省略或弱密码会中止首次部署 |
-   | `OWNER_SEED_USERNAME` | 可选 | 站主初始登录名（默认 `admin`，首次登录后必须修改用户名与密码） |
+   | `OWNER_SEED_PASSWORD` | ✅（首次部署 / 重置） | 站主强密码：至少 8 位，且同时包含字母和数字。仅在空表首次部署时写入；已有站主平时部署不会覆盖。**忘记密码重置**：先把此 Secret 改成新强密码，再在 Run workflow 里勾选 `reset_owner_credentials`（只从 Secret 读取，不填进公开输入框） |
+   | `OWNER_SEED_USERNAME` | 可选 | 站主初始登录名（默认 `admin`，首次登录后必须修改用户名与密码）；重置密码时默认沿用现有用户名 |
    | `CLOUDFLARE_ACCOUNT_ID` | ✅ | Cloudflare 账号 ID（Dashboard 右侧 Account ID）；部署前请先配置 |
    | `WORKER_SECRETS_JSON` | 可选 | 自定义 Worker Secret（JSON 对象）；省略则首次自动生成 |
    | `REGISTRY_URL` | 可选 | 覆盖默认注册中心地址 |
    | `TURN_KEY_ID` / `TURN_KEY_SECRET` | 可选 | 复用已有 TURN Key；首次也可自动创建 |
    | `GH_SECRETS_TOKEN` | 可选 | 用于把自动创建的 TURN Key 写回仓库 Secrets |
 
-3. 打开 fork 仓库的 **Actions → Deploy hailuome → Run workflow**，运行 `main` 分支。
+3. 打开 fork 仓库的 **Actions → Deploy hailuome → Run workflow**，运行 `main` 分支。`reset_owner_credentials` 默认不勾选（重新部署不会改已有密码）；仅在忘记密码时按上面的方法更新 `OWNER_SEED_PASSWORD` Secret 后勾选重置（沿用现有用户名，仅默认 `admin` 强制改名；换 salt，旧保险箱/私信身份需重建）。
 4. 等待约 10–20 分钟（首次创建资源较慢）；完成后在本次 run 底部的 **Summary** 中查看 Worker B 公开地址、Pages 地址与占位 handle。
 5. 打开 Pages 地址，用你配置的 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 登录，然后按提示修改用户名与密码，并在设置页登记注册中心。
 
 > **Worker A 地址不会显示在 Summary、日志或公开文档中**（私密写层，站主写请求走 Pages Owner Gateway）。
 >
-> 首次部署完成后重复运行工作流是幂等的：已有 D1 / KV / Pages、站主凭证与线上 Secrets 不会被删除或重置。
+> 首次部署完成后重复运行工作流是幂等的：已有 D1 / KV / Pages、站主凭证与线上 Secrets 不会被删除或重置（只有显式勾选 `reset_owner_credentials` 的那次会重置站主密码）。
 
 完整说明与排障见 **[docs/deploy-github-actions.md](./docs/deploy-github-actions.md)**（中文）。本地 PowerShell 部署见 **[docs/部署指南.md](./docs/部署指南.md)**，技术附录见 **[docs/deploy.md](./docs/deploy.md)**。
 
@@ -161,7 +161,7 @@ A：私信与群聊消息内容在浏览器端加密，服务端只转发与存�
 A：支持节点搬家导出 / 导入（含安全 staging 切流流程）；具体步骤见 `docs/` 下的搬家与部署文档。
 
 **Q：首次部署忘记设置密码怎么办？**  
-A：首次部署必须在 GitHub Secrets 配置 `OWNER_SEED_PASSWORD` 强密码，否则部署会在 seed 阶段中止并提示。已部署后如忘记密码，使用 `scripts/reset-owner-login.ps1` 显式重置（会换 salt，旧保险箱需重建）。
+A：首次部署必须在 GitHub Secrets 配置 `OWNER_SEED_PASSWORD` 强密码，否则部署会在 seed 阶段中止并提示。已部署后如忘记密码：先把 `OWNER_SEED_PASSWORD` Secret 更新为新强密码，再到 **Actions → Deploy hailuome → Run workflow** 勾选 `reset_owner_credentials`（默认不勾、仅本次生效；沿用现有用户名，仅默认 `admin` 强制改用户名；会换 salt，旧保险箱需重建、旧私信身份需重新生成）。本地部署可用 `.\scripts\deploy-all.ps1 -ResetOwnerCredentials` 或 `.\scripts\reset-owner-login.ps1`。
 
 ---
 

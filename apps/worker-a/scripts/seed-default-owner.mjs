@@ -1,14 +1,18 @@
 /**
- * 首次部署站主凭证注入（PBKDF2-SHA256 100k，Workers Free 10ms CPU 兼容）。
+ * 首次部署 / 显式重置站主凭证注入（PBKDF2-SHA256 100k，Workers Free 10ms CPU 兼容）。
  *
  * 首次部署强制设置强密码（--password / OWNER_SEED_PASSWORD，至少 8 位且含字母+数字）；
  * 本地 --local 未提供时自动生成随机强密码并打印一次；production/preview 未提供直接失败，禁止固定默认口令。
- * 仅在 owner_credentials 表为空时写入（--if-empty），并置 owner_must_change_credentials='true'。
+ * 默认仅在 owner_credentials 表为空时写入（--if-empty），并置 owner_must_change_credentials='true'。
+ * 显式重置（--force，仅手动部署开关/脚本触发）：默认沿用现有用户名（只有显式 --username= 才改写；
+ * 表为空或显式 admin 时登录名才是 admin），仅当结果用户名为默认 admin 时强制下次改用户名；
+ * 同时清空 owner_sessions 并换新 salt → 旧保险箱外层失效，登录后需重新生成私信身份。
  * 写入目标：IDENTITY_DB（M-OPT-SPLIT；登录 /auth 读库，勿再写主库 DB）。
  *
  * 用法：
  *   node apps/worker-a/scripts/seed-default-owner.mjs --production --if-empty --yes
  *   node apps/worker-a/scripts/seed-default-owner.mjs --production --if-empty --yes --username=login_xxx --password='...'
+ *   node apps/worker-a/scripts/seed-default-owner.mjs --production --force --yes --from-env   # 显式重置密码（沿用现有用户名）
  *   $env:OWNER_SEED_USERNAME='login_xxx'; $env:OWNER_SEED_PASSWORD='...'; node ... --from-env --yes
  */
 
@@ -113,6 +117,7 @@ function parseArgs(argv) {
     yes: false,
     dryRun: false,
     username: '',
+    usernameExplicit: false,
     password: '',
     fromEnv: false,
   };
@@ -125,11 +130,15 @@ function parseArgs(argv) {
     else if (a === '--yes' || a === '-y') opts.yes = true;
     else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--from-env') opts.fromEnv = true;
-    else if (a.startsWith('--username=')) opts.username = a.slice('--username='.length);
+    else if (a.startsWith('--username=')) {
+      opts.username = a.slice('--username='.length);
+      opts.usernameExplicit = true;
+    }
     else if (a.startsWith('--password=')) opts.password = a.slice('--password='.length);
     else if (a === '--help' || a === '-h') {
-      console.log(`用法：node seed-default-owner.mjs [--local|--production] [--if-empty] [--yes]
-  --username= --password=  或  --from-env（读 OWNER_SEED_USERNAME / OWNER_SEED_PASSWORD）`);
+      console.log(`用法：node seed-default-owner.mjs [--local|--production] [--if-empty|--force] [--yes]
+  --username= --password=  或  --from-env（读 OWNER_SEED_USERNAME / OWNER_SEED_PASSWORD）
+  --force：显式重置为给定密码（默认沿用现有用户名；换 salt，旧保险箱/私信密钥会失效）`);
       process.exit(0);
     } else {
       console.error(`未知参数：${a}`);
@@ -137,7 +146,10 @@ function parseArgs(argv) {
     }
   }
   if (opts.fromEnv) {
-    opts.username = process.env.OWNER_SEED_USERNAME ?? opts.username;
+    // --force 重置时环境变量 OWNER_SEED_USERNAME 常是旧默认 admin：不覆盖现有用户名，仅显式 --username= 才改写
+    if (!opts.usernameExplicit) {
+      opts.username = process.env.OWNER_SEED_USERNAME ?? opts.username;
+    }
     opts.password = process.env.OWNER_SEED_PASSWORD ?? opts.password;
   }
   return opts;
@@ -203,7 +215,11 @@ function runWrangler(workerADir, target, sqlOrOpts) {
   return spawnWrangler(workerADir, args, spawnOpts);
 }
 
-/** 查询 owner_credentials 首行用户名；失败返回 null（wrangler 远程可能较慢） */
+/**
+ * 查询 owner_credentials 首行用户名。
+ * 返回 { ok, username }：ok=false 表示远程查询/解析失败（与“表为空”区分，--force 重置时不得盲写）；
+ * username=null 表示查询成功但表为空（wrangler 远程可能较慢）。
+ */
 function queryOwnerUsername(workerADir, target) {
   const sql = 'SELECT username FROM owner_credentials LIMIT 1;';
   const env = { ...process.env, CI: 'true' };
@@ -215,24 +231,24 @@ function queryOwnerUsername(workerADir, target) {
   try {
     res = spawnWrangler(workerADir, args, spawnOpts);
   } catch (err) {
-    // 预查询失败不阻塞主流程：CLI 缺失等错误留给真正写入时明确抛出
+    // 预查询失败不阻塞首次部署流程：CLI 缺失等错误留给真正写入时明确抛出
     console.warn(`⚠ 预查询跳过：${err?.message || err}`);
-    return null;
+    return { ok: false, username: null };
   }
-  if (res.status !== 0) return null;
+  if (res.status !== 0) return { ok: false, username: null };
   const out = res.stdout || '';
   // 远程 --json 也会先打印「🌀 Executing on remote database …」等行，
   // 直接 JSON.parse(全文) 会失败 → 被误判成「表为空」并把默认站主再插一次。
   // 从首个 '[' 到最后一个 ']' 截取 JSON 数组。
   const start = out.indexOf('[');
   const end = out.lastIndexOf(']');
-  if (start < 0 || end <= start) return null;
+  if (start < 0 || end <= start) return { ok: false, username: null };
   try {
     const parsed = JSON.parse(out.slice(start, end + 1));
     const row = parsed?.[0]?.results?.[0];
-    return typeof row?.username === 'string' ? row.username : null;
+    return { ok: true, username: typeof row?.username === 'string' ? row.username : null };
   } catch {
-    return null;
+    return { ok: false, username: null };
   }
 }
 
@@ -251,29 +267,57 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const workerADir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-  const seedUsername = opts.username || FALLBACK_USERNAME;
-
   console.log('============================================');
   console.log('  站主凭证注入（owner_credentials）');
   console.log('============================================');
   console.log(`目标：${opts.target} / binding=${SEED_D1_BINDING}`);
-  console.log(`登录用户名：${seedUsername}`);
   console.log(`仅表为空时写入：${opts.ifEmpty && !opts.force ? '是' : '否'}`);
-  if (opts.force) console.log('（--force：清空 owner_credentials 后写入卡片凭证）');
+  if (opts.force) {
+    console.log('（--force：显式重置站主密码；换新 salt，旧保险箱/私信密钥将失效，登录后需重新生成私信身份）');
+  }
   console.log('');
 
-  // --force 跳过远程 D1 预查询（wrangler 远程 execute 常需 1–3 分钟，易被误认为卡死）
+  console.log('查询 D1 当前站主（远程可能需 1–3 分钟，请耐心等待）…');
+  const before = queryOwnerUsername(workerADir, opts.target);
+  const beforeUser = before.username;
+  if (beforeUser) console.log(`D1 当前站主用户名：${beforeUser}`);
+
+  // OWNER-RESET-KEEP-USERNAME-1：重置默认沿用现有用户名（--from-env 的 OWNER_SEED_USERNAME 常还是旧默认
+  // admin，不得在重置时悄悄改名）；只有显式 --username= 才改写用户名。查询失败时不得盲写，
+  // 否则可能把现有用户名重置成默认 admin。
+  if (opts.force && !opts.usernameExplicit && !before.ok && !beforeUser) {
+    if (opts.dryRun) {
+      console.warn('⚠ 预查询失败：--dry-run 无法确认现有用户名，预览按占位符显示（真实重置会先查询并要求成功）');
+    } else {
+      console.error(
+        '错误：重置前查询 D1 当前站主失败，无法确认是否沿用现有用户名；请稍后重试，或显式传 --username=<登录名> 再执行。',
+      );
+      process.exit(2);
+    }
+  }
+
+  let seedUsername;
+  if (opts.force && !opts.usernameExplicit && beforeUser) {
+    seedUsername = beforeUser;
+  } else if (opts.force && !opts.usernameExplicit && opts.dryRun && !beforeUser) {
+    seedUsername = '(现有用户名)';
+  } else {
+    seedUsername = opts.username || FALLBACK_USERNAME;
+  }
+  console.log(`登录用户名：${seedUsername}`);
+  if (opts.force && opts.usernameExplicit && beforeUser && beforeUser !== seedUsername) {
+    console.log(`重置时改写登录用户名：${beforeUser} → ${seedUsername}`);
+  }
+
   if (!opts.force) {
-    console.log('查询 D1 当前站主（远程可能需 1–3 分钟，请耐心等待）…');
-    const beforeUser = queryOwnerUsername(workerADir, opts.target);
     if (beforeUser) {
-      console.log(`D1 当前站主用户名：${beforeUser}`);
       if (opts.ifEmpty) {
         if (beforeUser !== seedUsername) {
           console.warn(
             `⚠ owner_credentials 已有用户「${beforeUser}」，--if-empty 不会写入卡片上的「${seedUsername}」。` +
               ' 这不是故障：你之前改过的站主密码保持不变。' +
-              ' 只有确实忘记密码、确认要覆盖时，才显式运行 scripts/reset-owner-login.ps1（会换 salt，旧保险箱需在设置页重建）。',
+              ' 只有确实忘记密码、确认要覆盖时，才显式重置（GitHub Run workflow 勾选 reset_owner_credentials，' +
+              '或本地 deploy-all.ps1 -ResetOwnerCredentials；会换 salt，旧保险箱需在设置页重建）。',
           );
         }
         // 已有站主时直接跳过：无需密码，也不会因为没配 OWNER_SEED_PASSWORD 而阻断重复部署
@@ -283,6 +327,8 @@ async function main() {
     } else if (opts.ifEmpty) {
       console.log('D1 owner_credentials 当前为空，将写入新站主');
     }
+  } else if (beforeUser && seedUsername === beforeUser) {
+    console.log('重置后沿用现有用户名（仅更新密码）。');
   }
 
   if (opts.ifEmpty && !opts.force) {
@@ -297,7 +343,7 @@ async function main() {
       generatedPassword = true;
     } else {
       console.error(
-        '错误：首次部署必须设置强密码。请配置 GitHub Secret / 环境变量 OWNER_SEED_PASSWORD，' +
+        '错误：首次部署或重置站主凭证必须设置强密码。请配置 GitHub Secret / 环境变量 OWNER_SEED_PASSWORD，' +
           '或传 --password=<密码>（至少 8 位且同时包含字母和数字）。',
       );
       process.exit(2);
@@ -327,10 +373,17 @@ async function main() {
     : `INSERT OR REPLACE INTO owner_credentials (username, password_hash, algo, iterations, salt)
        VALUES ('${esc(seedUsername)}', '${esc(storedVerifier)}', 'PBKDF2-SHA256', ${iterations}, '${esc(saltHex)}');`;
 
+  // OWNER-RESET-KEEP-USERNAME-1：重置时仅默认用户名 admin 强制下次登录改用户名/密码；
+  // 沿用现有非 admin 用户名时不再强制改密（新密码已由部署者在本次重置显式设置）。
+  const forceKeepsAdmin = seedUsername === FALLBACK_USERNAME;
   const setFlag = opts.force
-    ? `/* --force：凭证已重置，必须重新改密（覆盖历史 false） */
+    ? forceKeepsAdmin
+      ? `/* --force：登录名仍为默认 admin，强制下次登录改用户名与密码（覆盖历史 false） */
        INSERT OR REPLACE INTO system_config (key, value, updated_at)
        VALUES ('owner_must_change_credentials', 'true', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));`
+      : `/* --force：沿用现有非 admin 用户名，不强制改用户名（覆盖历史 true） */
+       INSERT OR REPLACE INTO system_config (key, value, updated_at)
+       VALUES ('owner_must_change_credentials', 'false', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));`
     : `INSERT OR REPLACE INTO system_config (key, value, updated_at)
        SELECT 'owner_must_change_credentials', 'true', strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
        WHERE (SELECT COUNT(*) FROM owner_credentials) = 1

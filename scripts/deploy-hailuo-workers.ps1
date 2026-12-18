@@ -12,16 +12,26 @@
 .PARAMETER SkipSmoke
   Skip post-deploy /health checks.
 
+.PARAMETER ResetOwnerCredentials
+  显式重置站主密码：把 token 文件里的 OWNER_LOGIN_USERNAME / OWNER_LOGIN_PASSWORD 写入 D1（默认关闭）。
+  仅忘记密码时使用；沿用现有用户名（仅原用户名为默认 admin 时强制下次登录改用户名）；
+  会换 salt，旧保险箱/私信身份密钥失效，登录后需到「设置 → 私信与隐私」重新生成私信身份。
+
 .PARAMETER DryRun
   npm ci + typecheck only, no deploy.
 
 .EXAMPLE
   .\scripts\deploy-hailuo-workers.ps1 -TokenFile scripts\cloudflare-api-token.json
+
+.EXAMPLE
+  # 忘记密码：先把新密码写入 token 文件的 OWNER_LOGIN_PASSWORD，再显式重置
+  .\scripts\deploy-hailuo-workers.ps1 -ResetOwnerCredentials
 #>
 param(
   [string]$TokenFile = "",
   [switch]$SkipMigrations,
   [switch]$SkipSmoke,
+  [switch]$ResetOwnerCredentials,
   [switch]$DryRun
 )
 
@@ -189,7 +199,8 @@ try {
   $ensurePepperCode = Invoke-NpmCapture { & node (Join-Path $ScriptsDir "lib\ensure-password-proof-pepper.mjs") --token-file $TokenFile }
   if ($ensurePepperCode -ne 0) { throw "ensure-password-proof-pepper.mjs failed（见上方输出）" }
 
-  Step "Worker A: seed owner_credentials (--if-empty, then verify)"
+  $seedModeLabel = if ($ResetOwnerCredentials) { '--force 显式重置' } else { '--if-empty' }
+  Step "Worker A: seed owner_credentials ($seedModeLabel, then verify)"
   $seedScript = Join-Path $RepoRoot "apps\worker-a\scripts\seed-default-owner.mjs"
   $loginUser = ""
   $loginPass = ""
@@ -198,15 +209,26 @@ try {
     if ($config.PSObject.Properties["OWNER_LOGIN_PASSWORD"]) { $loginPass = [string]$config.OWNER_LOGIN_PASSWORD }
   }
   if ([string]::IsNullOrWhiteSpace($loginUser)) { $loginUser = "admin" }
-  # 重新部署时若 D1 已有站主，seed 会跳过；token 缺密码不再阻断部署（只有空表首次写入才必须提供强密码）
+
+  # OWNER-RESET-OPT-IN-1：默认 --if-empty（已有站主跳过；token 缺密码不阻断部署）。
+  # 仅显式传 -ResetOwnerCredentials 时本次才走 --force 重置密码；密码仍只从 token 文件读取。
+  $seedModeArg = '--if-empty'
+  if ($ResetOwnerCredentials) {
+    if ([string]::IsNullOrWhiteSpace($loginPass)) {
+      throw "显式重置站主密码需要 token 文件配置 OWNER_LOGIN_PASSWORD（新密码）；不会使用任何默认密码"
+    }
+    $seedModeArg = '--force'
+    Warn "ResetOwnerCredentials：将用 token 文件中的 OWNER_LOGIN_PASSWORD 重置站主密码（沿用现有用户名；换 salt，旧保险箱/私信密钥失效，登录后需重新生成私信身份）"
+  }
+
   $env:OWNER_SEED_USERNAME = $loginUser
   $env:OWNER_SEED_PASSWORD = $loginPass
-  # M-PWD-PEPPER-1：写站主凭证（空表）需要 pepper；已有站主时 seed 直接跳过，不需要它
+  # M-PWD-PEPPER-1：写站主凭证需要 pepper；已有站主跳过时不需要它
   $env:PASSWORD_PROOF_PEPPER = if ($null -ne $config -and $config.PSObject.Properties["PASSWORD_PROOF_PEPPER"]) { [string]$config.PASSWORD_PROOF_PEPPER } else { "" }
   try {
     # seed 内部调 wrangler；stderr WARNING 在 PS Stop 下会冒成终止错误（与 npm/wrangler 同类）
-    # OWNER-RESET-GUARD：重新部署永远只走 --if-empty，已有站主（含用户改过的密码）一律不覆盖
-    $seedCode = Invoke-NpmCapture { & node $seedScript --production --if-empty --yes --from-env }
+    # 默认 --if-empty：已有站主（含用户改过的密码）一律不覆盖；只有 -ResetOwnerCredentials 显式 --force 才重置
+    $seedCode = Invoke-NpmCapture { & node $seedScript --production $seedModeArg --yes --from-env }
     if ($seedCode -ne 0) { throw "seed-default-owner.mjs failed" }
 
     # 资源名升级后 token URL 可能为空；finalize 在 Phase 3 才写回，此处先按项目名解析
@@ -225,11 +247,15 @@ try {
         $httpProxy = if ($null -ne $config) { Get-ConfigValue $config @("HTTP_PROXY") } else { "" }
         $verified = Invoke-OwnerLoginVerify $verifyScript $TokenFile $httpProxy
         if (-not $verified) {
-          # OWNER-RESET-GUARD：卡片凭证登录失败**不得**重置 D1 密码，也不中断部署。
-          # 旧实现会无提示执行 seed --force（DELETE + 新 salt），把站主自己改过的密码重置为 token 里的初始值，
-          # 并让 owner_wrapped_vault 因 salt 变化永久解不开（表现为「保险箱外层更新失败」）。
-          Warn "token 里的站主凭证无法登录现有 D1（很可能你已改过密码）。已跳过自动重置，部署不会修改站主凭证。"
-          Warn "确需重置：.\scripts\reset-owner-login.ps1（会换 salt，旧保险箱需在设置页重建）"
+          if ($ResetOwnerCredentials) {
+            Warn "显式重置后使用 token 文件凭证登录自检失败：请检查 OWNER_LOGIN_USERNAME / OWNER_LOGIN_PASSWORD 是否已是现有用户名与新密码，以及站点可达性。"
+          } else {
+            # OWNER-RESET-GUARD：卡片凭证登录失败**不得**重置 D1 密码，也不中断部署。
+            # 旧实现会无提示执行 seed --force（DELETE + 新 salt），把站主自己改过的密码重置为 token 里的初始值，
+            # 并让 owner_wrapped_vault 因 salt 变化永久解不开（表现为「保险箱外层更新失败」）。
+            Warn "token 里的站主凭证无法登录现有 D1（很可能你已改过密码）。已跳过自动重置，部署不会修改站主凭证。"
+            Warn "确需重置：.\scripts\deploy-all.ps1 -ResetOwnerCredentials（或 .\scripts\reset-owner-login.ps1；会换 salt，旧保险箱需在设置页重建）"
+          }
         } else {
           Ok "owner credentials seeded (see deploy-login-card.txt)"
         }

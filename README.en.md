@@ -101,21 +101,21 @@ The first deployment must use **GitHub Actions**. It automatically creates D1 / 
    | Secret | Required | Purpose |
    |---|---|---|
    | `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare API Token |
-   | `OWNER_SEED_PASSWORD` | ✅ (first deploy) | Initial owner password: at least 8 characters and must include both letters and digits. Only written when the owner table is empty; an existing owner is never overwritten. Missing or weak passwords abort the first deployment |
-   | `OWNER_SEED_USERNAME` | Optional | Initial owner login name (defaults to `admin`; change username and password after first login) |
+   | `OWNER_SEED_PASSWORD` | ✅ (first deploy / reset) | Owner password: at least 8 characters and must include both letters and digits. Written on first deploy when the owner table is empty; existing owners are not overwritten by normal redeploys. **Forgot password reset**: update this Secret to a new strong password, then tick `reset_owner_credentials` in Run workflow (read only from the Secret, never typed into a public input) |
+   | `OWNER_SEED_USERNAME` | Optional | Initial owner login name (defaults to `admin`; change username and password after first login); password resets keep the existing username by default |
    | `CLOUDFLARE_ACCOUNT_ID` | ✅ | Cloudflare Account ID (shown on the right side of the dashboard); configure it before deploying |
    | `WORKER_SECRETS_JSON` | Optional | Custom Worker secrets (JSON object); generated automatically on first deploy if omitted |
    | `REGISTRY_URL` | Optional | Override the default registry URL |
    | `TURN_KEY_ID` / `TURN_KEY_SECRET` | Optional | Reuse existing TURN credentials; first deploy can also create them automatically |
    | `GH_SECRETS_TOKEN` | Optional | Persists an auto-created TURN key back into repository Secrets |
 
-3. Open **Actions → Deploy hailuome → Run workflow** in your fork and run the `main` branch.
+3. Open **Actions → Deploy hailuome → Run workflow** in your fork and run the `main` branch. `reset_owner_credentials` is unchecked by default (redeploys never change existing credentials); only tick it after updating the `OWNER_SEED_PASSWORD` Secret to a new password when you forgot it (keeps the existing username, forces renaming only for the default `admin`; rotates the salt, so the old wrapped vault and DM identity must be rebuilt).
 4. Wait about 10–20 minutes (first-time resource creation is slow). When it finishes, open the run's **Summary** to get the Worker B public URL, Pages URL, and placeholder handle.
 5. Open the Pages URL and sign in with your `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD`. Change your username and password when prompted, then register with the registry in Settings.
 
 > **The Worker A address is never shown in the Summary, logs, or public docs** (private write layer; owner writes go through the Pages Owner Gateway).
 >
-> Re-running the workflow is idempotent: existing D1 / KV / Pages resources, owner credentials, and live secrets are not deleted or reset.
+> Re-running the workflow is idempotent: existing D1 / KV / Pages resources, owner credentials, and live secrets are not deleted or reset (only a run that explicitly ticks `reset_owner_credentials` resets the owner password).
 
 Full deployment guide (currently in Chinese): **[docs/deploy-github-actions.md](./docs/deploy-github-actions.md)**. Local PowerShell deployment: **[docs/部署指南.md](./docs/部署指南.md)**. Technical reference: **[docs/deploy.md](./docs/deploy.md)**.
 
@@ -159,8 +159,8 @@ Message content is encrypted in the browser and the server only forwards and sto
 **Can I migrate or export my node data?**  
 Yes. Node export / import migration is supported, including a staged cutover flow. See the migration and deployment docs under `docs/`.
 
-**I forgot to set a password on the first deployment.**  
-The first deployment requires `OWNER_SEED_PASSWORD` with sufficient strength; otherwise the seed step aborts with an error. After deployment, use `scripts/reset-owner-login.ps1` to explicitly reset credentials (it rotates the salt, so the old wrapped vault must be rebuilt).
+**I forgot the password after the first deployment.**  
+The first deployment requires a strong `OWNER_SEED_PASSWORD`; otherwise the seed step aborts with an error. If you forget the password later: update the `OWNER_SEED_PASSWORD` Secret to a new strong password, then open **Actions → Deploy hailuome → Run workflow** and tick `reset_owner_credentials` (unchecked by default, applies to that run only; keeps the existing username and forces renaming only for the default `admin`; rotates the salt, so the old wrapped vault must be rebuilt and the DM identity regenerated). For local deployment use `.\scripts\deploy-all.ps1 -ResetOwnerCredentials` or `.\scripts\reset-owner-login.ps1`.
 
 ---
 

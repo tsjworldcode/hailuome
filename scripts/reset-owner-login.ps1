@@ -35,7 +35,7 @@ Write-Host ""
 Write-Host "==== Force reset owner login (D1 production) ====" -ForegroundColor Cyan
 Write-Host "username: $user"
 Write-Host "note: DELETE owner_credentials + owner_sessions then INSERT; wrangler remote ~1-3 min, do not Ctrl+C" -ForegroundColor Yellow
-Write-Host "警告：重置会换全新 salt — 旧保险箱外层将无法解开，登录后需在设置页「重建保险箱」。" -ForegroundColor Yellow
+Write-Host "警告：重置会换全新 salt — 旧保险箱外层将无法解开（登录后自动重建，旧私信身份需在设置页重新生成）；默认沿用 D1 现有用户名，token 的 OWNER_LOGIN_USERNAME 需与现有用户名一致。" -ForegroundColor Yellow
 Write-Host ""
 
 $seed = Join-Path $RepoRoot "apps\worker-a\scripts\seed-default-owner.mjs"

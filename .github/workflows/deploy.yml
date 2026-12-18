@@ -34,8 +34,16 @@
 name: Deploy hailuome
 
 on:
-  # OWNER-RESET-GUARD：重新部署只走 --if-empty，不提供重置站主密码的输入；忘记密码请手动运行 scripts/reset-owner-login.ps1
+  # OWNER-RESET-OPT-IN-1：默认永远 --if-empty（重新部署不改已有站主用户名/密码）。
+  # 忘记密码时才手动勾选 reset_owner_credentials：先把新强密码更新到 OWNER_SEED_PASSWORD Secret，
+  # 再运行并勾选本项；密码只从 Secret 读取，绝不放进公开的 workflow 输入/日志。
   workflow_dispatch:
+    inputs:
+      reset_owner_credentials:
+        description: '忘记密码：用 OWNER_SEED_PASSWORD 显式重置站主密码（沿用现有用户名；换 salt，旧保险箱/私信身份需重建；平时勿勾）'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -274,7 +282,9 @@ jobs:
         CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
       run: npm exec -- wrangler@3.114.17 deploy --env production --config apps/worker-a/wrangler.toml
 
-    # 对齐本地 deploy-hailuo-workers.ps1：A deploy 后立刻 seed 站主（空表才写，首次必须 OWNER_SEED_PASSWORD 强密码；已有站主跳过，不覆盖用户改过的密码）
+    # 对齐本地 deploy-hailuo-workers.ps1：A deploy 后立刻 seed 站主
+    # 默认 --if-empty：空表才写（首次必须 OWNER_SEED_PASSWORD 强密码）；已有站主跳过，不覆盖用户改过的密码。
+    # 仅手动触发并勾选 reset_owner_credentials=true 时本次走 --force 显式重置（沿用现有用户名，仅默认 admin 强制改名）。
     - name: Seed default owner credentials
       env:
         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -282,7 +292,9 @@ jobs:
         CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
         OWNER_SEED_USERNAME: ${{ secrets.OWNER_SEED_USERNAME }}
         OWNER_SEED_PASSWORD: ${{ secrets.OWNER_SEED_PASSWORD }}
-        # M-PWD-PEPPER-1：写站主凭证必需（空表首次）；已有站主时 seed 直接跳过，不需要它
+        # 仅手动 dispatch 勾选布尔输入时为字符串 'true'；其他情况（含 push/普通 dispatch）为空或 'false'
+        RESET_OWNER_CREDENTIALS: ${{ inputs.reset_owner_credentials }}
+        # M-PWD-PEPPER-1：写站主凭证必需；已有站主跳过时不需要它
         PASSWORD_PROOF_PEPPER: ${{ secrets.PASSWORD_PROOF_PEPPER }}
       run: node scripts/ci-seed-default-owner.mjs
 

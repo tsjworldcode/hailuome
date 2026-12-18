@@ -21,6 +21,12 @@
 .PARAMETER DryRun
   仅 typecheck，不创建资源、不 deploy。
 
+.PARAMETER ResetOwnerCredentials
+  显式重置站主密码（默认关闭）：将 token 文件里的 OWNER_LOGIN_USERNAME / OWNER_LOGIN_PASSWORD 写入 D1。
+  仅忘记密码时使用；沿用现有用户名（仅原用户名为默认 admin 时强制下次登录改用户名）；
+  会换 salt，旧保险箱/私信身份密钥失效，登录后需到「设置 → 私信与隐私」重新生成私信身份。
+  平时重新部署不会修改已有站主密码。
+
 .PARAMETER New
   基于当前 TokenFile 重新生成一个全新的海螺节点；保留 Cloudflare/注册中心等公共配置，
   清空节点身份、Worker/Pages/D1/KV 名称与 ID、URL、节点密钥后重新创建资源。
@@ -31,6 +37,10 @@
   .\scripts\deploy-all.ps1
 
 .EXAMPLE
+  # 忘记密码：先把新密码写入 token 文件的 OWNER_LOGIN_PASSWORD，再显式重置
+  .\scripts\deploy-all.ps1 -ResetOwnerCredentials
+
+.EXAMPLE
   # 不删除旧 Cloudflare 资源，使用同一个 token 文件重新创建一个新节点
   .\scripts\deploy-all.ps1 -New
 #>
@@ -39,6 +49,7 @@ param(
   [switch]$SkipSecrets,
   [switch]$SkipMigrations,
   [switch]$DryRun,
+  [switch]$ResetOwnerCredentials,
   [switch]$New,
   [Parameter(ValueFromRemainingArguments = $true)]
   [string[]]$RemainingArgs = @()
@@ -352,8 +363,10 @@ try {
 
   Step "Phase 2：Deploy Workers（migrations 已由 bootstrap 在 patch TOML 后立即执行，跳过本步骤的 migration）"
   # bootstrap 现在在 patch TOML 后立即跑 migration；wrangler deploy 的 git checkout 不会影响已完成步骤。
-  # OWNER-RESET-GUARD：重新部署只走 --if-empty，不提供重置站主密码的开关；忘记密码请手动运行 reset-owner-login.ps1。
+  # OWNER-RESET-OPT-IN-1：默认 --if-empty（重新部署不改已有站主密码）；
+  # 仅 -ResetOwnerCredentials 时把开关透传给 deploy-hailuo-workers，本次显式重置为 token 文件里的凭证。
   $workersArgs = @{ TokenFile = $TokenFile; SkipMigrations = $true }
+  if ($ResetOwnerCredentials) { $workersArgs.ResetOwnerCredentials = $true }
   Invoke-SubScriptCapture -Command { & (Join-Path $ScriptsDir "deploy-hailuo-workers.ps1") @workersArgs } -Label "Workers deploy"
 
   Step "Phase 3：M8-8 收尾（自动 URL + Pages Production 绑定）"

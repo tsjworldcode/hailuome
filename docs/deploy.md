@@ -555,23 +555,29 @@ npm exec -- wrangler secret put WORKER_A_ORIGIN --env production --config apps/w
 3. Web **设置 → 读帖保护** 选目标档。
 4. 冒烟：保护档下 `POST /api/media/tickets` → 200；`public-read` → `MEDIA_TICKET_DISABLED`。
 
-#### 站主凭证与密码重置（OWNER-RESET-GUARD）
+#### 站主凭证与密码重置（OWNER-RESET-GUARD / OWNER-RESET-OPT-IN-1）
 
-> **部署永不改你已设置的站主用户名和密码**。`deploy-all` / `deploy-hailuo-workers` 里的播种只走 `seed-default-owner.mjs --if-empty`：`owner_credentials` 已有行就整段跳过；首次部署的初始密码由脚本随机生成强密码（写入部署卡片与 gitignored token 文件），已不再使用固定默认口令。部署入口不再提供任何重置开关（含 `-ForceResetOwnerCredentials`）。
+> **部署默认永不改你已设置的站主用户名和密码**。`deploy-all` / `deploy-hailuo-workers` / GitHub Actions 的播种默认只走 `seed-default-owner.mjs --if-empty`：`owner_credentials` 已有行就整段跳过；首次部署的初始密码由脚本随机生成强密码（写入部署卡片与 gitignored token 文件），已不再使用固定默认口令。
+>
+> **忘记密码时的显式重置入口（均默认关闭、只对本次运行生效）**：
+> - 本地：先把新密码写入 `cloudflare-api-token.json` 的 `OWNER_LOGIN_PASSWORD`，运行 `.\scripts\deploy-all.ps1 -ResetOwnerCredentials`（只部署 Worker 时用 `.\scripts\deploy-hailuo-workers.ps1 -ResetOwnerCredentials`），或单独运行 `.\scripts\reset-owner-login.ps1`。
+> - GitHub：先把新强密码更新到仓库 Secret `OWNER_SEED_PASSWORD`（Secret 只写不可读，密码不能填进公开的 Run workflow 输入），再 **Actions → Deploy hailuome → Run workflow** 勾选 `reset_owner_credentials`（默认 false）；命令行等价 `gh workflow run deploy.yml -R <owner>/<repo> --ref main -f reset_owner_credentials=true`。
+> - **重置默认沿用 D1 现有用户名**（`--from-env` 的 `OWNER_SEED_USERNAME` 即使还是旧默认 `admin` 也不会把登录名改回去）；只有显式传 `--username=` 才改写用户名。仅当重置后的用户名仍是默认 `admin` 时，才置 `owner_must_change_credentials='true'` 强制下次登录改用户名；沿用现有非 admin 用户名时置 `false`，直接用新密码登录。
 
 - 部署前会跑 `verify-owner-login.mjs` 用 token 里的凭证试登录：
   - 通过 → 打印 `OK owner credentials seeded`；
   - 不通过（多半是你已改过密码、token 仍是初始随机密码）→ **只告警，不重置、不中断部署**；
   - token 未配置 `OWNER_LOGIN_PASSWORD` 时跳过自检，不阻断重新部署。
-- 确实忘记密码要重置时，只能手动运行（会**换全新 salt**）：
+- 确实忘记密码要重置时：
   ```powershell
-  .\scripts\reset-owner-login.ps1                 # 显式重置为 token 里的凭证
+  .\scripts\deploy-all.ps1 -ResetOwnerCredentials   # 用 token 文件里的 OWNER_LOGIN_USERNAME/PASSWORD 重置（默认沿用现有用户名）
+  .\scripts\reset-owner-login.ps1                   # 等价单独重置脚本（不重新部署）
   ```
 - 重置的后果（脚本已内置处理）：
   - `DELETE owner_credentials` + `DELETE owner_sessions` → 旧 JWT 立即失效；
-  - `owner_must_change_credentials` 强制置 `true` → 下次登录必须改密；
-  - **旧 `owner_wrapped_vault` 因 salt 变化永久解不开** → 登录或改密时客户端会**自动重建**保险箱，站主无需操作；仅自动重建遇到网络失败时设置页才出现一次「重试修复保险箱」。
-- 能正常登录时**不要**重置；也不要把 `reset-owner-login.ps1` 放进任何自动流程。
+  - 默认沿用现有用户名：仅用户名为默认 `admin` 时 `owner_must_change_credentials='true'`（下次登录强制改用户名与密码）；非 `admin` 时置 `false`；
+  - **旧 `owner_wrapped_vault` 因 salt 变化永久解不开** → 登录时客户端会**自动重建**保险箱（新 vault 主密钥）；旧私信身份/会话密钥因而失效，需到「设置 → 私信与隐私」点「重新生成并备份私信身份」才能恢复新消息收发（旧消息不可解密）；仅自动重建遇到网络失败时设置页才出现一次「重试修复保险箱」。
+- 能正常登录时**不要**重置；也不要把 `-ResetOwnerCredentials` / `reset_owner_credentials` 放进任何自动流程。
 - 你改过密码后，建议同步更新 `cloudflare-api-token.json` 的 `OWNER_LOGIN_PASSWORD`（只影响部署自检/冒烟，不影响站点）；不同步只会让每次部署打印一条"卡片凭证无法登录"的告警。
 
 ### 5. 配置 wrangler.toml

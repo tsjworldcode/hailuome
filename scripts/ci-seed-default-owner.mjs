@@ -1,9 +1,16 @@
 /**
  * CI / Workers Builds：首次部署写入默认站主凭证（对齐本地 deploy-hailuo-workers.ps1）
  *
- * 调用 apps/worker-a/scripts/seed-default-owner.mjs --production --if-empty --yes
+ * 默认调用 apps/worker-a/scripts/seed-default-owner.mjs --production --if-empty --yes：
  * 首次部署（表为空）必须通过 OWNER_SEED_PASSWORD 提供强密码（≥8 位含字母+数字）；
  * 已有站主时 --if-empty 直接跳过，不再依赖默认口令。
+ *
+ * OWNER-RESET-OPT-IN-1：仅当 GitHub workflow_dispatch 手动勾选 reset_owner_credentials=true
+ * （传入 RESET_OWNER_CREDENTIALS=true）时改走 --force 显式重置：
+ *   - 密码仍只从 OWNER_SEED_PASSWORD Secret / 环境变量读取（绝不接受公开 workflow 输入密码）；
+ *   - 默认沿用 D1 现有用户名，仅原用户名为默认 admin 时强制下次登录改用户名；
+ *   - 换新 salt → 旧保险箱/私信身份密钥失效，登录后需重新生成私信身份。
+ * 平时任何重复部署、本地 deploy:ci 都不设置该变量 → 永远 --if-empty，不覆盖已有站主。
  *
  * 前置：Worker A 已至少 deploy 一次；IDENTITY_DB migration 已 apply；CF env 已 prepare。
  * 运行：node scripts/ci-seed-default-owner.mjs
@@ -42,12 +49,17 @@ function resolvePasswordProofPepper() {
 }
 
 async function main() {
-  // OWNER-RESET-GUARD：部署永远只走 --if-empty，已有站主（含用户改过的密码）一律不覆盖。
-  // 即使外部环境误设 RESET_OWNER_CREDENTIALS 也会忽略；忘记密码只能手动运行 scripts/reset-owner-login.ps1。
-  if (process.env.RESET_OWNER_CREDENTIALS) {
-    console.warn('  ⚠ 已忽略 RESET_OWNER_CREDENTIALS：重新部署不会重置站主凭证；确需重置请手动运行 reset-owner-login.ps1');
+  // OWNER-RESET-OPT-IN-1：默认永远只走 --if-empty；仅 GitHub 手动勾选 reset_owner_credentials
+  // 传入 RESET_OWNER_CREDENTIALS=true 时，本次才显式走 --force 重置（换 salt）。
+  const resetRequested =
+    String(process.env.RESET_OWNER_CREDENTIALS ?? '').trim().toLowerCase() === 'true';
+  if (resetRequested) {
+    console.log('\n════ CI：显式重置站主凭证（reset_owner_credentials=true → --force，换 salt）════\n');
+    console.log('  ⚠ 密码取自仓库 Secret OWNER_SEED_PASSWORD（不会打印）；默认沿用现有用户名，仅默认 admin 时强制改名。');
+    console.log('  ⚠ 重置会换 salt：旧保险箱/旧私信身份密钥失效，登录后需到「设置 → 私信与隐私」重新生成私信身份。');
+  } else {
+    console.log('\n════ CI：seed 默认站主凭证（--if-empty，不覆盖已有站主）════\n');
   }
-  console.log('\n════ CI：seed 默认站主凭证（--if-empty，不覆盖已有站主）════\n');
 
   try {
     prepareCfEnvForWrangler({ requireAccountId: true });
@@ -55,7 +67,9 @@ async function main() {
     die(err?.message || String(err));
   }
 
-  const args = [seedScript, '--production', '--if-empty', '--yes'];
+  const args = resetRequested
+    ? [seedScript, '--production', '--force', '--yes']
+    : [seedScript, '--production', '--if-empty', '--yes'];
   if (process.env.OWNER_SEED_USERNAME || process.env.OWNER_SEED_PASSWORD) {
     args.push('--from-env');
   }
@@ -78,13 +92,16 @@ async function main() {
   if ((r.status ?? 1) !== 0) {
     console.error(
       '[ci-seed-default-owner] 失败。常见原因：IDENTITY_DB 未 migrate、Worker A 未 deploy、ACCOUNT_ID 缺失、' +
-        'PASSWORD_PROOF_PEPPER 缺失（首次写站主必须有：GitHub Secret 或 state 备份）。',
+        'PASSWORD_PROOF_PEPPER 缺失（写站主必须有：GitHub Secret 或 state 备份）、' +
+        '重置时 OWNER_SEED_PASSWORD 缺失或过弱。',
     );
     die(`seed-default-owner 失败（exit ${r.status}）`);
   }
 
   console.log(
-    '  ✓ 站主凭证已处理（空表需 OWNER_SEED_PASSWORD 强密码写入；已有站主则跳过，不修改已有密码）\n',
+    resetRequested
+      ? '  ✓ 站主凭证已按 OWNER_SEED_PASSWORD 显式重置（沿用现有用户名；仅默认 admin 强制改名）\n'
+      : '  ✓ 站主凭证已处理（空表需 OWNER_SEED_PASSWORD 强密码写入；已有站主则跳过，不修改已有密码）\n',
   );
 }
 
