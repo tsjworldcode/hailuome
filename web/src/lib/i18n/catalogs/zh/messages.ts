@@ -301,6 +301,7 @@ export default {
   messagesImagePendingAlt: '待发送图片预览',
   messagesImageTooLarge: '图片不能超过 10 MB',
   messagesImageTypeInvalid: '仅支持图片文件',
+  messagesInboundDecryptWarning: '有 {count} 条收到的消息无法解密：对方可能仍在使用你的旧私信身份密钥或旧会话密钥（例如对方节点未更新，或你重新生成私信身份后对方仍沿用旧会话）。请让对方刷新/更新节点后重新进入会话发送新消息；若仍失败，让双方都更新到最新版，或让对方删除该会话后重新发起。旧密钥丢失前的历史消息无法恢复。',
   messagesLegacyIdentityWarning: '私信身份密钥不可用（缺少云端备份，或改密/重置凭证后旧密钥无法解开），无法收发私信。请前往「设置 → 私信与隐私」点击「重新生成并备份私信身份」；重新生成后新消息可正常收发，旧消息无法解密。',
   messagesListCount: '共 {count} 个',
   messagesLoadFailed: '加载私信失败',

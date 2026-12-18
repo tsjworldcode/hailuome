@@ -229,6 +229,8 @@ export function Messages() {
   const [loadingOlderDm, setLoadingOlderDm] = useState(false);
   /** M-RT-3：用户不在底部时累积"新消息"计数。 */
   const [newDmCount, setNewDmCount] = useState(0);
+  /** 最近一次收件箱同步中无法解密的未读消息数（旧身份/旧会话密钥） */
+  const [inboundDecryptFailures, setInboundDecryptFailures] = useState(0);
   /** M-RT-3：滚动 / 视口哨兵。 */
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -325,6 +327,7 @@ export function Messages() {
         outboxHydratedRef.current = true;
       }
       const synced = await syncInboxMessages(client, kek);
+      setInboundDecryptFailures(synced.undecryptableInboxCount);
       for (const cs of synced.callSignals) {
         await callSession.handleInboundSignal({
           messageId: cs.message_id,
@@ -1058,7 +1061,7 @@ export function Messages() {
   return (
     <div class="flex h-[calc(100dvh-0px)] min-h-0 w-full flex-col bg-gradient-to-br from-zinc-100/90 via-slate-100/70 to-sky-50/40 dark:from-zinc-950 dark:to-zinc-950 md:h-full">
       <RtcCallOverlay />
-      {(isDmLegacyIdentityPending() || error) && (
+      {(isDmLegacyIdentityPending() || inboundDecryptFailures > 0 || error) && (
         <div class="mx-3 mt-3 space-y-2 md:mx-4">
           {isDmLegacyIdentityPending() && (
             <p
@@ -1066,6 +1069,14 @@ export function Messages() {
               role="status"
             >
               {t('messagesLegacyIdentityWarning')}
+            </p>
+          )}
+          {inboundDecryptFailures > 0 && (
+            <p
+              class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
+              role="status"
+            >
+              {t('messagesInboundDecryptWarning', undefined, { count: inboundDecryptFailures })}
             </p>
           )}
           {error && (

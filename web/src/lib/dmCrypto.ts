@@ -45,6 +45,13 @@ export interface DmSessionKeyPayload {
   readonly message_key_hex: string;
   readonly ephemeral_pubkey_hex?: string;
   readonly ephemeral_private_key_hex?: string;
+  /**
+   * KEY-ROTATE-RECIPIENT-1：发送侧创建该会话密钥时目标收件人的 dm_pubkey。
+   * 收件人重新生成私信身份后 dm_pubkey 改变，发送侧必须新建 epoch 而不是复用旧钥，
+   * 否则收件人用新身份私钥推导不出旧消息密钥（表现为能发、对方能收，但自己收不到对方消息）。
+   * 旧版包裹无此字段 → 按不匹配处理，发送时自动建新 epoch。
+   */
+  readonly recipient_dm_pubkey_hex?: string;
 }
 
 /** M10-5c：身份私钥包裹 JSON（KEK info 固定为 hailuo-dm-identity-v1） */
@@ -295,6 +302,7 @@ export async function wrapSessionKeyPayload(
     mk: payload.message_key_hex,
     ...(payload.ephemeral_pubkey_hex ? { pub: payload.ephemeral_pubkey_hex } : {}),
     ...(payload.ephemeral_private_key_hex ? { priv: payload.ephemeral_private_key_hex } : {}),
+    ...(payload.recipient_dm_pubkey_hex ? { rp: payload.recipient_dm_pubkey_hex } : {}),
   };
   const plain = toCryptoBytes(encodeText(JSON.stringify(body)));
   return wrapSessionKeyBytes(plain, wrapMaterial, conversationId, keyEpoch, kdf);
@@ -320,10 +328,14 @@ export async function unwrapSessionKeyPayload(
       const priv = typeof parsed.priv === 'string' && PRIVATE_KEY_HEX_RE.test(parsed.priv)
         ? parsed.priv.toLowerCase()
         : undefined;
+      const rp = typeof parsed.rp === 'string' && HEX64_RE.test(parsed.rp)
+        ? parsed.rp.toLowerCase()
+        : undefined;
       return {
         message_key_hex: mk,
         ephemeral_pubkey_hex: pub,
         ephemeral_private_key_hex: priv,
+        recipient_dm_pubkey_hex: rp,
       };
     }
   } catch {

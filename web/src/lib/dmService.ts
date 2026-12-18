@@ -395,6 +395,8 @@ async function unwrapAndCacheSessionKey(
     ephemeral_pubkey_hex: payload.ephemeral_pubkey_hex ?? (sameKey ? existing?.ephemeral_pubkey_hex : undefined),
     ephemeral_private_key_hex:
       payload.ephemeral_private_key_hex ?? (sameKey ? existing?.ephemeral_private_key_hex : undefined),
+    recipient_dm_pubkey_hex:
+      payload.recipient_dm_pubkey_hex ?? (sameKey ? existing?.recipient_dm_pubkey_hex : undefined),
   });
 }
 
@@ -456,7 +458,8 @@ export async function rewrapAllDmSecrets(
     if (
       verifiedKey.message_key_hex !== payload.message_key_hex ||
       verifiedKey.ephemeral_pubkey_hex !== payload.ephemeral_pubkey_hex ||
-      verifiedKey.ephemeral_private_key_hex !== payload.ephemeral_private_key_hex
+      verifiedKey.ephemeral_private_key_hex !== payload.ephemeral_private_key_hex ||
+      verifiedKey.recipient_dm_pubkey_hex !== payload.recipient_dm_pubkey_hex
     ) {
       throw new Error(
         `re-wrap 会话密钥验证失败（conversation_id=${item.conversation_id}）`,
@@ -506,6 +509,7 @@ export async function rewrapAllDmSecrets(
       message_key_hex: item.payload.message_key_hex,
       ephemeral_pubkey_hex: item.payload.ephemeral_pubkey_hex,
       ephemeral_private_key_hex: item.payload.ephemeral_private_key_hex,
+      recipient_dm_pubkey_hex: item.payload.recipient_dm_pubkey_hex,
     });
   }
 }
@@ -544,7 +548,8 @@ export async function rewrapAllDmKeys(
     if (
       verifiedKey.message_key_hex !== payload.message_key_hex ||
       verifiedKey.ephemeral_pubkey_hex !== payload.ephemeral_pubkey_hex ||
-      verifiedKey.ephemeral_private_key_hex !== payload.ephemeral_private_key_hex
+      verifiedKey.ephemeral_private_key_hex !== payload.ephemeral_private_key_hex ||
+      verifiedKey.recipient_dm_pubkey_hex !== payload.recipient_dm_pubkey_hex
     ) {
       throw new Error(`re-wrap 会话密钥验证失败（conversation_id=${item.conversation_id}）`);
     }
@@ -576,6 +581,7 @@ export async function rewrapAllDmKeys(
       message_key_hex: item.payload.message_key_hex,
       ephemeral_pubkey_hex: item.payload.ephemeral_pubkey_hex,
       ephemeral_private_key_hex: item.payload.ephemeral_private_key_hex,
+      recipient_dm_pubkey_hex: item.payload.recipient_dm_pubkey_hex,
     });
   }
 }
@@ -602,17 +608,26 @@ async function resolveMessageKeyForSend(
   passwordHash: string,
   client: WorkerAClient,
 ): Promise<ResolvedSendSession> {
+  // KEY-ROTATE-RECIPIENT-1：只复用「目标收件人仍是这个 dm_pubkey」的会话密钥。
+  // 对端重新生成私信身份后 dm_pubkey 变化：继续复用旧钥会导致对端用新身份私钥推导不出
+  // 同一把消息密钥（对端能收我们的，我们收不到对端的）；这里检测到不匹配就新建下一个 epoch。
+  const targetRecipientPubkey = recipientDmPubkey.trim().toLowerCase();
+  if (!targetRecipientPubkey) {
+    throw new Error('对方尚未配置私信公钥，无法发送');
+  }
   const localRows = (await listDmSessionKeys()).filter(
     (row) => row.conversation_id === conversationId,
   );
-  // 只有“自己生成过 ephemeral 私钥”的会话钥才允许发信：接收端采纳的钥没有私钥，
-  // 用它发信时对端只能靠 ECDH 推导，历史钥一旦分叉就永远解不开（2026-11-26 实测踩坑）。
+  // 只有“自己生成过 ephemeral 私钥”且目标公钥仍匹配的会话钥才允许发信：
+  // 接收端采纳的钥没有私钥，用它发信时对端只能靠 ECDH 推导，历史钥一旦分叉就永远解不开（2026-11-26 实测踩坑）。
+  // 旧版记录缺 recipient_dm_pubkey_hex → 视为不匹配，自动轮换到新 epoch。
   const usableLocal = localRows
     .filter(
       (row) =>
         row.message_key_hex &&
         row.ephemeral_pubkey_hex &&
-        row.ephemeral_private_key_hex,
+        row.ephemeral_private_key_hex &&
+        (row.recipient_dm_pubkey_hex ?? '').trim().toLowerCase() === targetRecipientPubkey,
     )
     .sort((a, b) => b.key_epoch - a.key_epoch);
   if (usableLocal[0]) {
@@ -634,7 +649,8 @@ async function resolveMessageKeyForSend(
       if (
         !payload.message_key_hex ||
         !payload.ephemeral_pubkey_hex ||
-        !payload.ephemeral_private_key_hex
+        !payload.ephemeral_private_key_hex ||
+        (payload.recipient_dm_pubkey_hex ?? '').trim().toLowerCase() !== targetRecipientPubkey
       ) {
         continue;
       }
@@ -646,6 +662,7 @@ async function resolveMessageKeyForSend(
         message_key_hex: payload.message_key_hex,
         ephemeral_pubkey_hex: payload.ephemeral_pubkey_hex,
         ephemeral_private_key_hex: payload.ephemeral_private_key_hex,
+        recipient_dm_pubkey_hex: payload.recipient_dm_pubkey_hex,
       });
       return {
         epoch: row.key_epoch,
@@ -662,7 +679,7 @@ async function resolveMessageKeyForSend(
   const eph = await generateEphemeralKeyPair();
   const messageKey = await deriveMessageKeyForSend(
     eph.privateKeyHex,
-    recipientDmPubkey,
+    targetRecipientPubkey,
     conversationId,
   );
   void passwordHash; // 写路径改挂 vault；参数保留兼容 SendDmInput
@@ -672,6 +689,7 @@ async function resolveMessageKeyForSend(
       message_key_hex: messageKeyToHex(messageKey),
       ephemeral_pubkey_hex: eph.publicKeyHex,
       ephemeral_private_key_hex: eph.privateKeyHex,
+      recipient_dm_pubkey_hex: targetRecipientPubkey,
     },
     vault,
     conversationId,
@@ -692,6 +710,7 @@ async function resolveMessageKeyForSend(
     message_key_hex: messageKeyToHex(messageKey),
     ephemeral_pubkey_hex: eph.publicKeyHex,
     ephemeral_private_key_hex: eph.privateKeyHex,
+    recipient_dm_pubkey_hex: targetRecipientPubkey,
   });
   return { epoch: nextEpoch, messageKey, ephemeralPub: eph.publicKeyHex };
 }
@@ -1211,6 +1230,8 @@ export interface InboundCallSignal {
 export interface SyncInboxResult {
   readonly items: readonly DmMessageItem[];
   readonly callSignals: readonly InboundCallSignal[];
+  /** 收件箱中无法解密的未读消息数（对端仍用旧身份公钥/旧会话密钥时 > 0） */
+  readonly undecryptableInboxCount: number;
 }
 
 /** 来电信号重放窗口：刷新/离线重开后，超过该时间的未读 invite 不再振铃。 */
@@ -1257,6 +1278,7 @@ export async function syncInboxMessages(
   const data = await client.listDmInbox({ limit: 50 });
   const decrypted: DmMessageItem[] = [];
   const callSignals: InboundCallSignal[] = [];
+  let undecryptableInboxCount = 0;
   const nowMs = Date.now();
   for (const item of data.items) {
     try {
@@ -1283,10 +1305,11 @@ export async function syncInboxMessages(
       }
       decrypted.push(item);
     } catch (err) {
+      if (item.direction === 'inbox' && !item.read_at) undecryptableInboxCount += 1;
       warnDmDecryptFailure('inbox', item, err);
     }
   }
-  return { items: decrypted, callSignals };
+  return { items: decrypted, callSignals, undecryptableInboxCount };
 }
 
 export interface SyncOutboxResult {

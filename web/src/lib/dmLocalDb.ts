@@ -31,6 +31,8 @@ export interface DmSessionKeyRecord {
   readonly ephemeral_pubkey_hex?: string;
   /** 发送侧 ephemeral 私钥；与 pubkey 成对，仅本机 sessionStorage。 */
   readonly ephemeral_private_key_hex?: string;
+  /** KEY-ROTATE-RECIPIENT-1：该会话钥创建时的目标收件人 dm_pubkey（用于检测对端换身份） */
+  readonly recipient_dm_pubkey_hex?: string;
 }
 
 export interface DmPlaintextRecord {
