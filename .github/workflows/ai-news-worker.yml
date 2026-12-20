@@ -40,6 +40,8 @@ jobs:
         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         HAILUO_WORKER_A_NAME: ${{ vars.HAILUO_WORKER_A_NAME }}
+        AI_NEWS_SHARD_INDEX: ${{ vars.AI_NEWS_SHARD_INDEX }}
+        AI_NEWS_SHARD_TOTAL: ${{ vars.AI_NEWS_SHARD_TOTAL }}
       run: node scripts/ci-prepare-github.mjs
 
     - name: Apply D1 migrations
@@ -72,6 +74,10 @@ jobs:
       run: npx --yes wrangler@3.114.17 deploy
 
     - name: Summary
+      env:
+        AI_NEWS_SHARD_INDEX: ${{ vars.AI_NEWS_SHARD_INDEX }}
+        AI_NEWS_SHARD_TOTAL: ${{ vars.AI_NEWS_SHARD_TOTAL }}
       run: |
         echo "### hailuo-ai-news worker deployed" >> "$GITHUB_STEP_SUMMARY"
-        echo "- Cron: 0,30 * * * *" >> "$GITHUB_STEP_SUMMARY"
+        echo "- Cron: 0,10,20,30,40,50 * * * *" >> "$GITHUB_STEP_SUMMARY"
+        echo "- Shard: ${AI_NEWS_SHARD_INDEX:-0}/${AI_NEWS_SHARD_TOTAL:-1}" >> "$GITHUB_STEP_SUMMARY"
