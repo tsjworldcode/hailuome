@@ -89,9 +89,14 @@ if (Test-Path $TokenFile) {
 }
 
 Step "Install dependencies (monorepo root)"
+. (Join-Path $ScriptsDir "private-extensions.ps1")
+$privateExtensionsEnabled = $false
 Push-Location $RepoRoot
 try {
   Invoke-InstallDependencies $RepoRoot
+
+  # 通用私有扩展检测：仅在本地存在 scripts/private/worker-a-extensions.ts 时启用，部署结束恢复空挂载点
+  $privateExtensionsEnabled = Enable-PrivateExtensions -RepoRoot $RepoRoot
 
   Step "typecheck"
   $typecheckCode = Invoke-NpmCapture { & npm run typecheck }
@@ -291,6 +296,9 @@ try {
   Ok "Worker secrets put"
 }
 finally {
+  if ($privateExtensionsEnabled) {
+    Restore-PrivateExtensions -RepoRoot $RepoRoot
+  }
   Pop-Location
 }
 

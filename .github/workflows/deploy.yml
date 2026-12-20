@@ -203,6 +203,20 @@ jobs:
     - name: Install (npm ci)
       run: npm ci
 
+    # 可选私有扩展：仅当仓库 Secret WORKER_A_PRIVATE_EXTENSIONS 存在时覆盖空挂载点；普通用户为空自动跳过
+    - name: Apply optional Worker A private extension
+      env:
+        WORKER_A_PRIVATE_EXTENSION: ${{ secrets.WORKER_A_PRIVATE_EXTENSIONS }}
+      run: |
+        if [ -n "$WORKER_A_PRIVATE_EXTENSION" ]; then
+          mkdir -p scripts/private
+          printf '%s\n' "$WORKER_A_PRIVATE_EXTENSION" > scripts/private/worker-a-extensions.ts
+          cp scripts/private/worker-a-extensions.ts apps/worker-a/src/private-extensions.ts
+          echo "private extension enabled"
+        else
+          echo "private extension not configured; keep empty stub"
+        fi
+
     # 覆盖 checkout 里的占位 wrangler.toml + 恢复含密钥的 state
     - name: Download CI bootstrap artifact
       uses: actions/download-artifact@v4
@@ -315,6 +329,20 @@ jobs:
         REGISTRY_URL: ${{ secrets.REGISTRY_URL }}
         PASSWORD_PROOF_PEPPER: ${{ secrets.PASSWORD_PROOF_PEPPER }}
       run: node scripts/ci-put-secrets.mjs
+
+    # 可选私有扩展密钥：仅在配置了 AI_BRIDGE_SECRET 时写入 Worker A；普通用户为空跳过
+    - name: Put optional Worker A bridge secret
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        CLOUDFLARE_GLOBAL_API_KEY: ${{ secrets.CLOUDFLARE_GLOBAL_API_KEY }}
+        CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
+        AI_BRIDGE_SECRET: ${{ secrets.AI_BRIDGE_SECRET }}
+      run: |
+        if [ -n "$AI_BRIDGE_SECRET" ]; then
+          printf '%s' "$AI_BRIDGE_SECRET" | npm exec -- wrangler@3.114.17 secret put AI_BRIDGE_SECRET --env production --config apps/worker-a/wrangler.toml
+        else
+          echo "AI_BRIDGE_SECRET not configured; skip"
+        fi
 
     # M-PWD-PEPPER-1：只有本次新注入了 pepper 才写回 GitHub Secret（备份）；线上已有则不动备份，避免不一致
     - name: Persist PASSWORD_PROOF_PEPPER to GitHub secrets (backup)

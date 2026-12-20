@@ -23,7 +23,7 @@ export function LinkPreviewCard({ preview }: LinkPreviewCardProps): VNode | null
       href={safe.url}
       target="_blank"
       rel="noopener noreferrer nofollow"
-      class="mt-2 block overflow-hidden rounded-2xl border border-[#eff3f4] bg-transparent transition-colors hover:bg-zinc-50 dark:border-[#2f3336] dark:hover:bg-white/[0.03]"
+      class="mt-2 block overflow-hidden rounded-2xl border border-zinc-300 bg-transparent transition-colors hover:bg-zinc-50 dark:border-zinc-600 dark:hover:bg-white/[0.03]"
     >
       <div class="px-3 py-2.5">
         <div class="truncate text-xs text-zinc-500 dark:text-zinc-400">{domain}</div>

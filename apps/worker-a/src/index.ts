@@ -41,6 +41,7 @@ import {
   runRotatedHourlyGc,
 } from './handlers/cronBudget';
 import { maybeScheduleRegistryDailySync } from './handlers/registryDailySyncCron';
+import { registerPrivateExtensions } from './private-extensions';
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -232,6 +233,9 @@ app.route('/api/node', nodeMigrateApp);
 app.use('/api/node/hosted-l0/*', requireOwnerJWT());
 app.use('/api/node/account/delete', requireOwnerJWT());
 app.route('/api/node', nodeHostedL0App);
+
+// 可选私有扩展挂载点：默认空实现；仅部署时存在 gitignored 私有文件才启用，公开仓用户无任何额外功能
+registerPrivateExtensions(app);
 
 // SPILL-1b-6-a：M9-9 机器节点 invite 管理已退役（plan §6.5.4 第四步）
 // 历史挂载点（GET/POST /api/node/machine-invites）已下线，registry 仓已返 410
