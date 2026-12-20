@@ -1,0 +1,77 @@
+# 可选私有扩展部署：从私有仓库拉起独立 AI 新闻 Worker，用本仓库的 Cloudflare 凭据部署。
+# 普通用户仓库未配置下方 Secrets 时不要触发；不影响主部署工作流。
+name: Deploy hailuo-ai-news worker
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hailuo-ai-news-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-ai-news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - name: Checkout private AI news project
+      uses: actions/checkout@v5
+      with:
+        repository: tsjworldcode/hailuo-ai-news
+        ref: main
+        token: ${{ secrets.AI_NEWS_REPO_TOKEN }}
+        path: ai-news
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v5
+      with:
+        node-version: '20'
+
+    - name: Install dependencies
+      working-directory: ai-news
+      run: npm ci
+
+    - name: Prepare GitHub-node config (D1 + Worker A service binding)
+      working-directory: ai-news
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        HAILUO_WORKER_A_NAME: ${{ vars.HAILUO_WORKER_A_NAME }}
+      run: node scripts/ci-prepare-github.mjs
+
+    - name: Apply D1 migrations
+      working-directory: ai-news
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      run: npx --yes wrangler@3.114.17 d1 migrations apply DB --remote
+
+    - name: Put AI worker secrets
+      working-directory: ai-news
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        AI_BRIDGE_SECRET: ${{ secrets.AI_BRIDGE_SECRET }}
+        ADMIN_TOKEN: ${{ secrets.AI_NEWS_ADMIN_TOKEN }}
+      run: |
+        if [ -n "$AI_BRIDGE_SECRET" ]; then
+          printf '%s' "$AI_BRIDGE_SECRET" | npx --yes wrangler@3.114.17 secret put AI_BRIDGE_SECRET
+        fi
+        if [ -n "$ADMIN_TOKEN" ]; then
+          printf '%s' "$ADMIN_TOKEN" | npx --yes wrangler@3.114.17 secret put ADMIN_TOKEN
+        fi
+
+    - name: Deploy AI news worker
+      working-directory: ai-news
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      run: npx --yes wrangler@3.114.17 deploy
+
+    - name: Summary
+      run: |
+        echo "### hailuo-ai-news worker deployed" >> "$GITHUB_STEP_SUMMARY"
+        echo "- Cron: 0,30 * * * *" >> "$GITHUB_STEP_SUMMARY"
