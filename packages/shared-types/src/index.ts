@@ -326,6 +326,16 @@ export interface Post {
   repost_of_author_handle?: string | null;
 }
 
+/**
+ * LINK-PREVIEW-1：帖子首个外链的预览元数据（只含标题+描述+URL，不含第三方缩略图）。
+ * 展示层派生数据，不参与帖子签名；由发帖节点抓取并随帖子 DTO 透传。
+ */
+export interface LinkPreview {
+  url: string;
+  title: string;
+  description: string;
+}
+
 /** Worker B 向外暴露的帖子（image_keys → image_urls） */
 export interface PublicPost {
   id: string;
@@ -336,6 +346,8 @@ export interface PublicPost {
   /** M9-1：省略或 original；转发帖为 repost */
   post_kind?: PostKind;
   repost_of?: RepostOf | null;
+  /** LINK-PREVIEW-1：链接预览（无链接或抓取失败时省略） */
+  link_preview?: LinkPreview | null;
 }
 
 // ============================================================

@@ -1,8 +1,10 @@
 /**
  * M-REFACTOR-1a：站主直读 posts D1 查询（从 local-reads 路由层下沉）。
  */
+import type { LinkPreview } from '@hailuo/shared-types';
 import type { Env } from '../../env';
 import { resolveContentDb } from '../../db/bindings';
+import { loadPostLinkPreviewMap } from '../../lib/linkPreview';
 
 export interface PostRow {
   id: string;
@@ -30,8 +32,8 @@ export function parseImageKeys(raw: string): string[] {
   }
 }
 
-/** 将 D1 行映射为 API 项（含 M9-1 转发字段） */
-export function mapLocalPostItem(row: PostRow) {
+/** 将 D1 行映射为 API 项（含 M9-1 转发字段 + LINK-PREVIEW-1 链接预览） */
+export function mapLocalPostItem(row: PostRow, linkPreview?: LinkPreview | null) {
   const base = {
     id: row.id,
     content: row.content,
@@ -39,6 +41,7 @@ export function mapLocalPostItem(row: PostRow) {
     image_keys: parseImageKeys(row.image_keys),
     created_at: row.created_at,
     deleted_at: row.deleted_at,
+    ...(linkPreview ? { link_preview: linkPreview } : {}),
   };
   if (row.post_kind === 'repost' && row.repost_of_node_url && row.repost_of_post_id) {
     return {
@@ -115,7 +118,9 @@ export async function queryLocalPosts(
 
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
-  const items = pageRows.map((row) => mapLocalPostItem(row));
+  // LINK-PREVIEW-1：一次批量查询本页帖子的链接预览（失败 fail-soft 返回空表）
+  const previewMap = await loadPostLinkPreviewMap(env, pageRows.map((r) => r.id));
+  const items = pageRows.map((row) => mapLocalPostItem(row, previewMap.get(row.id) ?? null));
   const nextCursor = hasMore ? (items[items.length - 1]?.id ?? null) : null;
   return { items, next_cursor: nextCursor };
 }

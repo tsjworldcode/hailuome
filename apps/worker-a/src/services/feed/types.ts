@@ -61,6 +61,12 @@ export type RemoteFeedPost = {
     post_id?: string;
     author_handle?: string;
   } | null;
+  /** LINK-PREVIEW-1：远端帖子自带的预览元数据（落库前经 normalizeLinkPreview 清洗） */
+  link_preview?: {
+    url?: string;
+    title?: string;
+    description?: string;
+  } | null;
 };
 
 export type RemoteFeedFetchResult = {

@@ -340,6 +340,8 @@ export interface OwnerPost {
   readonly sig: string;
   readonly created_at: string;
   readonly image_urls: readonly string[];
+  /** LINK-PREVIEW-1：服务端抓取的链接预览（无链接或抓取失败为 null） */
+  readonly link_preview?: { readonly url: string; readonly title: string; readonly description: string } | null;
 }
 
 /** M9-1：POST /api/posts/repost 请求体 */
@@ -386,6 +388,8 @@ export interface LocalPost {
     readonly post_id: string;
     readonly author_handle: string;
   } | null;
+  /** LINK-PREVIEW-1：链接预览（无链接或抓取失败时省略） */
+  readonly link_preview?: { readonly url: string; readonly title: string; readonly description: string } | null;
 }
 
 export interface OwnerPostListResponse {
@@ -411,6 +415,8 @@ export interface LocalFeedItem {
     readonly post_id: string;
     readonly author_handle: string;
   } | null;
+  /** LINK-PREVIEW-1：远端帖子透传的链接预览 */
+  readonly link_preview?: { readonly url: string; readonly title: string; readonly description: string } | null;
 }
 
 export interface LocalFeedListResponse {

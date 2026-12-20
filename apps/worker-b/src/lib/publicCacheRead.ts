@@ -42,6 +42,8 @@ export interface PostsLatestRow {
   repost_of_node_url?: string | null;
   repost_of_post_id?: string | null;
   repost_of_author_handle?: string | null;
+  /** LINK-PREVIEW-1：KV 行里的链接预览 */
+  link_preview?: unknown;
 }
 
 export interface FeedLatestRow {
@@ -56,6 +58,8 @@ export interface FeedLatestRow {
   /** M9-1-4：转发帖 */
   post_kind?: string;
   repost_of_json?: string | null;
+  /** LINK-PREVIEW-1：远端帖子预览 JSON */
+  link_preview_json?: string | null;
 }
 
 function emptyMeta(stale: boolean): PublicReadCacheMeta {

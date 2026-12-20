@@ -262,6 +262,7 @@ function postToFeedItem(p: PostItem, nodeUrl: string): FeedItem {
     created_at: p.created_at,
     post_kind: p.post_kind,
     repost_of: p.repost_of,
+    link_preview: p.link_preview ?? null,
   };
 }
 
@@ -282,6 +283,7 @@ function localPostToFeedItem(
     created_at: post.created_at,
     post_kind: post.post_kind,
     repost_of: post.repost_of,
+    link_preview: post.link_preview ?? null,
   };
 }
 
@@ -1005,6 +1007,7 @@ async function loadOwnerLocalFeed(args: {
       author_handle: row.author_handle,
       post_kind: row.post_kind,
       repost_of: row.repost_of,
+      link_preview: row.link_preview ?? null,
     })),
     nextCursor: data.cursor,
     hasMore: data.has_more,

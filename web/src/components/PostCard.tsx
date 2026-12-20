@@ -12,6 +12,8 @@ import type { FeedItem } from '../lib/api';
 import { rewriteImageUrlsForBrowser } from '../lib/mediaUrls';
 import { MediaImage } from './MediaImage';
 import { VerifiedBadge } from './VerifiedBadge';
+import { PostContent } from './PostContent';
+import { LinkPreviewCard } from './LinkPreviewCard';
 import { formatRelativeTime } from '../lib/timeFormat';
 import { initLanguage, language, t } from '../lib/i18n';
 import { type Explanation, feedItemInterestHandle } from '../lib/forYou';
@@ -380,10 +382,14 @@ export function PostCard({
                 )}
               </div>
             ) : (
-              <p class="mt-1 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-900 dark:text-zinc-50">
-                {item.content}
-              </p>
+              <PostContent
+                content={item.content}
+                class="mt-1 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-900 dark:text-zinc-50"
+              />
             ))}
+
+          {/* LINK-PREVIEW-1：正文下方链接预览卡片（只显示域名 + 标题 + 描述；编辑中不展示） */}
+          {!isRepostCard && !editing && <LinkPreviewCard preview={item.link_preview} />}
 
           {!isRepostCard && visibleImages.length > 0 && (
             <div
@@ -441,9 +447,11 @@ export function PostCard({
               )}
               {originPost && !originLoading && (
                 <>
-                  <p class="mt-2 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-900 dark:text-zinc-50">
-                    {originPost.content}
-                  </p>
+                  <PostContent
+                    content={originPost.content}
+                    class="mt-2 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-900 dark:text-zinc-50"
+                  />
+                  <LinkPreviewCard preview={originPost.link_preview} />
                   {originPost.image_urls.length > 0 && (
                     <div
                       class={`mt-2 grid gap-0.5 overflow-hidden rounded-2xl ring-1 ring-[#eff3f4] dark:ring-[#2f3336] ${

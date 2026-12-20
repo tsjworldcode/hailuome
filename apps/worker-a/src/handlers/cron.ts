@@ -18,6 +18,7 @@ import {
   gcOutboundEventsWithWaterLevel,
 } from '../lib/d1Gc';
 import { putPostsLatestWithMeta } from '../lib/publicCacheMeta';
+import { loadPostLinkPreviewMap } from '../lib/linkPreview';
 import { tryConsumeNonSecurityCachePuts } from '../lib/cacheKvPutBudget';
 import { clearPostsLatestCacheMeta } from '../lib/postsLatestCacheMeta';
 import { refreshLatestFeedKv } from './feedFetch';
@@ -353,8 +354,14 @@ export async function refreshPostsCacheIfDirty(
   }
 
   // 5. 写 POSTS_CACHE_KV envelope（M13-3：单次 put，替换数组 + :meta 双写）
+  // LINK-PREVIEW-1：附带各帖的链接预览（一次批量 D1 查询；无预览的帖不增加字段）
   try {
-    await putPostsLatestWithMeta(env, rows);
+    const previewMap = await loadPostLinkPreviewMap(env, rows.map((r) => r.id));
+    const rowsWithPreview = rows.map((row) => {
+      const preview = previewMap.get(row.id);
+      return preview ? { ...row, link_preview: preview } : row;
+    });
+    await putPostsLatestWithMeta(env, rowsWithPreview);
   } catch (err) {
     console.error('[cron/posts-cache] KV put 失败', err);
     return; // KV 写失败时保留 dirty=true，下次重试

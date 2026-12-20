@@ -215,3 +215,19 @@ export {
   deriveCertInboundHostFromRegistryUrl,
 } from './certInboundHost';
 export type { SsrfGuardResult } from './ssrfGuard';
+export {
+  LINK_PREVIEW_URL_MAX,
+  LINK_PREVIEW_TITLE_MAX,
+  LINK_PREVIEW_DESCRIPTION_MAX,
+  isLinkPreviewFetchEnabled,
+  assertSafeLinkPreviewFetchUrl,
+  extractFirstLinkUrl,
+  splitTextWithLinks,
+  linkPreviewDomain,
+  normalizeLinkPreview,
+} from './linkPreview';
+export type {
+  LinkPreviewData,
+  LinkPreviewUrlGuardResult,
+  TextLinkSegment,
+} from './linkPreview';

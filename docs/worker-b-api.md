@@ -899,7 +899,12 @@ POST
         "content": "帖子内容",
         "sig": "<ed25519签名>",
         "image_urls": ["https://alice-worker-b.workers.dev/img/abc"],
-        "created_at": "2026-01-01T00:00:00.000Z"
+        "created_at": "2026-01-01T00:00:00.000Z",
+        "link_preview": {
+          "url": "https://example.com/news",
+          "title": "页面标题",
+          "description": "页面描述"
+        }
       },
       {
         "id": "https://hailuo-registry.allovo.eu.org#official_xxx",
@@ -925,6 +930,7 @@ POST
 - `generated_at`：Worker A 最近一次写入 KV 的时间（M13-3 起在 `posts:latest` / `feed:latest` envelope 的 `meta` 内；legacy 回落仍读 `:meta` 键）；KV miss 时为 `null`
 - `stale`：`true` 表示 KV 未命中（返回空列表）或元信息显示陈旧；**不回源 Worker A 公网地址**
 - 可选：`READ_SNAPSHOT_ON_MISS=true` 时 Worker B 经 Service Binding 拉 Worker A `/internal/cache-snapshot/*`（默认关闭）
+- **LINK-PREVIEW-1**：`items[]` 可带可选 `link_preview`（`{ url, title, description }`）——发帖节点在发帖时抓取并写入 `posts:latest` 派生字段；Worker B 读路径**零外部抓取**，仅透传并经 `normalizeLinkPreview` 清洗（非 http/https / 非法字段直接丢弃）。无链接或抓取失败时省略该字段；不包含第三方缩略图。
 
 **M34-OPT-2 翻页 KV 缓存优化**：
 - 有 `cursor` 的翻页请求，Worker B 优先读 `POSTS_CACHE_KV['posts:page:{generated_at}:{scope}:{cursor}:{limit}']`（KV 页缓存）
@@ -963,10 +969,17 @@ POST
     "image_urls": [...],
     "created_at": "...",
     "post_kind": "original",
-    "repost_of": null
+    "repost_of": null,
+    "link_preview": {
+      "url": "https://example.com/news",
+      "title": "页面标题",
+      "description": "页面描述"
+    }
   }
 }
 ```
+
+> **LINK-PREVIEW-1**：`link_preview` 为可选字段（同 `GET /posts`），无预览时省略。
 
 **M9-1 扩展（已实现）**：`post_kind` 为 `original` | `repost`；转发帖 `content` 为空、`image_urls` 为空，通过 `repost_of` 引用原帖：
 
@@ -1047,7 +1060,12 @@ Query 参数 `ticket`（可选）——protected 档下的**替代授权路径**
         "image_urls": ["https://bob-worker-b.workers.dev/img/kv:img_yyy"],
         "created_at": "2026-01-01T00:00:00.000Z",
         "post_kind": "original",
-        "repost_of": null
+        "repost_of": null,
+        "link_preview": {
+          "url": "https://example.com/news",
+          "title": "页面标题",
+          "description": "页面描述"
+        }
       }
     ],
     "has_more": false,
@@ -1062,6 +1080,7 @@ Query 参数 `ticket`（可选）——protected 档下的**替代授权路径**
 **说明**：
 - Feed 内容来自 `POSTS_CACHE_KV['feed:latest']`，由 Worker A Cron 聚合写入（M4-4），最多 50 条，按 `created_at DESC` 排序
 - **M9-1-4**：关注节点 `scope=local` 若含 `post_kind=repost`，item 带 `repost_of`（原帖懒加载，不在服务端拉正文）
+- **LINK-PREVIEW-1**：关注节点帖子自带 `link_preview` 时由本节点 Worker A 拉取落 `feed_cache.link_preview_json` 并透传（落库前清洗，非法 URL 丢弃）；本节点读路径不抓取外链；无预览时省略
 - Feed 为空时返回 `items: []`，不报错
 - **M9-6**：`data.proto_version` 固定 `"1.0"`（外层 envelope，不污染 `items[]` 内 DTO）
 - **M9-14 元信息**：`generated_at` / `stale` / `partial_failed_count` 来自 `feed:latest:meta`；关注数 >40 时 Cron 分批拉取，`partial_failed_count>0` 表示上一轮 batch 有节点拉取失败

@@ -36,6 +36,7 @@ import {
   validateRepostOriginPostId,
 } from '../lib/repostOrigin';
 import { resolveLocalPublicBaseUrl } from '../lib/localPublicBaseUrl';
+import { deletePostLinkPreview, resolveLinkPreviewForPost } from '../lib/linkPreview';
 
 type AppEnv = { Bindings: Env; Variables: AppVariables };
 
@@ -139,6 +140,9 @@ postsApp.post('/', (c) =>
       500,
     );
   }
+  // LINK-PREVIEW-1：发帖时服务端抓一次首个外链的预览元数据；失败静默降级，不阻断发帖
+  const linkPreview = await resolveLinkPreviewForPost(c.env, id, content);
+
   try {
     await identityDb
       .prepare(
@@ -160,6 +164,7 @@ postsApp.post('/', (c) =>
     sig,
     image_keys: JSON.stringify(imageKeys),
     created_at: createdAt,
+    link_preview: linkPreview,
   };
   c.executionCtx.waitUntil(
     Promise.all([
@@ -185,6 +190,7 @@ postsApp.post('/', (c) =>
       sig,
       created_at: createdAt,
       image_urls: imageUrls,
+      link_preview: linkPreview,
     },
   });
   }),
@@ -449,6 +455,9 @@ postsApp.patch('/:id', (c) =>
       );
     }
 
+    // LINK-PREVIEW-1：正文改了链接就重新解析预览（同 URL 直接复用已有记录，无链接清掉旧预览）
+    const linkPreview = await resolveLinkPreviewForPost(c.env, postId, content);
+
     let dirtyOk = false;
     try {
       await identityDb
@@ -470,6 +479,7 @@ postsApp.patch('/:id', (c) =>
       sig,
       image_keys: JSON.stringify(imageKeys),
       created_at: row.created_at,
+      link_preview: linkPreview,
     };
     c.executionCtx.waitUntil(
       Promise.all([
@@ -493,6 +503,7 @@ postsApp.patch('/:id', (c) =>
         sig,
         created_at: row.created_at,
         image_urls: imageUrls,
+        link_preview: linkPreview,
       },
     });
   }),
@@ -570,6 +581,8 @@ postsApp.delete('/:id', (c) =>
       deletePostIndividual(c.env, postId).catch((err) => {
         console.error('[posts] waitUntil 删除 post:{} KV 失败', err);
       }),
+      // LINK-PREVIEW-1：删帖同步清理派生预览记录
+      deletePostLinkPreview(c.env, postId),
     ]).catch((err) => {
       console.error('[posts] waitUntil 删帖后收尾失败', err);
     }),

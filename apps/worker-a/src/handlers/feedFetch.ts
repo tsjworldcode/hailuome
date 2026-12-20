@@ -13,6 +13,7 @@ import type { Env } from '../env';
 import { resolveGovernanceDb, resolveIdentityDb } from '../db/bindings';
 import { buildReadMutualProofForOwner } from '../routes/read-mutual-proof';
 import type { ReadMutualProof } from '@hailuo/shared-types';
+import { normalizeLinkPreview } from '@hailuo/shared-utils';
 import { gcFeedCacheWithWaterLevel } from '../lib/d1Gc';
 import { putFeedLatestWithMeta } from '../lib/publicCacheMeta';
 import { tryConsumeNonSecurityCachePuts } from '../lib/cacheKvPutBudget';
@@ -43,6 +44,8 @@ interface RemotePost {
     post_id: string;
     author_handle: string;
   } | null;
+  /** LINK-PREVIEW-1：远端帖子自带的预览元数据 */
+  link_preview?: unknown;
 }
 
 /** Worker B GET /posts 响应。 */
@@ -835,12 +838,15 @@ export function prepareFeedCacheUpsert(
   const cacheId = `${sourceUrl}#${post.id}`;
   const postKind = post.post_kind === 'repost' ? 'repost' : 'original';
   const repostOfJson = postKind === 'repost' ? serializeRepostOfJson(post.repost_of) : null;
+  // LINK-PREVIEW-1：远端预览不可信，落库前统一清洗（只留合法 http/https URL + 截断后的标题/描述）
+  const preview = normalizeLinkPreview(post.link_preview);
+  const linkPreviewJson = preview ? JSON.stringify(preview) : null;
   return resolveGovernanceDb(env)
     .prepare(
       `INSERT OR REPLACE INTO feed_cache
          (id, node_url, content, sig, image_urls, post_id, created_at, fetched_at, author_handle,
-          post_kind, repost_of_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          post_kind, repost_of_json, link_preview_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       cacheId,
@@ -856,6 +862,7 @@ export function prepareFeedCacheUpsert(
       authorHandle?.trim() || post.author_handle?.trim() || null,
       postKind,
       repostOfJson,
+      linkPreviewJson,
     );
 }
 
@@ -907,7 +914,7 @@ export async function refreshLatestFeedKv(
     const feedResult = await resolveGovernanceDb(env)
       .prepare(
         `SELECT id, node_url, content, sig, image_urls, post_id, created_at, author_handle,
-                post_kind, repost_of_json
+                post_kind, repost_of_json, link_preview_json
            FROM feed_cache
           ORDER BY created_at DESC
           LIMIT 50`,
@@ -923,6 +930,7 @@ export async function refreshLatestFeedKv(
         author_handle: string | null;
         post_kind: string;
         repost_of_json: string | null;
+        link_preview_json: string | null;
       }>();
     const feedRows = (feedResult.results ?? []).map((row) => ({
       ...row,
@@ -930,6 +938,7 @@ export async function refreshLatestFeedKv(
       ...(row.post_kind === 'repost' && row.repost_of_json
         ? { post_kind: 'repost' as const, repost_of_json: row.repost_of_json }
         : {}),
+      ...(row.link_preview_json ? { link_preview_json: row.link_preview_json } : {}),
     }));
 
     // M13-16：先指纹探测；仅在将实际 put 时占预算（未变 → 0 put、不占额）

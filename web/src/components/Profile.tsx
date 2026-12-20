@@ -121,6 +121,7 @@ function toFeedItem(post: LocalPost, nodeUrl: string): FeedItem {
     created_at: post.created_at,
     post_kind: post.post_kind,
     repost_of: post.repost_of,
+    link_preview: post.link_preview ?? null,
   };
 }
 

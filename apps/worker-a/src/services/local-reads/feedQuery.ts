@@ -7,7 +7,7 @@
  *   取关时主动清理（见 `lib/followCacheCleanup.ts`）是第一道防线；本处过滤是
  *   第二道防线，保证「即使清理失败也看不到已取关节点的帖子」。
  */
-import { normalizeWorkerBOrigin } from '@hailuo/shared-utils';
+import { normalizeLinkPreview, normalizeWorkerBOrigin } from '@hailuo/shared-utils';
 import type { Env } from '../../env';
 import { resolveRegisteredRegistryForSync } from '../../lib/registryRouter';
 import { resolveGovernanceDb, resolveIdentityDb } from '../../db/bindings';
@@ -28,10 +28,12 @@ export interface FeedCacheRow {
   author_handle: string | null;
   post_kind?: string | null;
   repost_of_json?: string | null;
+  /** LINK-PREVIEW-1：远端帖子自带预览的 JSON（url/title/description） */
+  link_preview_json?: string | null;
 }
 
 const LOCAL_FEED_SELECT = `id, node_url, post_id, content, sig, image_urls, created_at, author_handle,
-  post_kind, repost_of_json`;
+  post_kind, repost_of_json, link_preview_json`;
 
 /** M-F2：单次扫描的取行数（覆盖 limit+1 的可见条目） */
 const VISIBILITY_SCAN_CHUNK = 50;
@@ -105,6 +107,7 @@ async function resolveOfficialFeedOrigins(env: Env): Promise<string[]> {
 }
 
 function mapLocalFeedItem(row: FeedCacheRow, officialOrigins: readonly string[]) {
+  const linkPreview = normalizeLinkPreview(row.link_preview_json);
   const base = {
     id: row.id,
     node_url: row.node_url,
@@ -115,6 +118,7 @@ function mapLocalFeedItem(row: FeedCacheRow, officialOrigins: readonly string[])
     created_at: row.created_at,
     ...(row.author_handle ? { author_handle: row.author_handle } : {}),
     ...(isRegistryOfficialFeedRow(row.node_url, officialOrigins) ? { source_type: 'official' as const } : {}),
+    ...(linkPreview ? { link_preview: linkPreview } : {}),
   };
   const repostOf = row.post_kind === 'repost' ? parseFeedRepostOf(row.repost_of_json) : null;
   if (repostOf) {

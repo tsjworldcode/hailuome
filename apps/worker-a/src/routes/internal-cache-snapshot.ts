@@ -4,6 +4,7 @@
 import { Hono } from 'hono';
 import { verifyRequest } from '@hailuo/shared-crypto';
 import { resolveContentDb, resolveGovernanceDb } from '../db/bindings';
+import { loadPostLinkPreviewMap } from '../lib/linkPreview';
 import type { Env, AppVariables } from '../env';
 
 type AppEnv = { Bindings: Env; Variables: AppVariables };
@@ -56,7 +57,13 @@ internalCacheSnapshotApp.get('/cache-snapshot/posts', async (c) => {
       repost_of_post_id: string | null;
       repost_of_author_handle: string | null;
     }>();
-  const items = result.results ?? [];
+  // LINK-PREVIEW-1：快照与 posts:latest 口径一致，附带链接预览
+  const rows = result.results ?? [];
+  const previewMap = await loadPostLinkPreviewMap(c.env, rows.map((r) => r.id));
+  const items = rows.map((row) => {
+    const preview = previewMap.get(row.id);
+    return preview ? { ...row, link_preview: preview } : row;
+  });
   return c.json({
     ok: true,
     data: {
@@ -75,7 +82,7 @@ internalCacheSnapshotApp.get('/cache-snapshot/feed', async (c) => {
   const result = await governanceDb
     .prepare(
       `SELECT id, node_url, content, sig, image_urls, post_id, created_at, author_handle,
-              post_kind, repost_of_json
+              post_kind, repost_of_json, link_preview_json
          FROM feed_cache
         ORDER BY created_at DESC
         LIMIT 50`,

@@ -1,7 +1,8 @@
 /**
  * NCF-2E：Worker B 公开帖子 / feed 行 → API DTO 映射（无 Hono Context）。
  */
-import type { PostKind, RepostOf } from '@hailuo/shared-types';
+import type { LinkPreview, PostKind, RepostOf } from '@hailuo/shared-types';
+import { normalizeLinkPreview } from '@hailuo/shared-utils';
 import type { Env } from '../env.d';
 
 /** POSTS_CACHE_KV['posts:latest'] 本节点帖子 */
@@ -15,6 +16,8 @@ export interface PostRow {
   repost_of_node_url?: string | null;
   repost_of_post_id?: string | null;
   repost_of_author_handle?: string | null;
+  /** LINK-PREVIEW-1：KV 缓存行里的链接预览（对象或 JSON 字符串） */
+  link_preview?: unknown;
 }
 
 /** POSTS_CACHE_KV['feed:latest'] 聚合条目 */
@@ -29,6 +32,8 @@ export interface FeedRow {
   author_handle?: string | null;
   post_kind?: string;
   repost_of_json?: string | null;
+  /** LINK-PREVIEW-1：远端帖子预览 JSON（发帖节点抓取并清洗后透传） */
+  link_preview_json?: string | null;
 }
 
 export interface PublicPostItem {
@@ -43,6 +48,8 @@ export interface PublicPostItem {
   author_handle?: string;
   post_kind?: PostKind;
   repost_of?: RepostOf | null;
+  /** LINK-PREVIEW-1：链接预览（无链接 / 抓取失败时省略） */
+  link_preview?: LinkPreview | null;
 }
 
 const DEFAULT_REGISTRY_URL = 'https://hailuo-registry.allovo.eu.org';
@@ -89,12 +96,14 @@ export function buildRepostOfFromRow(post: PostRow): RepostOf | null {
 
 export function localPostToPublicItem(post: PostRow, origin: string): PublicPostItem {
   const repostOf = buildRepostOfFromRow(post);
+  const linkPreview = normalizeLinkPreview(post.link_preview);
   const item: PublicPostItem = {
     id: post.id,
     content: post.content,
     sig: post.sig,
     image_urls: parseImageKeys(post.image_keys).map((k) => `${origin}/img/${k}`),
     created_at: post.created_at,
+    ...(linkPreview ? { link_preview: linkPreview } : {}),
   };
   if (repostOf) {
     return { ...item, post_kind: 'repost', repost_of: repostOf };
@@ -123,6 +132,7 @@ export function buildRepostOfFromFeedRow(row: FeedRow): RepostOf | null {
 
 export function feedRowToPublicItem(row: FeedRow, env: Env): PublicPostItem {
   const repostOf = buildRepostOfFromFeedRow(row);
+  const linkPreview = normalizeLinkPreview(row.link_preview_json);
   const item: PublicPostItem = {
     id: row.id,
     node_url: row.node_url,
@@ -133,6 +143,7 @@ export function feedRowToPublicItem(row: FeedRow, env: Env): PublicPostItem {
     sig: row.sig,
     image_urls: parseImageKeys(row.image_urls),
     created_at: row.created_at,
+    ...(linkPreview ? { link_preview: linkPreview } : {}),
   };
   if (repostOf) {
     return { ...item, post_kind: 'repost', repost_of: repostOf };
@@ -141,6 +152,7 @@ export function feedRowToPublicItem(row: FeedRow, env: Env): PublicPostItem {
 }
 
 export function officialFeedRowToPublicItem(row: FeedRow): PublicPostItem {
+  const linkPreview = normalizeLinkPreview(row.link_preview_json);
   return {
     id: row.id,
     node_url: row.node_url,
@@ -151,5 +163,6 @@ export function officialFeedRowToPublicItem(row: FeedRow): PublicPostItem {
     sig: row.sig,
     image_urls: parseImageKeys(row.image_urls),
     created_at: row.created_at,
+    ...(linkPreview ? { link_preview: linkPreview } : {}),
   };
 }

@@ -112,6 +112,11 @@ export interface Env {
    */
   PROOF_ALLOW_PRIVATE_TARGETS?: string;
   /**
+   * LINK-PREVIEW-1：发帖时抓取首个外链 OG 预览开关。
+   * 默认开启；仅显式 `false` / `0` / `off` / `no` 关闭（关闭后不再出站抓取，已有预览也不再展示）。
+   */
+  LINK_PREVIEW_ENABLED?: string;
+  /**
    * @deprecated SEC-AUDIT-ENFORCED-FORCE-1：运行时恒强制 `following-only`，不再读取本字段。
    * 保留可选类型仅兼容存量部署注入。
    */

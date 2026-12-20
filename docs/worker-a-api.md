@@ -835,13 +835,20 @@ TOTP 管理接口均需站主 JWT。启用、禁用、刷新恢复码还必须�
         "created_at": "2026-01-01T00:00:00.000Z",
         "deleted_at": null,
         "post_kind": "original",
-        "repost_of": null
+        "repost_of": null,
+        "link_preview": {
+          "url": "https://example.com/news",
+          "title": "页面标题",
+          "description": "页面描述"
+        }
       }
     ],
     "next_cursor": null
   }
 }
 ```
+
+> **LINK-PREVIEW-1**：`link_preview` 为可选字段，无预览（无链接 / 抓取失败 / 开关关闭）时省略；展示层派生数据，不参与签名。
 
 转发帖项示例（M9-1）：
 
@@ -887,7 +894,12 @@ TOTP 管理接口均需站主 JWT。启用、禁用、刷新恢复码还必须�
         "sig": "…",
         "image_urls": ["https://peer.example/img/kv:img_xxx"],
         "created_at": "2026-01-01T00:00:00.000Z",
-        "source_type": "official"
+        "source_type": "official",
+        "link_preview": {
+          "url": "https://example.com/news",
+          "title": "页面标题",
+          "description": "页面描述"
+        }
       }
     ],
     "has_more": false,
@@ -895,6 +907,8 @@ TOTP 管理接口均需站主 JWT。启用、禁用、刷新恢复码还必须�
   }
 }
 ```
+
+> **LINK-PREVIEW-1**：`link_preview` 透传发帖节点抓取的预览（`feed_cache.link_preview_json`，落库前经 `normalizeLinkPreview` 清洗），读帖时不在本节点抓取外链；无预览时省略。
 
 ---
 
@@ -2169,10 +2183,22 @@ Worker A 使用节点 `ED25519_PRIVATE_KEY` 对 `<url_change_id>.<nonce>` 代为
     "content": "帖子内容",
     "sig": "<ed25519签名>",
     "created_at": "2026-01-01T00:00:00.000Z",
-    "image_urls": ["https://alice-worker-b.workers.dev/img/xxx"]
+    "image_urls": ["https://alice-worker-b.workers.dev/img/xxx"],
+    "link_preview": {
+      "url": "https://example.com/news",
+      "title": "页面标题",
+      "description": "页面描述"
+    }
   }
 }
 ```
+
+**LINK-PREVIEW-1 链接预览**：
+- 发帖时由 Worker A 服务端提取正文**第一个** `http/https` 链接并抓取一次页面元数据（`og:title` / `og:description` / `<title>`），只保存 `url / title / description` 三项；**不下载、不返回第三方缩略图**（避免看帖者浏览器直连第三方图床）。
+- 预览是展示层派生数据，**不参与帖子签名**（`sig` 仍只签 `id:content:created_at`）；无链接、抓取失败或页面无标题/描述时 `link_preview` 为 `null`，发帖照常成功。
+- 抓取守卫：仅 `http/https` 默认端口（80/443），拒绝私网/环回/链路本地/云元数据主机与 userinfo；`redirect: manual` 逐跳校验（最多 2 跳）；3 秒超时、最多读 64KB HTML、只接受 HTML 响应；日志只记脱敏 host。
+- 环境变量 `LINK_PREVIEW_ENABLED` **默认开启**；仅显式 `false` / `0` / `off` / `no` 关闭（关闭后不再出站抓取，已有预览也不再下发）。
+- 同一帖同 URL 复用已有预览；同一 URL 7 天内跨帖复用缓存；编辑正文改了链接会重新抓取，删掉链接或删帖时清理预览记录。
 
 **错误码**：
 - `CONTENT_TOO_LONG`（400）：内容超过 500 字符
@@ -2608,6 +2634,7 @@ Filebase S3 兼容 endpoint 默认 `https://s3.filebase.io`；region 默认 `aut
 - 校验 `content` 非空且 ≤500 字符；只去掉末尾空白并统一换行为 LF，**保留行首缩进**（例如首行 6 个空格）；
 - 用同一 `id` + 原 `created_at` + 新正文重新做 Ed25519 签名（远端 `verifyPost` 仍可通过）；
 - 更新 CONTENT_DB `posts.content` / `posts.sig`，置 dirty 并 `waitUntil` 刷新 `posts:latest` 与 `post:{id}` KV（Worker B 读层随之下发新正文）；
+- **LINK-PREVIEW-1**：按新正文重新解析链接预览（同 URL 复用已有记录，无链接 / 抓取失败清掉旧预览），响应 `data.link_preview` 同步返回；
 - 图片 `image_keys` 保持不变；不支持修改图片列表；
 - 无编辑历史表；已同步到其它节点的旧副本需等该节点再次拉取后更新。
 

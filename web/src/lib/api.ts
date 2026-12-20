@@ -9,6 +9,7 @@
 // - 响应形态契约固定：成功体一律 `{ ok: true, data: ... }`，失败体一律 `{ ok: false, error_code, message }`
 // - 路径来自 docs/worker-b-api.md，与 apps/worker-b/src/index.ts 实装对齐
 
+import type { LinkPreview } from '@hailuo/shared-types';
 import { ApiError } from './errors';
 import {
   ensureFollowerToken,
@@ -49,6 +50,8 @@ export interface PostItem {
     readonly post_id: string;
     readonly author_handle: string;
   } | null;
+  /** LINK-PREVIEW-1：链接预览（只含标题+描述+URL；无预览时省略） */
+  readonly link_preview?: LinkPreview | null;
 }
 
 /** Feed 项（GET /feed 返回项，多了 node_url + post_id） */
@@ -70,6 +73,8 @@ export interface FeedItem {
     readonly post_id: string;
     readonly author_handle: string;
   } | null;
+  /** LINK-PREVIEW-1：链接预览（只含标题+描述+URL；无预览时省略） */
+  readonly link_preview?: LinkPreview | null;
 }
 
 /** 公开用户资料（GET /users/:handle） */
