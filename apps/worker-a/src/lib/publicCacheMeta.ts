@@ -168,21 +168,51 @@ export async function putPostsLatestWithMeta(
 }
 
 /**
- * feed:latest 内容指纹：只含影响 Following 展示的字段，不含 generated_at。
+ * 单行 feed 展示字段指纹：同一 post_id 的远端编辑（content/sig）、link_preview_json
+ * 或转发元数据变化都必须让 feed:latest 刷新，不能只比 ID 列表。
+ */
+function feedRowFingerprintPart(raw: unknown): string {
+  if (!raw || typeof raw !== 'object') return '';
+  const row = raw as Record<string, unknown>;
+  const postId = typeof row.post_id === 'string' ? row.post_id : '';
+  const id = typeof row.id === 'string' ? row.id : '';
+  const preview =
+    typeof row.link_preview_json === 'string'
+      ? row.link_preview_json
+      : row.link_preview != null
+        ? JSON.stringify(row.link_preview)
+        : '';
+  const repost =
+    typeof row.repost_of_json === 'string'
+      ? row.repost_of_json
+      : row.repost_of != null
+        ? JSON.stringify(row.repost_of)
+        : '';
+  return [
+    postId || id,
+    typeof row.sig === 'string' ? row.sig : '',
+    typeof row.content === 'string' ? row.content : '',
+    typeof row.image_urls === 'string' ? row.image_urls : '',
+    typeof row.created_at === 'string' ? row.created_at : '',
+    typeof row.author_handle === 'string' ? row.author_handle : '',
+    typeof row.post_kind === 'string' ? row.post_kind : '',
+    repost,
+    preview,
+    typeof row.source_type === 'string' ? row.source_type : '',
+  ].join('\u001f');
+}
+
+/**
+ * feed:latest 内容指纹：覆盖所有影响 Following 展示的字段，不含 generated_at。
+ * LINK-PREVIEW-1b：旧版只拼 post_id/id，导致远端帖子补齐 link_preview 后
+ * （以及远端编辑正文后）ID 不变 → 指纹相同 → 跳过 put，feed:latest 长期带旧数据。
  * 导出供契约测试使用。
  */
 export function feedLatestContentFingerprint(
   items: unknown[],
   partialFailedCount = 0,
 ): string {
-  const ids = items.map((raw) => {
-    if (!raw || typeof raw !== 'object') return '';
-    const row = raw as Record<string, unknown>;
-    const postId = typeof row.post_id === 'string' ? row.post_id : '';
-    const id = typeof row.id === 'string' ? row.id : '';
-    return postId || id;
-  });
-  return `${partialFailedCount}|${ids.join(',')}`;
+  return `${partialFailedCount}|${items.map(feedRowFingerprintPart).join('\u001e')}`;
 }
 
 function fingerprintFromStoredFeedEnvelope(raw: string): string | null {
