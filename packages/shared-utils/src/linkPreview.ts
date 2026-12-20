@@ -215,5 +215,13 @@ export function normalizeLinkPreview(raw: unknown): LinkPreviewData | null {
   const title = cleanText(obj.title, LINK_PREVIEW_TITLE_MAX);
   const description = cleanText(obj.description, LINK_PREVIEW_DESCRIPTION_MAX);
   if (!title && !description) return null;
+  // 拒绝「只有站点名的空壳预览」：如 x.com 静态页只给 og:title="X"、无描述。
+  // 这类卡片没有内容价值，不如让前端退化为普通可点击链接。
+  if (!description && title) {
+    const host = linkPreviewDomain(url).replace(/[^a-z0-9]/g, '');
+    const root = linkPreviewDomain(url).split('.')[0]?.replace(/[^a-z0-9]/g, '') ?? '';
+    const compactTitle = title.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (compactTitle && (compactTitle === host || compactTitle === root)) return null;
+  }
   return { url, title, description };
 }

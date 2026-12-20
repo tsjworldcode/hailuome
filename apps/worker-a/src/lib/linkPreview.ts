@@ -24,11 +24,28 @@ import type { Env } from '../env';
 
 const FETCH_TIMEOUT_MS = 3_000;
 const MAX_HTML_BYTES = 64 * 1024;
+const MAX_OEMBED_BYTES = 128 * 1024;
 const MAX_REDIRECTS = 2;
 /** 同一 URL 的预览缓存复用窗口（天）；过期后允许重新抓取。 */
 const URL_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/** X/Twitter 状态页是 JS 登录壳，静态 HTML 只有站点名；走官方 oEmbed 拿真实推文正文。 */
+const X_STATUS_HOSTS = new Set([
+  'x.com',
+  'www.x.com',
+  'mobile.x.com',
+  'twitter.com',
+  'www.twitter.com',
+  'mobile.twitter.com',
+]);
+const X_OEMBED_ENDPOINT = 'https://publish.twitter.com/oembed?url=';
+
+function isXStatusUrl(url: URL): boolean {
+  if (!X_STATUS_HOSTS.has(url.hostname.toLowerCase())) return false;
+  return /^\/[^/]+\/status\/\d+/i.test(url.pathname);
+}
 
 function decodeHtmlEntities(raw: string): string {
   return raw
@@ -51,6 +68,22 @@ function decodeHtmlEntities(raw: string): string {
 function stripHtmlToText(raw: string): string {
   // 先剥 HTML 标签再解实体：否则标题里的 &lt;测试&gt; 解码成 <测试> 后会被当成标签删掉
   return decodeHtmlEntities(raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim());
+}
+
+/** 从 X oEmbed 返回的 blockquote HTML 中提取推文正文（只取第一个 <p>，不含署名/日期）。 */
+function extractTweetTextFromOEmbedHtml(html: string): string {
+  const p = html.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i);
+  if (!p?.[1]) return '';
+  return stripHtmlToText(p[1].replace(/<br\s*\/?>/gi, ' '));
+}
+
+function extractXHandle(authorUrl: string): string {
+  try {
+    const seg = new URL(authorUrl).pathname.replace(/^\/+|\/+$/g, '').split('/')[0] ?? '';
+    return /^[A-Za-z0-9_]{1,30}$/.test(seg) ? seg : '';
+  } catch {
+    return '';
+  }
 }
 
 function parseMetaTagAttributes(tag: string): Record<string, string> {
@@ -128,7 +161,7 @@ export function parseHtmlLinkPreview(html: string): { title: string; description
   };
 }
 
-async function readHtmlLimited(res: Response, maxBytes: number): Promise<string> {
+async function readTextLimited(res: Response, maxBytes: number): Promise<string> {
   const body = res.body;
   if (!body) {
     const buf = await res.arrayBuffer();
@@ -164,16 +197,22 @@ async function readHtmlLimited(res: Response, maxBytes: number): Promise<string>
   return new TextDecoder('utf-8').decode(merged);
 }
 
+interface SafeTextFetchResult {
+  text: string;
+  contentType: string;
+  finalUrl: URL;
+}
+
 /**
- * 抓取单个 URL 的预览元数据。任何失败（守卫拦截 / 非 HTML / 超时 / 无标题描述）返回 null。
- * 导出供契约测试 mock globalThis.fetch。
+ * 带 SSRF 守卫与逐跳重定向校验的 GET 文本抓取（HTML 与 oEmbed JSON 共用）。
+ * 超时 / 守卫拦截 / 非 2xx / 重定向超限返回 null。
  */
-export async function fetchLinkPreviewForUrl(
+async function fetchTextFollowingSafeRedirects(
   rawUrl: string,
-  opts?: { allowPrivate?: boolean; timeoutMs?: number },
-): Promise<LinkPreview | null> {
-  const timeoutMs = opts?.timeoutMs ?? FETCH_TIMEOUT_MS;
-  const initial = assertSafeLinkPreviewFetchUrl(rawUrl, { allowPrivate: opts?.allowPrivate });
+  opts: { allowPrivate?: boolean; timeoutMs?: number; accept: string; maxBytes: number },
+): Promise<SafeTextFetchResult | null> {
+  const timeoutMs = opts.timeoutMs ?? FETCH_TIMEOUT_MS;
+  const initial = assertSafeLinkPreviewFetchUrl(rawUrl, { allowPrivate: opts.allowPrivate });
   if (!initial.ok) {
     console.warn('[link-preview] URL 被安全守卫拒绝', {
       host: redactOutboundUrlHost(rawUrl),
@@ -189,7 +228,7 @@ export async function fetchLinkPreviewForUrl(
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
       // 每一跳都重新跑守卫，防止服务端 302 到内网/元数据地址
       const guarded = assertSafeLinkPreviewFetchUrl(current.toString(), {
-        allowPrivate: opts?.allowPrivate,
+        allowPrivate: opts.allowPrivate,
       });
       if (!guarded.ok) return null;
 
@@ -197,7 +236,7 @@ export async function fetchLinkPreviewForUrl(
         method: 'GET',
         redirect: 'manual',
         headers: {
-          Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+          Accept: opts.accept,
           // 中性 UA：不暴露站主信息 / 节点私密信息
           'User-Agent': 'hailuo-node/1.0',
         },
@@ -229,22 +268,8 @@ export async function fetchLinkPreviewForUrl(
         return null;
       }
       const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
-      if (contentType && !contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
-        try {
-          await res.body?.cancel();
-        } catch {
-          /* ignore */
-        }
-        return null;
-      }
-
-      const html = await readHtmlLimited(res, MAX_HTML_BYTES);
-      const parsed = parseHtmlLinkPreview(html);
-      return normalizeLinkPreview({
-        url: rawUrl,
-        title: parsed.title,
-        description: parsed.description,
-      });
+      const text = await readTextLimited(res, opts.maxBytes);
+      return { text, contentType, finalUrl: guarded.url };
     }
     return null;
   } catch (err) {
@@ -256,6 +281,92 @@ export async function fetchLinkPreviewForUrl(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * X/Twitter 状态页专用：调用官方 oEmbed（publish.twitter.com → publish.x.com 会 301 一次，
+ * 同样逐跳过 SSRF 守卫），从返回的 blockquote HTML 提取作者与推文正文。
+ */
+async function fetchXStatusPreview(
+  rawUrl: string,
+  opts?: { allowPrivate?: boolean; timeoutMs?: number },
+): Promise<LinkPreview | null> {
+  // omit_script=1 只要数据不要 <script>；dnt=true 请对方不跟踪
+  const oembedUrl = `${X_OEMBED_ENDPOINT}${encodeURIComponent(rawUrl)}&omit_script=1&dnt=true`;
+  const fetched = await fetchTextFollowingSafeRedirects(oembedUrl, {
+    allowPrivate: opts?.allowPrivate,
+    timeoutMs: opts?.timeoutMs,
+    accept: 'application/json',
+    maxBytes: MAX_OEMBED_BYTES,
+  });
+  if (!fetched) return null;
+  try {
+    const json = JSON.parse(fetched.text) as {
+      author_name?: unknown;
+      author_url?: unknown;
+      html?: unknown;
+    };
+    const authorName =
+      typeof json.author_name === 'string' ? stripHtmlToText(json.author_name) : '';
+    const handle = typeof json.author_url === 'string' ? extractXHandle(json.author_url) : '';
+    const tweetText = typeof json.html === 'string' ? extractTweetTextFromOEmbedHtml(json.html) : '';
+    const title = authorName
+      ? `${authorName}${handle ? ` (@${handle})` : ''}`
+      : handle
+        ? `@${handle}`
+        : '';
+    return normalizeLinkPreview({ url: rawUrl, title, description: tweetText });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 抓取单个 URL 的预览元数据。任何失败（守卫拦截 / 非 HTML / 超时 / 无标题描述）返回 null。
+ * 导出供契约测试 mock globalThis.fetch。
+ */
+export async function fetchLinkPreviewForUrl(
+  rawUrl: string,
+  opts?: { allowPrivate?: boolean; timeoutMs?: number },
+): Promise<LinkPreview | null> {
+  const initial = assertSafeLinkPreviewFetchUrl(rawUrl, { allowPrivate: opts?.allowPrivate });
+  if (!initial.ok) {
+    console.warn('[link-preview] URL 被安全守卫拒绝', {
+      host: redactOutboundUrlHost(rawUrl),
+      reason: initial.reason,
+    });
+    return null;
+  }
+
+  // X/Twitter 状态页：静态 HTML 是 JS 壳只有 title="X"，必须走官方 oEmbed 才能拿到正文
+  if (isXStatusUrl(initial.url)) {
+    return fetchXStatusPreview(rawUrl, opts);
+  }
+
+  const fetched = await fetchTextFollowingSafeRedirects(rawUrl, {
+    allowPrivate: opts?.allowPrivate,
+    timeoutMs: opts?.timeoutMs,
+    accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+    maxBytes: MAX_HTML_BYTES,
+  });
+  if (!fetched) return null;
+
+  const contentType = fetched.contentType;
+  if (contentType && !contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
+    return null;
+  }
+
+  const parsed = parseHtmlLinkPreview(fetched.text);
+  // 静态页只拿到站点名且无描述（如未适配站点 / 登录墙）→ 不生成空壳卡片，前端只显示可点击链接
+  const domainRoot = linkPreviewDomain(rawUrl).split('.')[0]?.toLowerCase() ?? '';
+  if (!parsed.description && parsed.title && parsed.title.trim().toLowerCase() === domainRoot) {
+    return null;
+  }
+  return normalizeLinkPreview({
+    url: rawUrl,
+    title: parsed.title,
+    description: parsed.description,
+  });
 }
 
 async function sha256Hex(text: string): Promise<string> {

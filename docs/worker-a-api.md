@@ -2195,6 +2195,8 @@ Worker A 使用节点 `ED25519_PRIVATE_KEY` 对 `<url_change_id>.<nonce>` 代为
 
 **LINK-PREVIEW-1 链接预览**：
 - 发帖时由 Worker A 服务端提取正文**第一个** `http/https` 链接并抓取一次页面元数据（`og:title` / `og:description` / `<title>`），只保存 `url / title / description` 三项；**不下载、不返回第三方缩略图**（避免看帖者浏览器直连第三方图床）。
+- **X/Twitter 状态页适配**：`x.com` / `twitter.com` 的 `/用户/status/数字` 链接静态 HTML 是登录壳（只有 `og:title="X"`），改走官方 oEmbed（`https://publish.twitter.com/oembed?...&omit_script=1&dnt=true`，会 301 到 `publish.x.com`，同样逐跳过 SSRF 守卫）；`title` 存「作者名 (@handle)」，`description` 存推文正文（去 `<br>` 与署名日期、解 HTML 实体）。oEmbed 失败或无正文时不生成空卡片。
+- **空壳预览过滤**：没有描述且标题只是站点名（如 `x.com` 的 `X`）的预览在清洗阶段直接丢弃（`normalizeLinkPreview` 返回 null，包括历史已落库的旧数据），前端退化为普通可点击链接。
 - 预览是展示层派生数据，**不参与帖子签名**（`sig` 仍只签 `id:content:created_at`）；无链接、抓取失败或页面无标题/描述时 `link_preview` 为 `null`，发帖照常成功。
 - 抓取守卫：仅 `http/https` 默认端口（80/443），拒绝私网/环回/链路本地/云元数据主机与 userinfo；`redirect: manual` 逐跳校验（最多 2 跳）；3 秒超时、最多读 64KB HTML、只接受 HTML 响应；日志只记脱敏 host。
 - 环境变量 `LINK_PREVIEW_ENABLED` **默认开启**；仅显式 `false` / `0` / `off` / `no` 关闭（关闭后不再出站抓取，已有预览也不再下发）。
