@@ -2264,6 +2264,8 @@ Worker A 使用节点 `ED25519_PRIVATE_KEY` 对 `<url_change_id>.<nonce>` 代为
 
 **预检**：转发前 GET `{origin}/posts/{id}`（本节点 origin 直读 D1）；401/403 时申请粉丝 Token 重试一次。
 
+**原帖懒加载代理（REPOST-ORIGIN-PROXY-1）**：Worker B 公开 `GET /repost-origin?node_url=&post_id=` 校验粉丝 Token 后，经 Service Binding + HMAC v2 调用 Worker A 内部 `GET /internal/repost-origin?node_url=&post_id=`（HMAC 覆盖完整 path + query）。内部端点校验 `origin_node_url` 与原帖 ID：本节点原帖直读 `CONTENT_DB posts` + `post_link_previews`；跨节点复用上述安全 fetch + 粉丝 Token 重试抓取远端 `GET /posts/:id`，清洗后返回与 `GET /posts/:id` 同形的 `data`。浏览器不再跨域直连远端 Worker B。详见 `docs/worker-b-api.md` 的 `GET /repost-origin`。
+
 ---
 
 ### GET /api/node-settings/follower-token-mode（M14-1 + **SEC-AUDIT-ENFORCED-FORCE-2**）

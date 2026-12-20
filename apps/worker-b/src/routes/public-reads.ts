@@ -3,11 +3,14 @@
  * Token、边缘缓存、迁址头在本子 app 内按路径挂载；父 index 只做 `app.route('/', publicReadsApp)`。
  */
 import { Hono } from 'hono';
+import { signRequest } from '@hailuo/shared-crypto';
 import { PUBLIC_PROFILE_KV_KEY } from '@hailuo/shared-types';
 import { withProtoVersion } from '@hailuo/shared-utils';
 import type { Env, WorkerBVariables } from '../env.d';
 import { resolveCanonicalPublicBaseUrl } from '../lib/canonicalPublicBaseUrl';
 import { readFeedLatestWithMeta, readFeedPageWithMeta, readPostIndividual, readPostsLatestWithMeta, readPostsPageWithMeta } from '../lib/publicCacheRead';
+import { assertWorkerABinding } from '../lib/publicIngress';
+import { passthroughResponse } from '../lib/passthroughResponse';
 import {
   compareCreatedAtDesc,
   feedRowToPublicItem,
@@ -79,10 +82,12 @@ publicReadsApp.get('/users/:handle', async (c) => {
 publicReadsApp.use('/posts', edgeCache(EDGE_CACHE_TTL_SEC));
 publicReadsApp.use('/posts/:id', edgeCache(EDGE_CACHE_TTL_POST_SEC));
 publicReadsApp.use('/feed', edgeCache(EDGE_CACHE_TTL_SEC));
+publicReadsApp.use('/repost-origin', edgeCache(EDGE_CACHE_TTL_POST_SEC));
 
 publicReadsApp.use('/posts', requireFollowerToken());
 publicReadsApp.use('/posts/:id', requireFollowerToken());
 publicReadsApp.use('/feed', requireFollowerToken());
+publicReadsApp.use('/repost-origin', requireFollowerToken());
 // ⚠️ `/img/:key` 的鉴权顺序（SEC-AUDIT-2026-10-6a）：
 //   票据中间件必须在 `requireFollowerToken` **之前**执行——它会在合法票据时
 //   设置 `mediaTicketAuthorized` 标记，让后续 Authorization 校验跳过。
@@ -178,6 +183,47 @@ publicReadsApp.get('/posts/:id', async (c) => {
     ok: true,
     data: localPostToPublicItem(post, origin),
   });
+});
+
+// ── REPOST-ORIGIN-PROXY-1：GET /repost-origin ──────────────────────────────
+// 转发帖嵌套原帖统一走当前节点 Worker B 代理，避免受保护读档下浏览器跨域直连远端失败。
+publicReadsApp.get('/repost-origin', async (c) => {
+  const nodeUrl = (c.req.query('node_url') ?? '').trim();
+  const postId = (c.req.query('post_id') ?? '').trim();
+  if (!nodeUrl || !postId || nodeUrl.length > 2048 || postId.length > 128) {
+    return c.json(
+      { ok: false, error_code: 'INVALID_QUERY', message: '缺少或非法的原帖参数' },
+      400,
+    );
+  }
+  const bindingErr = assertWorkerABinding(c.env);
+  if (bindingErr) return bindingErr;
+
+  const qs = new URLSearchParams({ node_url: nodeUrl, post_id: postId }).toString();
+  const upstreamPath = `/internal/repost-origin?${qs}`;
+  try {
+    const signedHeaders = await signRequest(
+      { method: 'GET', path: upstreamPath },
+      '',
+      c.env.INTERNAL_FORWARD_SECRET!,
+    );
+    const upstream = await c.env.WORKER_A!.fetch(
+      new Request(`https://worker-a.internal${upstreamPath}`, {
+        method: 'GET',
+        headers: {
+          'X-Internal-Forward': 'hmac-v2',
+          ...signedHeaders,
+        },
+      }),
+    );
+    return passthroughResponse(upstream);
+  } catch (err) {
+    console.error('[worker-b/repost-origin] Service Binding 调用 Worker A 失败', err);
+    return c.json(
+      { ok: false, error_code: 'UPSTREAM_ERROR', message: '读取原帖失败，请稍后再试' },
+      502,
+    );
+  }
 });
 
 // ── M4-5：GET /feed ────────────────────────────────────────────────────

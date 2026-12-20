@@ -1232,6 +1232,8 @@ export interface SyncInboxResult {
   readonly callSignals: readonly InboundCallSignal[];
   /** 收件箱中无法解密的未读消息数（对端仍用旧身份公钥/旧会话密钥时 > 0） */
   readonly undecryptableInboxCount: number;
+  /** 无法解密的未读入站消息 ID（供“关闭并忽略提示”标记已读，清掉永久未读角标） */
+  readonly undecryptableInboxMessageIds: readonly string[];
 }
 
 /** 来电信号重放窗口：刷新/离线重开后，超过该时间的未读 invite 不再振铃。 */
@@ -1278,7 +1280,7 @@ export async function syncInboxMessages(
   const data = await client.listDmInbox({ limit: 50 });
   const decrypted: DmMessageItem[] = [];
   const callSignals: InboundCallSignal[] = [];
-  let undecryptableInboxCount = 0;
+  const undecryptableInboxMessageIds: string[] = [];
   const nowMs = Date.now();
   for (const item of data.items) {
     try {
@@ -1305,11 +1307,18 @@ export async function syncInboxMessages(
       }
       decrypted.push(item);
     } catch (err) {
-      if (item.direction === 'inbox' && !item.read_at) undecryptableInboxCount += 1;
+      if (item.direction === 'inbox' && !item.read_at) {
+        undecryptableInboxMessageIds.push(item.message_id);
+      }
       warnDmDecryptFailure('inbox', item, err);
     }
   }
-  return { items: decrypted, callSignals, undecryptableInboxCount };
+  return {
+    items: decrypted,
+    callSignals,
+    undecryptableInboxCount: undecryptableInboxMessageIds.length,
+    undecryptableInboxMessageIds,
+  };
 }
 
 export interface SyncOutboxResult {

@@ -992,12 +992,41 @@ POST
 }
 ```
 
-> 详见 [`m9-1-repost-plan.md`](./m9-1-repost-plan.md) §2.2。Worker B **不**服务端拉取原帖正文。
+> 详见 [`m9-1-repost-plan.md`](./m9-1-repost-plan.md) §2.2。Worker B **不**直接服务端拉取原帖正文；Web 转发帖嵌套原帖统一经 `GET /repost-origin` 代理（见下节），由 Worker A 服务端读取或经安全守卫抓取。
 
 **错误码**：
 - `POST_NOT_FOUND`（404）：帖子不存在或已删除
 
 **缓存头**（M6-Pre1 模式感知）：公开读期 `Cache-Control: public, max-age=300`（`edgeCache` 边缘 5 分钟 TTL，M34-OPT-2）；`FOLLOWER_TOKEN_MODE="enforced"` 后切为 `private, no-store` + `Vary: Authorization`。
+
+---
+
+### GET /repost-origin `[Token]`
+
+REPOST-ORIGIN-PROXY-1：读取转发帖嵌套原帖（`repost_of.node_url` + `repost_of.post_id`）。供 Web `PostCard` 懒加载原帖正文使用。
+
+**为什么需要代理**：受保护读档（`token-required` / `following-only` / `mutual-only`）下，远端 Worker B 的 CORS 只放行其自身站主 Web Origin；浏览器跨域直连远端 `/posts/:id` 的 preflight 会被 403，导致转发帖原帖内容一直显示不可用。改由当前节点 Worker B 代理后，浏览器只访问当前节点同源入口。
+
+**Query 参数**：
+- `node_url`（必填）：原帖所在节点的 Worker B 公开基址（必须为合法 https 公网地址，校验同 `POST /api/posts/repost` 的 `origin_node_url`）
+- `post_id`（必填）：原帖 ID（`post_...`）
+
+**行为**：
+- Worker B 校验粉丝 Token 后，经 Service Binding + HMAC v2 转发 Worker A `GET /internal/repost-origin`；
+- 本节点原帖：Worker A 直接读 `CONTENT_DB posts` + `post_link_previews`；
+- 跨节点原帖：Worker A 复用转发预检的 SSRF 守卫与粉丝 Token/互粉证明重试抓取远端 `GET /posts/:id`，清洗后返回；
+- 响应 `data` 与 `GET /posts/:id` 的 `data` 同形（`id / content / sig / image_urls / created_at / post_kind / repost_of / link_preview?`）；远端预览经 `normalizeLinkPreview` 再次清洗。
+
+**错误码**：
+- `TOKEN_MISSING` / `TOKEN_EXPIRED` / `TOKEN_INVALID`（401）、`BLACKLISTED`（403）：同其它 `[Token]` 端点
+- `INVALID_QUERY`（400）：缺少/非法参数
+- `ORIGIN_NODE_URL_INVALID` / `ORIGIN_POST_ID_INVALID`（400）：原帖地址或 ID 校验失败
+- `ORIGIN_POST_NOT_FOUND`（404）：原帖不存在或已删除
+- `ORIGIN_POST_FORBIDDEN`（403）：原帖节点拒绝访问
+- `REPOST_ORIGIN_UNREACHABLE`（502）：原帖节点不可达或响应格式异常
+- `WORKER_A_BINDING_MISSING` / `INTERNAL_FORWARD_SECRET_MISSING`（503）、`UPSTREAM_ERROR`（502）：内部代理不可用
+
+**缓存头**：与 `GET /posts/:id` 相同（M6-Pre1 模式感知；protected 档 `private, no-store` + `Vary: Authorization`）。
 
 ---
 

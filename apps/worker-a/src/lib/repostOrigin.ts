@@ -5,8 +5,14 @@
  * - 跨节点：GET {origin}/posts/:id，401/403 时申请粉丝 Token 重试一次。
  */
 
+import type { LinkPreview, RepostOf } from '@hailuo/shared-types';
 import type { Env } from '../env';
-import { assertSafePeerWorkerBUrl, isPrivateProofTargetAllowed, normalizeWorkerBOrigin } from '@hailuo/shared-utils';
+import {
+  assertSafePeerWorkerBUrl,
+  isPrivateProofTargetAllowed,
+  normalizeLinkPreview,
+  normalizeWorkerBOrigin,
+} from '@hailuo/shared-utils';
 import {
   isManualRedirectStatus,
   OUTBOUND_PEER_UA,
@@ -14,6 +20,7 @@ import {
 } from './fetchOutboundPeer';
 import { buildReadMutualProofForOwner } from '../routes/read-mutual-proof';
 import { resolveLocalPublicBaseUrl } from './localPublicBaseUrl';
+import { loadPostLinkPreviewMap } from './linkPreview';
 // M-OPT-SPLIT-A6-起步 / A-6-5：posts → CONTENT；users / follows → IDENTITY
 import { resolveContentDb, resolveIdentityDb } from '../db/bindings';
 
@@ -43,8 +50,26 @@ export class RepostPrecheckError extends Error {
 interface RemoteOriginPost {
   id: string;
   content?: string;
+  sig?: string;
+  image_urls?: unknown;
+  created_at?: string;
+  link_preview?: unknown;
   post_kind?: string;
+  repost_of?: unknown;
+  author_handle?: string;
   source_type?: string;
+}
+
+/** Worker B `GET /repost-origin` 返回的嵌套原帖 DTO（与 GET /posts/:id data 同形）。 */
+export interface RepostOriginPostDto {
+  id: string;
+  content: string;
+  sig: string;
+  image_urls: string[];
+  created_at: string;
+  post_kind: 'original' | 'repost';
+  repost_of: RepostOf | null;
+  link_preview?: LinkPreview;
 }
 
 interface WorkerBSinglePostResponse {
@@ -314,6 +339,124 @@ async function fetchRemoteOriginPost(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** 解析 image_keys JSON 字符串，失败回落空数组 */
+function parseImageKeysJson(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 读本节点原帖（Worker B 的 GET /posts/:id 无法由 Worker A 同账号回调，直接从 CONTENT_DB 取）。 */
+async function readLocalOriginPost(env: Env, originPostId: string): Promise<RepostOriginPostDto> {
+  const contentDb = resolveContentDb(env);
+  const row = await contentDb
+    .prepare(
+      `SELECT id, content, sig, image_keys, created_at,
+              post_kind, repost_of_node_url, repost_of_post_id, repost_of_author_handle
+         FROM posts
+        WHERE id = ? AND deleted_at IS NULL
+        LIMIT 1`,
+    )
+    .bind(originPostId)
+    .first<{
+      id: string;
+      content: string;
+      sig: string;
+      image_keys: string;
+      created_at: string;
+      post_kind: string | null;
+      repost_of_node_url: string | null;
+      repost_of_post_id: string | null;
+      repost_of_author_handle: string | null;
+    }>();
+  if (!row) {
+    throw new RepostPrecheckError('ORIGIN_POST_NOT_FOUND', '原帖不存在或已删除', 404);
+  }
+
+  const [publicBase, previewMap] = await Promise.all([
+    resolveLocalPublicBaseUrl(env),
+    loadPostLinkPreviewMap(env, [originPostId]),
+  ]);
+  const preview = previewMap.get(originPostId);
+  const repostOf: RepostOf | null =
+    row.post_kind === 'repost' && row.repost_of_node_url && row.repost_of_post_id
+      ? {
+          node_url: row.repost_of_node_url,
+          post_id: row.repost_of_post_id,
+          author_handle: row.repost_of_author_handle?.trim() || 'unknown',
+        }
+      : null;
+  return {
+    id: row.id,
+    content: row.content,
+    sig: row.sig,
+    image_urls: parseImageKeysJson(row.image_keys).map((k) => `${publicBase}/img/${k}`),
+    created_at: row.created_at,
+    post_kind: repostOf ? 'repost' : 'original',
+    repost_of: repostOf,
+    ...(preview ? { link_preview: preview } : {}),
+  };
+}
+
+/** 清洗远端 Worker B 返回的原帖字段（不可信 DTO；预览再经 normalizeLinkPreview 校验）。 */
+function normalizeRemoteOriginPost(post: RemoteOriginPost): RepostOriginPostDto | null {
+  if (typeof post.id !== 'string' || !post.id) return null;
+  if (typeof post.created_at !== 'string' || !post.created_at) return null;
+  const content = typeof post.content === 'string' ? post.content : '';
+  const sig = typeof post.sig === 'string' ? post.sig : '';
+  const imageUrls = Array.isArray(post.image_urls)
+    ? post.image_urls.filter((u): u is string => typeof u === 'string')
+    : [];
+  const preview = normalizeLinkPreview(post.link_preview);
+  let repostOf: RepostOf | null = null;
+  if (post.post_kind === 'repost' && post.repost_of && typeof post.repost_of === 'object') {
+    const raw = post.repost_of as { node_url?: unknown; post_id?: unknown; author_handle?: unknown };
+    if (typeof raw.node_url === 'string' && raw.node_url && typeof raw.post_id === 'string' && raw.post_id) {
+      repostOf = {
+        node_url: raw.node_url,
+        post_id: raw.post_id,
+        author_handle: typeof raw.author_handle === 'string' && raw.author_handle.trim()
+          ? raw.author_handle.trim()
+          : 'unknown',
+      };
+    }
+  }
+  return {
+    id: post.id,
+    content,
+    sig,
+    image_urls: imageUrls,
+    created_at: post.created_at,
+    post_kind: repostOf ? 'repost' : 'original',
+    repost_of: repostOf,
+    ...(preview ? { link_preview: preview } : {}),
+  };
+}
+
+/**
+ * REPOST-ORIGIN-PROXY-1：读取转发帖嵌套原帖（供 Worker B GET /repost-origin 内部转发）。
+ * 本节点读 CONTENT_DB；跨节点复用与转发预检一致的安全 fetch + 粉丝 Token 重试。
+ */
+export async function resolveRepostOriginPost(
+  env: Env,
+  normalizedOriginUrl: string,
+  originPostId: string,
+): Promise<RepostOriginPostDto> {
+  const ownWorkerB = await resolveLocalPublicBaseUrl(env);
+  if (ownWorkerB && normalizedOriginUrl === ownWorkerB) {
+    return readLocalOriginPost(env, originPostId);
+  }
+  const remote = await fetchRemoteOriginPost(env, normalizedOriginUrl, originPostId);
+  const dto = normalizeRemoteOriginPost(remote);
+  if (!dto) {
+    throw new RepostPrecheckError('REPOST_ORIGIN_UNREACHABLE', '原帖节点响应格式异常', 502);
+  }
+  return dto;
 }
 
 /** 预检原帖是否可转发（本节点 D1 或跨节点 fetch）。 */

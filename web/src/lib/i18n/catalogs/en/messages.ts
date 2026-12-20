@@ -304,6 +304,7 @@ export default {
   messagesImageTooLarge: 'Image must be 10 MB or smaller',
   messagesImageTypeInvalid: 'Only image files are supported',
   messagesInboundDecryptWarning: '{count} incoming message(s) could not be decrypted. The sender may still be using your old DM identity key or an old session key (for example, their node is not updated, or they kept an old session after you regenerated your DM identity). Ask them to refresh/update their node, reopen the chat and send a new message; if it still fails, update both nodes or ask them to delete this conversation and start again. Messages encrypted before the key was lost cannot be recovered.',
+  messagesInboundDecryptDismiss: 'Dismiss and ignore these undecryptable messages',
   messagesLegacyIdentityWarning: 'Your DM identity key is unavailable (no cloud backup, or the old key cannot be unlocked after a password/credential change), so DMs cannot be sent or received. Go to Settings → DM & privacy and click "Regenerate and backup DM identity"; new messages will work after regeneration, while old messages stay unreadable.',
   messagesListCount: '{count} total',
   messagesLoadFailed: 'Failed to load direct messages',

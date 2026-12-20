@@ -1,6 +1,6 @@
 /** @jsxImportSource preact */
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import { AlertCircle, ChevronLeft, Loader2, MessageSquare, Mic, Paperclip, Phone, Square, Trash2, UserPlus } from 'lucide-preact';
+import { AlertCircle, ChevronLeft, Loader2, MessageSquare, Mic, Paperclip, Phone, Square, Trash2, UserPlus, X } from 'lucide-preact';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Contacts } from './Contacts';
 import { AddFriendDialog } from './AddFriendDialog';
@@ -231,6 +231,8 @@ export function Messages() {
   const [newDmCount, setNewDmCount] = useState(0);
   /** 最近一次收件箱同步中无法解密的未读消息数（旧身份/旧会话密钥） */
   const [inboundDecryptFailures, setInboundDecryptFailures] = useState(0);
+  const inboundDecryptFailureIdsRef = useRef<readonly string[]>([]);
+  const [inboundDecryptDismissing, setInboundDecryptDismissing] = useState(false);
   /** M-RT-3：滚动 / 视口哨兵。 */
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -327,7 +329,8 @@ export function Messages() {
         outboxHydratedRef.current = true;
       }
       const synced = await syncInboxMessages(client, kek);
-      setInboundDecryptFailures(synced.undecryptableInboxCount);
+      inboundDecryptFailureIdsRef.current = synced.undecryptableInboxMessageIds;
+      setInboundDecryptFailures(synced.undecryptableInboxMessageIds.length);
       for (const cs of synced.callSignals) {
         await callSession.handleInboundSignal({
           messageId: cs.message_id,
@@ -356,6 +359,28 @@ export function Messages() {
       // 轮询静默
     }
   }, [configureRtcTransport, reloadConversations]);
+
+  /** 关闭无法解密提示：把这些永久无法解密的未读入站消息标记为已读，清掉未读角标且后续不再提示 */
+  const dismissInboundDecryptWarning = useCallback(async () => {
+    if (inboundDecryptDismissing) return;
+    const baseUrl = ownerBaseUrl.value;
+    const jwt = ownerJwt.value;
+    if (!baseUrl || !jwt) return;
+    const ids = inboundDecryptFailureIdsRef.current.slice();
+    setInboundDecryptDismissing(true);
+    try {
+      const client = createWorkerAClient({ baseUrl, getJwt: () => jwt });
+      const results = await Promise.all(
+        ids.map((id) => client.markDmMessageRead(id).then(() => true).catch(() => false)),
+      );
+      const remaining = ids.filter((_, idx) => !results[idx]);
+      inboundDecryptFailureIdsRef.current = remaining;
+      setInboundDecryptFailures(remaining.length);
+      void refreshUnreadDmCount();
+    } finally {
+      setInboundDecryptDismissing(false);
+    }
+  }, [inboundDecryptDismissing]);
 
   const startPollInterval = useCallback(() => {
     if (pollRef.current) clearInterval(pollRef.current);
@@ -1072,12 +1097,25 @@ export function Messages() {
             </p>
           )}
           {inboundDecryptFailures > 0 && (
-            <p
-              class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
+            <div
+              class="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
               role="status"
             >
-              {t('messagesInboundDecryptWarning', undefined, { count: inboundDecryptFailures })}
-            </p>
+              <p class="min-w-0 flex-1">
+                {t('messagesInboundDecryptWarning', undefined, { count: inboundDecryptFailures })}
+              </p>
+              <button
+                type="button"
+                class="shrink-0 rounded-md p-1 text-amber-700 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                aria-label={t('messagesInboundDecryptDismiss')}
+                title={t('messagesInboundDecryptDismiss')}
+                data-testid="messages-inbound-decrypt-dismiss"
+                disabled={inboundDecryptDismissing}
+                onClick={() => void dismissInboundDecryptWarning()}
+              >
+                <X size={16} strokeWidth={2.5} aria-hidden="true" />
+              </button>
+            </div>
           )}
           {error && (
             <p

@@ -765,6 +765,7 @@ export const OWNER_GATEWAY_RULES = [
 export const PUBLIC_WORKER_B_PREFIXES = [
   "/posts",
   "/feed",
+  "/repost-origin",
   "/img/",
   "/users/",
   "/health",

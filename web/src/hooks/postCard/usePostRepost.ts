@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { createWorkerBClient, type FeedItem, type PostItem } from '../../lib/api';
 import { getOwnerJwt, resolveWorkerAUrl } from '../../lib/auth';
+import { resolveWorkerBBaseUrlSync } from '../../lib/deployEnv';
 import { readCachedOwnerHandle } from '../../lib/ownerSession';
 import { ApiError } from '../../lib/errors';
 import { showToast } from '../../lib/toast';
@@ -32,19 +33,30 @@ export function usePostRepost({
   const [originLoading, setOriginLoading] = useState(false);
   const [originUnavailable, setOriginUnavailable] = useState(false);
 
-  // M9-1-5：转发帖懒加载嵌套原帖正文（跨节点 Worker B GET /posts/:id）
+  // M9-1-5 / REPOST-ORIGIN-PROXY-1：转发帖懒加载嵌套原帖正文。
+  // 跨节点原帖不能由浏览器直连远端 Worker B：受保护读档下远端 Worker B 只允许
+  // 它自己的 Web Origin（CORS preflight 403）。改走当前节点同源 Worker B
+  // `/repost-origin`（Protected 档由 Worker B 转发 Worker A 服务端抓取原帖）。
   useEffect(() => {
     if (!isRepostCard || !item.repost_of) return;
+    const repostOf = item.repost_of;
     let cancelled = false;
     setOriginLoading(true);
     setOriginUnavailable(false);
     setOriginPost(null);
+    const followerNodeUrl = getFollowerNodeUrl();
+    const baseUrl = resolveWorkerBBaseUrlSync() || followerNodeUrl;
+    if (!baseUrl) {
+      setOriginUnavailable(true);
+      setOriginLoading(false);
+      return;
+    }
     void createWorkerBClient({
-      baseUrl: item.repost_of.node_url,
-      followerNodeUrl: getFollowerNodeUrl(),
+      baseUrl,
+      followerNodeUrl: followerNodeUrl || baseUrl,
       followerHandle: readCachedOwnerHandle(),
     })
-      .getPostById(item.repost_of.post_id)
+      .getRepostOrigin(repostOf.node_url, repostOf.post_id)
       .then((post) => {
         if (!cancelled) setOriginPost(post);
       })

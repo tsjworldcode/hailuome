@@ -144,6 +144,12 @@ export interface WorkerBClient {
   getPosts(params?: { cursor?: string; limit?: number }): Promise<PaginatedResponse<PostItem>>;
   /** 取单条帖子（带 Token） */
   getPostById(id: string): Promise<PostItem>;
+  /**
+   * 取转发帖的原帖（带 Token）。
+   * 经当前节点 Worker B 代理读取：本节点原帖直读 D1，跨节点由 Worker A 服务端抓取，
+   * 避免受保护读档下浏览器直连远端 Worker B 被 CORS 拦截。
+   */
+  getRepostOrigin(nodeUrl: string, postId: string): Promise<PostItem>;
   /** 取 Feed（带 Token） */
   getFeed(params?: { cursor?: string; limit?: number }): Promise<PaginatedResponse<FeedItem>>;
   getInteractionSummary(postId: string): Promise<InteractionSummary>;
@@ -239,6 +245,11 @@ export function createWorkerBClient(opts: WorkerBClientOptions): WorkerBClient {
       const data = await callWithToken<{ data: PostItem }>(
         `/posts/${encodeURIComponent(id)}`,
       );
+      return data.data;
+    },
+    async getRepostOrigin(nodeUrl: string, postId: string) {
+      const qs = buildQuery({ node_url: nodeUrl, post_id: postId });
+      const data = await callWithToken<{ data: PostItem }>(`/repost-origin${qs}`);
       return data.data;
     },
     async getFeed(params) {

@@ -4,8 +4,8 @@
  * 设计要点：
  * - 只在发帖 / 编辑（URL 变化）时由 Worker A 抓一次，读帖路径（Worker B / 前端）零外部请求；
  * - 失败静默降级：发帖永远成功，只是没有预览卡片；
- * - SSRF 守卫：仅 http/https 默认端口，拒绝私网/环回/链路本地/元数据/userinfo，重定向 manual 逐跳校验（最多 2 跳）；
- * - 响应体最多读 64KB、3 秒超时、只接受 HTML；
+ * - SSRF 守卫：仅 http/https 默认端口，拒绝私网/环回/链路本地/元数据/userinfo，重定向 manual 逐跳校验（最多 5 跳）；
+ * - 响应体最多读 64KB、8 秒总超时（含多跳 Cookie 同意重定向）、只接受 HTML；
  * - 日志只记脱敏 host，不打印完整 URL（12-anti-deanonymization）。
  */
 import type { LinkPreview } from '@hailuo/shared-types';
@@ -22,10 +22,15 @@ import {
 import { resolveContentDb } from '../db/bindings';
 import type { Env } from '../env';
 
-const FETCH_TIMEOUT_MS = 3_000;
+const FETCH_TIMEOUT_MS = 8_000;
 const MAX_HTML_BYTES = 64 * 1024;
 const MAX_OEMBED_BYTES = 128 * 1024;
-const MAX_REDIRECTS = 2;
+/**
+ * 允许最多 5 跳重定向：部分媒体站点会先跳到统一登录/ Cookie 同意域名再跳回
+ * （例如 Nature：303 → idp.nature.com/authorize → /transit → 原文 200），
+ * 原 2 跳上限会让这类正常文章始终拿不到预览。
+ */
+const MAX_REDIRECTS = 5;
 /** 同一 URL 的预览缓存复用窗口（天）；过期后允许重新抓取。 */
 const URL_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
