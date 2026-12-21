@@ -5,7 +5,7 @@ import { ApiError } from '../lib/errors';
 import { createWorkerAClient, type LocalNotificationItem } from '../lib/workerA';
 import { refreshUnreadNotificationCount } from '../lib/notificationsStore';
 import { formatRelativeTime } from '../lib/timeFormat';
-import { ownerCredentialsReady } from '../lib/useOwnerCredentials';
+import { ownerCredentialsReady, useOwnerCredentials } from '../lib/useOwnerCredentials';
 import { initLanguage, t } from '../lib/i18n';
 import { formatPublicHandleDisplay } from '../lib/handleDisplay';
 import { showToast } from '../lib/toast';
@@ -57,6 +57,9 @@ function describeNotification(item: LocalNotificationItem): string {
 }
 
 export function Notifications() {
+  // 通知页直接打开时也必须刷新站主凭证：只读 signal 不会自己变 true，
+  // 否则整页会卡在「正在检查登录状态…」
+  useOwnerCredentials();
   const [items, setItems] = useState<readonly LocalNotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -115,7 +118,7 @@ export function Notifications() {
       cancelled = true;
       window.clearInterval(pollId);
     };
-  }, []);
+  }, [ownerCredentialsReady.value]);
 
   async function markAllRead(): Promise<void> {
     const url = getWorkerAUrl();
@@ -168,7 +171,8 @@ export function Notifications() {
   }
 
   if (!ownerCredentialsReady.value) {
-    return <p class="text-sm text-zinc-500 dark:text-zinc-400">{t('commonCheckingLogin')}</p>;
+    // 凭证刷新由 useOwnerCredentials 负责；此处不显示「正在检查登录状态」以免误导成卡死
+    return <div aria-busy="true" />;
   }
 
   if (loading) {
