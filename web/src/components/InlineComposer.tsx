@@ -376,7 +376,7 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
               // M7-10 F-01：每次输入后调度 debounce 草稿保存
               icScheduleDraftSave();
             }}
-            class="hailuo-focus min-h-[80px] w-full resize-none border-0 bg-transparent px-0 py-2 text-[17px] leading-6 text-zinc-900 placeholder:text-zinc-500 focus:outline-none dark:text-zinc-50 dark:placeholder:text-zinc-500"
+            class="hailuo-focus min-h-[80px] w-full resize-none rounded-2xl border border-sky-200 bg-sky-50/40 px-3 py-2 text-[17px] leading-6 text-zinc-900 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none focus:bg-white dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-zinc-50 dark:placeholder:text-zinc-500 dark:focus:border-sky-400 dark:focus:bg-zinc-900"
           />
 
           {icOtherDraftCount.value > 0 && (

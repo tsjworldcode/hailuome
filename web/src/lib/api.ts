@@ -152,11 +152,19 @@ export interface WorkerBClient {
   getRepostOrigin(nodeUrl: string, postId: string): Promise<PostItem>;
   /** 取 Feed（带 Token） */
   getFeed(params?: { cursor?: string; limit?: number }): Promise<PaginatedResponse<FeedItem>>;
-  getInteractionSummary(postId: string): Promise<InteractionSummary>;
-  likePost(postId: string): Promise<InteractionSummary>;
-  unlikePost(postId: string): Promise<InteractionSummary>;
-  replyToPost(postId: string, content: string): Promise<{ reply: PostReply; summary: InteractionSummary }>;
-  listReplies(postId: string, params?: { limit?: number }): Promise<{ items: readonly PostReply[] }>;
+  getInteractionSummary(postId: string, nodeUrl?: string): Promise<InteractionSummary>;
+  likePost(postId: string, nodeUrl?: string): Promise<InteractionSummary>;
+  unlikePost(postId: string, nodeUrl?: string): Promise<InteractionSummary>;
+  replyToPost(
+    postId: string,
+    content: string,
+    nodeUrl?: string,
+  ): Promise<{ reply: PostReply; summary: InteractionSummary }>;
+  listReplies(
+    postId: string,
+    params?: { limit?: number },
+    nodeUrl?: string,
+  ): Promise<{ items: readonly PostReply[] }>;
   deliverDmEnvelope(envelope: import('./workerA').DmEnvelope): Promise<{ message_id: string }>;
   /**
    * 拼出图片 URL（不发起请求）。
@@ -259,17 +267,21 @@ export function createWorkerBClient(opts: WorkerBClientOptions): WorkerBClient {
       );
       return data.data;
     },
-    async getInteractionSummary(postId: string) {
-      const data = await callWithToken<{ data: InteractionSummary }>(
-        `/interactions/posts/${encodeURIComponent(postId)}/summary`,
-        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
-      );
+    async getInteractionSummary(postId: string, nodeUrl?: string) {
+      // REMOTE-INTERACTION-PROXY-1：远端帖走当前节点 Worker B 的服务端代理，
+      // 不再让浏览器跨域直连远端 Worker B（受保护档 CORS 只放行对端自己的 Web Origin）
+      const path = interactionEndpoint(postId, '/summary', nodeUrl);
+      const data = await callWithToken<{ data: InteractionSummary }>(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
       return data.data;
     },
-    async likePost(postId: string) {
+    async likePost(postId: string, nodeUrl?: string) {
       const envelope = await signInteractionEnvelope('like', postId);
       const data = await callWithToken<{ data: InteractionSummary }>(
-        `/interactions/posts/${encodeURIComponent(postId)}/like`,
+        interactionEndpoint(postId, '/like', nodeUrl),
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -278,10 +290,10 @@ export function createWorkerBClient(opts: WorkerBClientOptions): WorkerBClient {
       );
       return data.data;
     },
-    async unlikePost(postId: string) {
+    async unlikePost(postId: string, nodeUrl?: string) {
       const envelope = await signInteractionEnvelope('unlike', postId);
       const data = await callWithToken<{ data: InteractionSummary }>(
-        `/interactions/posts/${encodeURIComponent(postId)}/like`,
+        interactionEndpoint(postId, '/like', nodeUrl),
         {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
@@ -290,10 +302,10 @@ export function createWorkerBClient(opts: WorkerBClientOptions): WorkerBClient {
       );
       return data.data;
     },
-    async replyToPost(postId: string, content: string) {
+    async replyToPost(postId: string, content: string, nodeUrl?: string) {
       const envelope = await signInteractionEnvelope('reply', postId, content);
       const data = await callWithToken<{ data: { reply: PostReply; summary: InteractionSummary } }>(
-        `/interactions/posts/${encodeURIComponent(postId)}/replies`,
+        interactionEndpoint(postId, '/replies', nodeUrl),
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -302,11 +314,15 @@ export function createWorkerBClient(opts: WorkerBClientOptions): WorkerBClient {
       );
       return data.data;
     },
-    async listReplies(postId: string, params) {
-      const qs = buildQuery({ limit: params?.limit });
-      const data = await callWithToken<{ data: { items: readonly PostReply[] } }>(
-        `/interactions/posts/${encodeURIComponent(postId)}/replies${qs}`,
-      );
+    async listReplies(postId: string, params, nodeUrl?: string) {
+      const qs = buildQuery({
+        node_url: nodeUrl?.trim() || undefined,
+        limit: params?.limit,
+      });
+      const path = nodeUrl?.trim()
+        ? `/interactions/remote/posts/${encodeURIComponent(postId)}/replies${qs}`
+        : `/interactions/posts/${encodeURIComponent(postId)}/replies${qs}`;
+      const data = await callWithToken<{ data: { items: readonly PostReply[] } }>(path);
       return data.data;
     },
     async deliverDmEnvelope(envelope) {
@@ -357,6 +373,16 @@ async function requestJson<T>(
     throw new ApiError(resp.status, body);
   }
   return parsed as T;
+}
+
+function interactionEndpoint(postId: string, suffix: string, nodeUrl?: string): string {
+  const id = encodeURIComponent(postId);
+  const remoteNode = nodeUrl?.trim();
+  if (remoteNode) {
+    const qs = buildQuery({ node_url: remoteNode });
+    return `/interactions/remote/posts/${id}${suffix}${qs}`;
+  }
+  return `/interactions/posts/${id}${suffix}`;
 }
 
 function buildQuery(params: Record<string, string | number | undefined>): string {

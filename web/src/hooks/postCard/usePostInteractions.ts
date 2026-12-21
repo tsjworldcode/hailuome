@@ -8,6 +8,7 @@ import {
   type PostReply,
 } from '../../lib/api';
 import { readCachedOwnerHandle } from '../../lib/ownerSession';
+import { resolvePublicWorkerBBaseUrlSync, resolveWorkerBBaseUrlSync } from '../../lib/deployEnv';
 import { showToast } from '../../lib/toast';
 import { t } from '../../lib/i18n';
 import { getFollowerNodeUrl, REPLY_MAX_LENGTH } from './shared';
@@ -17,6 +18,28 @@ export type UsePostInteractionsArgs = {
   interactionNodeUrl: string;
   interactionPostId: string;
 };
+
+function normalizeNodeOrigin(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  try {
+    return new URL(trimmed).origin.toLowerCase();
+  } catch {
+    return trimmed.replace(/\/+$/, '').toLowerCase();
+  }
+}
+
+/** 远端帖返回目标节点 URL，本节点帖返回 undefined（走原同节点互动路径）。 */
+function resolveRemoteInteractionNodeUrl(interactionNodeUrl: string): string | undefined {
+  const target = normalizeNodeOrigin(interactionNodeUrl);
+  if (!target) return undefined;
+  const localPublic = normalizeNodeOrigin(resolvePublicWorkerBBaseUrlSync());
+  if (localPublic && target === localPublic) return undefined;
+  if (typeof window !== 'undefined' && target === normalizeNodeOrigin(window.location.origin)) {
+    return undefined;
+  }
+  return interactionNodeUrl;
+}
 
 export function usePostInteractions({
   isOfficialPost,
@@ -35,8 +58,11 @@ export function usePostInteractions({
   const likedByMe = interactionSummary?.liked_by_me === true;
 
   function interactionClient() {
+    // 本地互动也统一走当前节点 API 基址（生产为 Pages 同源代理）；远端帖由接口层拼 remote 路径
+    const baseUrl =
+      resolveWorkerBBaseUrlSync() || getFollowerNodeUrl() || interactionNodeUrl;
     return createWorkerBClient({
-      baseUrl: interactionNodeUrl,
+      baseUrl,
       followerNodeUrl: getFollowerNodeUrl(),
       followerHandle: readCachedOwnerHandle(),
     });
@@ -45,8 +71,9 @@ export function usePostInteractions({
   useEffect(() => {
     if (isOfficialPost) return;
     let cancelled = false;
+    const remoteNodeUrl = resolveRemoteInteractionNodeUrl(interactionNodeUrl);
     void interactionClient()
-      .getInteractionSummary(interactionPostId)
+      .getInteractionSummary(interactionPostId, remoteNodeUrl)
       .then((summary) => {
         if (!cancelled) setInteractionSummary(summary);
       })
@@ -62,10 +89,11 @@ export function usePostInteractions({
     if (isOfficialPost) return;
     if (interactionBusy) return;
     setInteractionBusy(true);
+    const remoteNodeUrl = resolveRemoteInteractionNodeUrl(interactionNodeUrl);
     try {
       const summary = likedByMe
-        ? await interactionClient().unlikePost(interactionPostId)
-        : await interactionClient().likePost(interactionPostId);
+        ? await interactionClient().unlikePost(interactionPostId, remoteNodeUrl)
+        : await interactionClient().likePost(interactionPostId, remoteNodeUrl);
       setInteractionSummary(summary);
     } catch (err) {
       showToast(err instanceof Error ? err.message : t('postLikeFailed'), 'error');
@@ -79,8 +107,13 @@ export function usePostInteractions({
     const nextOpen = !replyOpen;
     setReplyOpen(nextOpen);
     if (!nextOpen || replies.length > 0) return;
+    const remoteNodeUrl = resolveRemoteInteractionNodeUrl(interactionNodeUrl);
     try {
-      const data = await interactionClient().listReplies(interactionPostId, { limit: 5 });
+      const data = await interactionClient().listReplies(
+        interactionPostId,
+        { limit: 5 },
+        remoteNodeUrl,
+      );
       setReplies(data.items);
     } catch {
       // 回复列表读取失败不阻断输入；提交后仍会刷新摘要。
@@ -97,8 +130,13 @@ export function usePostInteractions({
       return;
     }
     setReplyBusy(true);
+    const remoteNodeUrl = resolveRemoteInteractionNodeUrl(interactionNodeUrl);
     try {
-      const data = await interactionClient().replyToPost(interactionPostId, content);
+      const data = await interactionClient().replyToPost(
+        interactionPostId,
+        content,
+        remoteNodeUrl,
+      );
       setInteractionSummary(data.summary);
       setReplies((prev) => [data.reply, ...prev].slice(0, 5));
       setReplyText('');

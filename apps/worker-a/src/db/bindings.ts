@@ -330,6 +330,13 @@ export const BINDING_TABLE = {
     note: 'interaction_nonces 频控 + 验签',
     callers: ['routes/interactions.ts'],
   },
+  'lib/remoteInteractions.ts': {
+    binding: 'MIXED' as const,
+    status: '✅' as const,
+    step: 'REMOTE-INTERACTION-PROXY-1' as 'M-OPT-SPLIT-5',
+    note: 'users→resolveIdentityDb；remote_follower_tokens 缓存→resolveGovernanceDb',
+    callers: ['routes/interactions.ts'],
+  },
   'routes/interactions.ts': {
     binding: 'MIXED' as const,
     status: '✅' as const,

@@ -36,7 +36,7 @@ function stripTrailingSlash(value: string): string {
   return value.replace(/\/+$/, '');
 }
 
-function errorJson(c: InteractionContext, status: 400 | 403 | 503, code: string, message: string): Response {
+function errorJson(c: InteractionContext, status: 400 | 403 | 429 | 502 | 503, code: string, message: string): Response {
   return c.json({ ok: false, error_code: code, message }, status);
 }
 
@@ -123,6 +123,129 @@ function assertEnvelopeActorMatchesToken(
   }
   return null;
 }
+
+/**
+ * REMOTE-INTERACTION-PROXY-1：跨节点互动代理。
+ * 浏览器先过本节点粉丝 Token 校验，再经 Service Binding + HMAC v2 转发本节点 Worker A，
+ * 由 Worker A 在服务端带远端粉丝 Token 调远端 Worker B（避免远端 CORS preflight 403）。
+ */
+async function forwardRemoteInteraction(
+  c: InteractionContext,
+  opts: {
+    suffix: string;
+    method: 'GET' | 'POST' | 'DELETE';
+    body?: Record<string, unknown>;
+    includeLimit?: boolean;
+  },
+): Promise<Response> {
+  const nodeUrl = (c.req.query('node_url') ?? '').trim();
+  if (!nodeUrl || nodeUrl.length > 2048) {
+    return errorJson(c, 400, 'INVALID_QUERY', '缺少或非法的目标节点地址');
+  }
+  const bindingErr = assertWorkerABinding(c.env);
+  if (bindingErr) {
+    return errorJson(c, 503, 'WORKER_A_BINDING_MISSING', '互动服务暂不可用，请稍后再试');
+  }
+  const postId = c.req.param('postId') ?? '';
+  const qs = new URLSearchParams({ node_url: nodeUrl });
+  if (opts.includeLimit) {
+    const rawLimit = c.req.query('limit');
+    if (rawLimit) {
+      const n = parseInt(rawLimit, 10);
+      if (Number.isFinite(n)) qs.set('limit', String(Math.min(Math.max(n, 1), 50)));
+    }
+  }
+  const upstreamPath = `/interactions/remote/posts/${encodeURIComponent(postId)}${opts.suffix}?${qs.toString()}`;
+  try {
+    if (opts.method === 'GET') {
+      const signedHeaders = await signRequest(
+        { method: 'GET', path: upstreamPath },
+        '',
+        c.env.INTERNAL_FORWARD_SECRET!,
+      );
+      const upstream = await c.env.WORKER_A!.fetch(
+        new Request(`https://worker-a.internal${upstreamPath}`, {
+          method: 'GET',
+          headers: {
+            'X-Internal-Forward': 'hmac-v2',
+            ...signedHeaders,
+          },
+        }),
+      );
+      return passthroughResponse(upstream);
+    }
+    return await forwardJsonToWorkerA(c.env, {
+      upstreamPath,
+      method: opts.method,
+      body: opts.body ?? {},
+    });
+  } catch (err) {
+    console.error('[worker-b/interactions] 跨节点互动代理失败', err);
+    return errorJson(c, 502, 'UPSTREAM_ERROR', '互动服务暂时不可达，请稍后再试');
+  }
+}
+
+interactionsApp.post('/remote/posts/:postId/like', async (c) => {
+  const parsedBody = await readInteractionJsonBody(c);
+  if (!parsedBody.ok) return parsedBody.response;
+  const envelope = parsedBody.body.envelope as InteractionEnvelope | undefined;
+  if (!envelope) return errorJson(c, 400, 'ENVELOPE_REQUIRED', '互动写操作需要签名 envelope');
+  const mismatch = assertEnvelopeActorMatchesToken(c, envelope);
+  if (mismatch) return mismatch;
+  // 只转发白名单字段到本节点 Worker A，避免把任意请求体带到跨节点代理
+  return forwardRemoteInteraction(c, { suffix: '/like', method: 'POST', body: { envelope } });
+});
+
+interactionsApp.delete('/remote/posts/:postId/like', async (c) => {
+  const parsedBody = await readInteractionJsonBody(c);
+  if (!parsedBody.ok) return parsedBody.response;
+  const envelope = parsedBody.body.envelope as InteractionEnvelope | undefined;
+  if (!envelope) return errorJson(c, 400, 'ENVELOPE_REQUIRED', '互动写操作需要签名 envelope');
+  const mismatch = assertEnvelopeActorMatchesToken(c, envelope);
+  if (mismatch) return mismatch;
+  return forwardRemoteInteraction(c, { suffix: '/like', method: 'DELETE', body: { envelope } });
+});
+
+interactionsApp.post('/remote/posts/:postId/replies', async (c) => {
+  const parsedBody = await readInteractionJsonBody(c);
+  if (!parsedBody.ok) return parsedBody.response;
+  const envelope = parsedBody.body.envelope as InteractionEnvelope | undefined;
+  if (!envelope) return errorJson(c, 400, 'ENVELOPE_REQUIRED', '互动写操作需要签名 envelope');
+  const mismatch = assertEnvelopeActorMatchesToken(c, envelope);
+  if (mismatch) return mismatch;
+  const content = parsedBody.body.content;
+  return forwardRemoteInteraction(c, {
+    suffix: '/replies',
+    method: 'POST',
+    body: { envelope, ...(typeof content === 'string' ? { content } : {}) },
+  });
+});
+
+interactionsApp.delete('/remote/posts/:postId/replies/:replyId', async (c) => {
+  const parsedBody = await readInteractionJsonBody(c);
+  if (!parsedBody.ok) return parsedBody.response;
+  const envelope = parsedBody.body.envelope as InteractionEnvelope | undefined;
+  if (!envelope) return errorJson(c, 400, 'ENVELOPE_REQUIRED', '互动写操作需要签名 envelope');
+  const mismatch = assertEnvelopeActorMatchesToken(c, envelope);
+  if (mismatch) return mismatch;
+  return forwardRemoteInteraction(c, {
+    suffix: `/replies/${encodeURIComponent(c.req.param('replyId'))}`,
+    method: 'DELETE',
+    body: { envelope },
+  });
+});
+
+interactionsApp.post('/remote/posts/:postId/summary', (c) =>
+  forwardRemoteInteraction(c, { suffix: '/summary', method: 'POST', body: {} }),
+);
+
+interactionsApp.get('/remote/posts/:postId/replies', (c) =>
+  forwardRemoteInteraction(c, {
+    suffix: '/replies',
+    method: 'GET',
+    includeLimit: true,
+  }),
+);
 
 interactionsApp.post('/posts/:postId/like', async (c) => {
   const actor = await actorFromToken(c);

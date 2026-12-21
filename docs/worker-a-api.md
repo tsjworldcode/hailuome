@@ -3063,8 +3063,24 @@ M6-0 不接入速率限制；**SDH-5 已接入** D1 每小时限频（60 次/`fo
 
 读取最近回复。`limit` 默认 20，最大 50。
 
+#### 跨节点互动代理 `/interactions/remote/posts/:postId/*`（REMOTE-INTERACTION-PROXY-1）
+
+内部专属（同样要求 Service Binding + HMAC v2，`interactionsApp.use('*', requireInternalForward)` 覆盖）：
+
+- `POST /interactions/remote/posts/:postId/summary`
+- `POST|DELETE /interactions/remote/posts/:postId/like`
+- `POST /interactions/remote/posts/:postId/replies`
+- `DELETE /interactions/remote/posts/:postId/replies/:replyId`
+- `GET /interactions/remote/posts/:postId/replies?limit=`
+
+Query 必须带 `node_url`（远端 Worker B origin，须过 `assertSafePeerWorkerBUrl` 且拒绝本节点/Worker A 地址）。Worker A 校验 envelope 外形/类型/内容长度后，用 `fetchOutboundPeer`（SSRF 门禁 + `redirect: manual` + 8s 超时）带远端粉丝 Token 调远端 Worker B `/interactions/posts/:postId/*`；远端 token 缓存在 GOVERNANCE_DB `remote_follower_tokens`（migration `0069`，24h TTL，Cron `security_tokens` 切片清理过期行），401 时丢弃缓存重领一次。响应透传远端 JSON。
+
 **错误码**：
 - `INTERNAL_FORWARD_REJECTED`（401）：内部 HMAC 验签失败
+- `TARGET_NODE_URL_REQUIRED` / `TARGET_NODE_URL_INVALID`（400）：目标节点缺失/非法/为本节点
+- `POST_ID_INVALID` / `REPLY_ID_INVALID`（400）：ID 格式无效
+- `REMOTE_INTERACTION_UNREACHABLE`（502）：远端不可达/超时/重定向/响应异常
+- `OWNER_PROFILE_MISSING`（503）：站主资料未初始化
 - `ENVELOPE_REQUIRED`（400）：点赞、取消点赞或回复缺少可解析的签名 envelope
 - `ACTOR_INVALID`（400）：互动身份无效
 - `POST_NOT_FOUND`（404）：帖子不存在或已删除

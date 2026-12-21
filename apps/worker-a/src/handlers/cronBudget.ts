@@ -32,6 +32,7 @@ import { cleanupOperationLogs, writeOperationLog } from '../lib/operationLog';
 import { captureCronErrors } from '../lib/cronErrorTap';
 import { persistCronTaskHealth } from '../lib/cronTaskHealth';
 import { gcInteractionNonces } from '../lib/interactionEnvelope';
+import { gcRemoteFollowerTokens } from '../lib/remoteInteractions';
 import { gcDmRetention } from '../lib/dmGc';
 import { gcMessagingMediaBlobs } from '../lib/messagingMediaGc';
 import { gcOrphanKvImages, gcR2ToTargetWatermark } from '../lib/mediaStorageGc';
@@ -351,6 +352,12 @@ export async function runRotatedHourlyGc(
         if (deleted > 0) console.log(`[cron/gc] gcInteractionNonces 完成 deleted=${deleted}`);
       } catch (err) {
         console.error('[cron/gc] interaction_nonces GC 失败', err);
+      }
+      try {
+        const deleted = await gcRemoteFollowerTokens(env);
+        if (deleted > 0) console.log(`[cron/gc] gcRemoteFollowerTokens 完成 deleted=${deleted}`);
+      } catch (err) {
+        console.error('[cron/gc] remote_follower_tokens GC 失败', err);
       }
       break;
     case 'outbound_events':

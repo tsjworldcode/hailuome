@@ -1260,6 +1260,16 @@ Query 参数 `ticket`（可选）——protected 档下的**替代授权路径**
 - `WORKER_A_BINDING_MISSING`（503）：Worker B 未配置 `WORKER_A` Service Binding
 - `INTERNAL_FORWARD_SECRET_MISSING`（503）：Worker B 未注入 `INTERNAL_FORWARD_SECRET`
 
+### 跨节点互动代理 `/interactions/remote/posts/:postId/*` `[Token]`（REMOTE-INTERACTION-PROXY-1）
+
+远端帖（原帖节点 Worker B 在受保护读档下 CORS 只放行它自己的 Web Origin）的互动统一走当前节点代理，避免浏览器跨域直连远端被 preflight 403：
+
+- 浏览器 → 当前节点 API 基址（生产为 Pages 同源代理）`/interactions/remote/posts/:postId/{summary|like|replies|replies/:replyId}?node_url=<远端 Worker B origin>`，携带当前节点粉丝 Token 与站主签名的 envelope；
+- 当前节点 Worker B 校验 token + envelope actor 与 token 一致、只转发白名单字段 `envelope`/`content`，经 Service Binding + HMAC v2 转发本节点 Worker A `/interactions/remote/...`；
+- Worker A 在服务端带缓存的远端粉丝 Token（GOVERNANCE_DB `remote_follower_tokens`，24h 复用，不写 KV）调远端 Worker B；401 时丢弃缓存重领一次；目标须过 SSRF 门禁并拒绝本节点/Worker A 地址；出站 `redirect: manual` + 8s 超时；
+- 方法对应：`POST .../summary`、`POST .../like`、`DELETE .../like`、`POST .../replies`、`DELETE .../replies/:replyId`、`GET .../replies?limit=`；响应透传远端 `{ ok, data }` 或错误 JSON。
+- 错误码：`INVALID_QUERY`（400）、`TARGET_NODE_URL_REQUIRED` / `TARGET_NODE_URL_INVALID`（400）、`ENVELOPE_REQUIRED`（400）、`REMOTE_INTERACTION_TOKEN_FAILED`（透传远端 4xx 或 502）、`REMOTE_INTERACTION_UNREACHABLE`（502）、`UPSTREAM_ERROR`（502）。
+
 ---
 
 ## 帖子签名验证说明

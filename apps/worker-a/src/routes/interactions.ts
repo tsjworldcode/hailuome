@@ -17,6 +17,13 @@ import {
   verifyInteractionEnvelope,
 } from '../lib/interactionEnvelope';
 import { recordLocalNotification, truncatePreview } from '../lib/localNotifications';
+import {
+  forwardRemoteInteraction,
+  validateRemoteInteractionId,
+  validateRemoteInteractionNodeUrl,
+  type RemoteInteractionAction,
+  type RemoteInteractionRequest,
+} from '../lib/remoteInteractions';
 
 type AppEnv = { Bindings: Env; Variables: AppVariables };
 type InteractionContext = Context<AppEnv>;
@@ -359,6 +366,108 @@ interactionsApp.post('/posts/:postId/summary', async (c) => {
   const actor = normalizeEnvelopeActor(body?.actor);
   return c.json({ ok: true, data: await interactionSummary(c.env, postId, actor?.node_url) });
 });
+
+/**
+ * REMOTE-INTERACTION-PROXY-1：跨节点互动服务端代理。
+ * 入参已由 Worker B Service Binding + HMAC v2 验证；本端点校验 envelope 外形与类型后，
+ * 由 Worker A 在服务端带缓存的远端粉丝 Token 调远端 Worker B，避免浏览器跨域 preflight 403。
+ */
+async function handleRemoteInteraction(
+  c: InteractionContext,
+  action: RemoteInteractionAction,
+  opts: { replyId?: string } = {},
+): Promise<Response> {
+  const url = new URL(c.req.url);
+  const nodeCheck = validateRemoteInteractionNodeUrl(url.searchParams.get('node_url'), c.env);
+  if (!nodeCheck.ok) {
+    return c.json({ ok: false, error_code: nodeCheck.error_code, message: nodeCheck.message }, 400);
+  }
+  const postId = validateRemoteInteractionId(c.req.param('postId'));
+  if (!postId) {
+    return c.json({ ok: false, error_code: 'POST_ID_INVALID', message: 'post_id 格式无效' }, 400);
+  }
+
+  const request: RemoteInteractionRequest = {
+    action,
+    targetNodeUrl: nodeCheck.normalized,
+    postId,
+  };
+
+  if (action === 'list_replies') {
+    const limitRaw = c.req.query('limit');
+    if (limitRaw) {
+      const n = parseInt(limitRaw, 10);
+      if (Number.isFinite(n)) request.limit = n;
+    }
+  } else if (action === 'summary') {
+    // 互动摘要不需要 envelope；由服务端用远端 Token 身份读取
+  } else {
+    const body = await parseJsonBody<Record<string, unknown>>(c);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return c.json({ ok: false, error_code: 'INVALID_BODY', message: '请求体无效' }, 400);
+    }
+    const envelope = parseInteractionEnvelope(body.envelope);
+    if (!envelope) {
+      return c.json({ ok: false, error_code: 'ENVELOPE_REQUIRED', message: '互动需要有效的签名 envelope' }, 400);
+    }
+    if (action === 'like') {
+      if (envelope.post_id !== postId) {
+        return c.json({ ok: false, error_code: 'POST_ID_MISMATCH', message: '帖子 ID 不匹配' }, 400);
+      }
+      if (envelope.type !== 'like') {
+        return c.json({ ok: false, error_code: 'TYPE_MISMATCH', message: '期望 like 类型' }, 400);
+      }
+    } else if (action === 'unlike') {
+      if (envelope.post_id !== postId || envelope.type !== 'unlike') {
+        return c.json({ ok: false, error_code: 'ENVELOPE_INVALID', message: 'envelope 与取消点赞不匹配' }, 400);
+      }
+    } else if (action === 'reply') {
+      if (envelope.post_id !== postId || envelope.type !== 'reply') {
+        return c.json({ ok: false, error_code: 'ENVELOPE_INVALID', message: 'envelope 与回复不匹配' }, 400);
+      }
+      const content = typeof body.content === 'string' ? body.content.trim() : '';
+      if (!content) {
+        return c.json({ ok: false, error_code: 'REPLY_CONTENT_REQUIRED', message: '回复内容不能为空' }, 400);
+      }
+      if ([...content].length > MAX_REPLY_LENGTH) {
+        return c.json(
+          { ok: false, error_code: 'REPLY_CONTENT_TOO_LONG', message: `回复不能超过 ${MAX_REPLY_LENGTH} 字符` },
+          400,
+        );
+      }
+      request.content = content;
+    } else if (action === 'delete_reply') {
+      if (envelope.post_id !== postId || envelope.type !== 'delete_reply') {
+        return c.json({ ok: false, error_code: 'ENVELOPE_INVALID', message: 'envelope 与删除回复不匹配' }, 400);
+      }
+      const replyId = validateRemoteInteractionId(opts.replyId);
+      if (!replyId) {
+        return c.json({ ok: false, error_code: 'REPLY_ID_INVALID', message: 'reply_id 格式无效' }, 400);
+      }
+      request.replyId = replyId;
+    }
+    request.envelope = envelope;
+  }
+
+  const result = await forwardRemoteInteraction(c.env, request);
+  return new Response(result.body, {
+    status: result.status,
+    headers: {
+      'Content-Type': result.contentType,
+      'Cache-Control': 'no-store',
+      Vary: 'Authorization',
+    },
+  });
+}
+
+interactionsApp.post('/remote/posts/:postId/like', (c) => handleRemoteInteraction(c, 'like'));
+interactionsApp.delete('/remote/posts/:postId/like', (c) => handleRemoteInteraction(c, 'unlike'));
+interactionsApp.post('/remote/posts/:postId/replies', (c) => handleRemoteInteraction(c, 'reply'));
+interactionsApp.delete('/remote/posts/:postId/replies/:replyId', (c) =>
+  handleRemoteInteraction(c, 'delete_reply', { replyId: c.req.param('replyId') }),
+);
+interactionsApp.post('/remote/posts/:postId/summary', (c) => handleRemoteInteraction(c, 'summary'));
+interactionsApp.get('/remote/posts/:postId/replies', (c) => handleRemoteInteraction(c, 'list_replies'));
 
 interactionsApp.get('/posts/:postId/replies', async (c) => {
   const postId = c.req.param('postId');
