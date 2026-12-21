@@ -14,6 +14,7 @@ import { localReadsApp } from './routes/local-reads';
 import { internalOperationLogsApp } from './routes/internal-operation-logs';
 import { internalCacheSnapshotApp } from './routes/internal-cache-snapshot';
 import { internalRepostOriginApp } from './routes/internal-repost-origin';
+import { internalRemoteImageApp } from './routes/internal-remote-image';
 import { internalLookupAssistApp } from './routes/internal-lookup-assist';
 import { internalFriendsProjectionApp } from './routes/internal-friends-projection';
 import { followsApp } from './routes/follows';
@@ -134,6 +135,7 @@ app.route('/api/internal', internalOperationLogsApp);
 app.route('/internal', internalCacheSnapshotApp);
 // REPOST-ORIGIN-PROXY-1：Worker B 转发读取转发帖嵌套原帖（Service Binding + HMAC）
 app.route('/internal', internalRepostOriginApp);
+app.route('/internal', internalRemoteImageApp);
 // M-OPT-8b：lookup 协助应答（Service Binding + HMAC；公开入口在 Worker B）
 app.route('/internal', internalLookupAssistApp);
 // M17-4-2a：互粉投影（Service Binding + HMAC；公开入口 Worker B GET /users/:handle/friends）

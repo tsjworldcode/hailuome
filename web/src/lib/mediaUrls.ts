@@ -1,8 +1,9 @@
 // M7-19：Worker B 图片 URL 拼接（Profile / Bookmarks 等与 api.ts imageUrl 同形）
 
 import { stripTrailingSlash, getWorkerAUrl } from './auth';
-import { readBuildTimeWorkerBUrl } from './deployEnv';
+import { readBuildTimeWorkerBUrl, resolvePublicWorkerBBaseUrlSync } from './deployEnv';
 import { toBrowserApiBaseUrl, readDeployEndpoint } from './deployEndpoint';
+import { encodeRemoteImageKey } from '@hailuo/shared-utils';
 
 /** 读取 PUBLIC_WORKER_B_URL（§F-02 允许进 bundle 的公开变量） */
 export function readPublicWorkerBBaseUrl(): string {
@@ -71,16 +72,42 @@ export function rewriteImageUrlsForBrowser(urls: readonly string[]): readonly st
     (typeof window !== 'undefined' ? window.location.origin : '');
   if (!browserBase) return urls;
   const base = stripTrailingSlash(browserBase);
+  const localOrigins = new Set<string>();
+  const addLocalOrigin = (raw: string | null | undefined): void => {
+    if (!raw || typeof raw !== 'string') return;
+    try {
+      localOrigins.add(new URL(raw, base).origin.toLowerCase());
+    } catch {
+      /* ignore invalid */
+    }
+  };
+  addLocalOrigin(base);
+  addLocalOrigin(readBuildTimeWorkerBUrl());
+  if (typeof window !== 'undefined') addLocalOrigin(window.location.origin);
+  try {
+    addLocalOrigin(resolvePublicWorkerBBaseUrlSync());
+  } catch {
+    /* ignore */
+  }
+
   return urls.map((raw) => {
     if (!raw || typeof raw !== 'string') return raw;
     try {
       const u = new URL(raw, base);
       const match = u.pathname.match(/^\/img\/(.+)$/);
       if (!match) return raw;
-      if (typeof window !== 'undefined' && u.origin === window.location.origin) return raw;
       const key = decodeURIComponent(match[1] ?? '');
       if (!key) return raw;
-      return buildWorkerBImageUrl(base, key);
+      const targetOrigin = u.origin.toLowerCase();
+      if (localOrigins.has(targetOrigin)) {
+        // 本节点图片：改写到当前浏览器同源 Pages/Worker B 代理
+        if (typeof window !== 'undefined' && u.origin === window.location.origin) return raw;
+        return buildWorkerBImageUrl(base, key);
+      }
+      // REMOTE-IMAGE-PROXY-1：远端节点图片改写成当前节点虚拟 key，
+      // 由当前节点 Worker B 校验本地票据后经 Worker A 服务端代取（浏览器不跨域直连远端）
+      const proxyKey = encodeRemoteImageKey(u.origin, key);
+      return proxyKey ? buildWorkerBImageUrl(base, proxyKey) : raw;
     } catch {
       return raw;
     }

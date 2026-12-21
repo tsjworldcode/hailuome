@@ -5,7 +5,7 @@
 import { Hono } from 'hono';
 import { signRequest } from '@hailuo/shared-crypto';
 import { PUBLIC_PROFILE_KV_KEY } from '@hailuo/shared-types';
-import { withProtoVersion } from '@hailuo/shared-utils';
+import { decodeRemoteImageKey, withProtoVersion } from '@hailuo/shared-utils';
 import type { Env, WorkerBVariables } from '../env.d';
 import { resolveCanonicalPublicBaseUrl } from '../lib/canonicalPublicBaseUrl';
 import { readFeedLatestWithMeta, readFeedPageWithMeta, readPostIndividual, readPostsLatestWithMeta, readPostsPageWithMeta } from '../lib/publicCacheRead';
@@ -281,6 +281,65 @@ publicReadsApp.get('/img/:key', requireMediaTicketOrFallthrough(), requireFollow
     resolveTokenMode(c),
     'public, max-age=31536000, immutable',
   );
+
+  // REMOTE-IMAGE-PROXY-1：跨节点图片虚拟 key `remote:<b64(origin)>.<b64(storageKey)>`
+  // 浏览器经当前节点票据/Token 后，由 Worker A 服务端带远端 Token 拉取并原样返回图片
+  if (key.startsWith('remote:')) {
+    const target = decodeRemoteImageKey(key);
+    if (!target) {
+      return c.json(
+        { ok: false, error_code: 'IMAGE_NOT_FOUND', message: '图片不存在' },
+        404,
+      );
+    }
+    const bindingErr = assertWorkerABinding(c.env);
+    if (bindingErr) return bindingErr;
+    const qs = new URLSearchParams({
+      node_url: target.nodeUrl,
+      key: target.storageKey,
+    }).toString();
+    const upstreamPath = `/internal/remote-image?${qs}`;
+    try {
+      const signedHeaders = await signRequest(
+        { method: 'GET', path: upstreamPath },
+        '',
+        c.env.INTERNAL_FORWARD_SECRET!,
+      );
+      const upstream = await c.env.WORKER_A!.fetch(
+        new Request(`https://worker-a.internal${upstreamPath}`, {
+          method: 'GET',
+          headers: {
+            'X-Internal-Forward': 'hmac-v2',
+            ...signedHeaders,
+          },
+        }),
+      );
+      if (!upstream.ok) {
+        const text = await upstream.text().catch(() => '');
+        const contentType = upstream.headers.get('content-type') ?? 'application/json; charset=utf-8';
+        return new Response(
+          text || JSON.stringify({ ok: false, error_code: 'IMAGE_NOT_FOUND', message: '图片不存在' }),
+          { status: upstream.status, headers: { 'Content-Type': contentType } },
+        );
+      }
+      const contentType = upstream.headers.get('content-type') ?? '';
+      if (!contentType.startsWith('image/') || !upstream.body) {
+        return c.json(
+          { ok: false, error_code: 'IMAGE_NOT_FOUND', message: '图片不存在' },
+          502,
+        );
+      }
+      const headers = new Headers({ 'Content-Type': contentType });
+      applyCachePolicy(headers, imagePolicy);
+      return new Response(upstream.body, { status: 200, headers });
+    } catch (err) {
+      console.error('[worker-b/img] 远端图片代理失败', err);
+      return c.json(
+        { ok: false, error_code: 'IMAGE_NOT_FOUND', message: '图片不存在' },
+        502,
+      );
+    }
+  }
 
   // 上传侧是 kv:img_ 加 32 位十六进制。其它 kv: 字符串直接 404，不打 IMAGE_KV。
   if (key.startsWith('kv:')) {

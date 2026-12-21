@@ -231,3 +231,8 @@ export type {
   LinkPreviewUrlGuardResult,
   TextLinkSegment,
 } from './linkPreview';
+export {
+  isRemoteImageStorageKey,
+  encodeRemoteImageKey,
+  decodeRemoteImageKey,
+} from './remoteImageKey';

@@ -422,3 +422,44 @@ export async function forwardRemoteInteraction(
     contentType: 'application/json; charset=utf-8',
   };
 }
+
+export type RemoteFollowerTokenLookup =
+  | { ok: true; token: string }
+  | { ok: false; status: number; error_code: string; message: string };
+
+/**
+ * 供跨节点媒体等其它服务端代理复用的远端粉丝 Token 获取：
+ * 使用与互动代理相同的 D1 缓存、互粉证明与 401 重领逻辑；不把结果里的错误正文直接外泄。
+ */
+export async function getRemoteFollowerTokenForOwner(
+  env: Env,
+  nodeUrl: string,
+  opts: { forceRefresh?: boolean } = {},
+): Promise<RemoteFollowerTokenLookup> {
+  const actor = await resolveOwnerActor(env);
+  if (!actor) {
+    return {
+      ok: false,
+      status: 503,
+      error_code: 'OWNER_PROFILE_MISSING',
+      message: '站主资料未初始化',
+    };
+  }
+  if (opts.forceRefresh) await dropCachedRemoteToken(env, nodeUrl);
+  const result = await getRemoteFollowerToken(env, nodeUrl, actor);
+  if (result.ok) return { ok: true, token: result.token };
+  let errorCode = 'REMOTE_INTERACTION_TOKEN_FAILED';
+  let message = '无法获得对方节点授权';
+  try {
+    const parsed = JSON.parse(result.result.body) as { error_code?: unknown; message?: unknown };
+    if (typeof parsed.error_code === 'string' && parsed.error_code.trim()) {
+      errorCode = parsed.error_code.trim();
+    }
+    if (typeof parsed.message === 'string' && parsed.message.trim()) {
+      message = parsed.message.trim();
+    }
+  } catch {
+    /* keep defaults */
+  }
+  return { ok: false, status: result.result.status, error_code: errorCode, message };
+}

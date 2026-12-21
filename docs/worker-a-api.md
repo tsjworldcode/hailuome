@@ -2928,6 +2928,13 @@ M6-0 不接入速率限制；**SDH-5 已接入** D1 每小时限频（60 次/`fo
 
 ---
 
+## 内部图片代理（REMOTE-IMAGE-PROXY-1）
+
+- `GET /internal/remote-image?node_url=&key=`：仅接受 Worker B 通过 Service Binding 转发并携带 `X-Internal-Forward: hmac-v2` + HMAC v2 的 GET（签名覆盖 path + query）。
+- 校验 `node_url`（`validateRepostOriginNodeUrl`，拒绝本节点/私网/Worker A 地址）与 `key`（`isRemoteImageStorageKey`：`kv:|r2:|b2:|filebase:img_...`）；复用 `getRemoteFollowerTokenForOwner` 的 D1 `remote_follower_tokens` 缓存，经 `fetchOutboundPeer` 带远端粉丝 Token 拉取 `${node_url}/img/${key}`；401 时强制刷新 Token 重试一次；8MB 上限、只接受 `image/*`；失败返回 `IMAGE_NOT_FOUND` / `REMOTE_IMAGE_UNREACHABLE`。
+
+---
+
 ## 内部互动接口（M9-18 / M9-19）
 
 ### /interactions/posts/:postId/*

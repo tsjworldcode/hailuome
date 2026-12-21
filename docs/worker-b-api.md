@@ -1043,6 +1043,8 @@ key 格式：`kv:img_<hex>` / `r2:img_<hex>` / `b2:img_<hex>` / `filebase:img_<h
 
 **响应**：二进制数据；`Content-Type` / `Content-Length` / `ETag` 来自上游安全子集。403/404 统一映射为 `IMAGE_NOT_FOUND`。
 
+**跨节点图片代理（REMOTE-IMAGE-PROXY-1）**：支持虚拟 key `remote:<base64url(远端 Worker B origin)>.<base64url(远端 storage key)>`（由前端 `encodeRemoteImageKey` 生成，供关注流里的远端帖图片使用）。本节点 Worker B 校验本地票据/Token 后，经 Service Binding + HMAC v2 转发 Worker A `GET /internal/remote-image?node_url=&key=`，由 Worker A 在服务端带缓存的远端粉丝 Token 拉取远端 `/img/:key` 并返回二进制；目标地址过 SSRF 门禁且拒绝本节点。票据接口接受 `remote:` 虚拟 key（仅限固定编码格式）。
+
 **缓存头**（M6-Pre1 模式感知，见上文 §缓存模式开关）：
 - `FOLLOWER_TOKEN_MODE="public-read"`（默认）：`Cache-Control: public, max-age=31536000, immutable`（1 年 PoP 缓存）
 - `FOLLOWER_TOKEN_MODE="enforced"`：`Cache-Control: private, no-store` + `Vary: Authorization`，避免边缘把图片钉到 PoP 后绕过 token / 黑名单

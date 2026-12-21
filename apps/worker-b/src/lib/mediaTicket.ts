@@ -31,7 +31,7 @@ import type { Env } from '../env.d';
 export const MEDIA_TICKET_ENABLED_FLAG = 'MEDIA_TICKET_ENABLED';
 
 /** 支持的媒体 storage key 前缀（与 `GET /img/:key` 解析口径一致）。 */
-const SUPPORTED_KEY_PREFIXES = ['kv:', 'r2:', 'b2:', 'filebase:'] as const;
+const SUPPORTED_KEY_PREFIXES = ['kv:', 'r2:', 'b2:', 'filebase:', 'remote:'] as const;
 
 /** 票据签发请求体上限（8 KB，够放 key + 审计标识）。 */
 const MAX_TICKET_BODY_BYTES = 8 * 1024;
@@ -49,7 +49,12 @@ export function isTicketableStorageKey(key: string): boolean {
   const rest = key.slice(prefix.length);
   if (!rest || rest.length > 512) return false;
   // 不允许空白与控制字符（票据会进 URL，空白会被转义后破坏比对）
-  return !/[\s\u0000-\u001f\u007f]/.test(rest);
+  if (/[\s\u0000-\u001f\u007f]/.test(rest)) return false;
+  // REMOTE-IMAGE-PROXY-1：远端图片虚拟 key 仅允许固定编码形态，防任意路径注入
+  if (prefix === 'remote:') {
+    return /^[A-Za-z0-9_-]{4,256}\.[A-Za-z0-9_-]{4,256}$/.test(rest);
+  }
+  return true;
 }
 
 /**
