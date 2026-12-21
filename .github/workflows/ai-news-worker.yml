@@ -79,5 +79,5 @@ jobs:
         AI_NEWS_SHARD_TOTAL: ${{ vars.AI_NEWS_SHARD_TOTAL }}
       run: |
         echo "### hailuo-ai-news worker deployed" >> "$GITHUB_STEP_SUMMARY"
-        echo "- Cron: 0,10,20,30,40,50 * * * *" >> "$GITHUB_STEP_SUMMARY"
+        echo "- Cron: 0,20,40 * * * *" >> "$GITHUB_STEP_SUMMARY"
         echo "- Shard: ${AI_NEWS_SHARD_INDEX:-0}/${AI_NEWS_SHARD_TOTAL:-1}" >> "$GITHUB_STEP_SUMMARY"

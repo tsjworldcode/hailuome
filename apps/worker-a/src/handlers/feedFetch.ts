@@ -841,12 +841,37 @@ export function prepareFeedCacheUpsert(
   // LINK-PREVIEW-1：远端预览不可信，落库前统一清洗（只留合法 http/https URL + 截断后的标题/描述）
   const preview = normalizeLinkPreview(post.link_preview);
   const linkPreviewJson = preview ? JSON.stringify(preview) : null;
+  // D1-WRITE-REDUCE-1：以前每轮都用 INSERT OR REPLACE 整行重写 feed_cache（即使内容没变，
+  // 每次仍会重写表行 + 索引，单条记录可产生约 5 行 rowsWritten）。改为 ON CONFLICT + WHERE 仅在
+  // 展示字段真正变化时更新；未变化时不刷新 fetched_at（旧行由 7 天 GC 清理后会自然重新写入，量极小）。
   return resolveGovernanceDb(env)
     .prepare(
-      `INSERT OR REPLACE INTO feed_cache
+      `INSERT INTO feed_cache
          (id, node_url, content, sig, image_urls, post_id, created_at, fetched_at, author_handle,
           post_kind, repost_of_json, link_preview_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         node_url = excluded.node_url,
+         content = excluded.content,
+         sig = excluded.sig,
+         image_urls = excluded.image_urls,
+         post_id = excluded.post_id,
+         created_at = excluded.created_at,
+         fetched_at = excluded.fetched_at,
+         author_handle = excluded.author_handle,
+         post_kind = excluded.post_kind,
+         repost_of_json = excluded.repost_of_json,
+         link_preview_json = excluded.link_preview_json
+       WHERE feed_cache.node_url IS NOT excluded.node_url
+          OR feed_cache.content IS NOT excluded.content
+          OR feed_cache.sig IS NOT excluded.sig
+          OR feed_cache.image_urls IS NOT excluded.image_urls
+          OR feed_cache.post_id IS NOT excluded.post_id
+          OR feed_cache.created_at IS NOT excluded.created_at
+          OR feed_cache.author_handle IS NOT excluded.author_handle
+          OR feed_cache.post_kind IS NOT excluded.post_kind
+          OR feed_cache.repost_of_json IS NOT excluded.repost_of_json
+          OR feed_cache.link_preview_json IS NOT excluded.link_preview_json`,
     )
     .bind(
       cacheId,
