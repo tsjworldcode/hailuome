@@ -41,16 +41,16 @@ const items: ReadonlyArray<NavItem> = [
 
 /** UX-APPLE-1b：窄轨居中；lg+ 左对齐并留出文案间距 */
 const navItemBase =
-  'flex items-center justify-center gap-0 rounded-2xl px-3 py-3 text-[18px] transition lg:justify-start lg:gap-3';
-const navLabelClass = 'hidden truncate text-[15px] font-medium lg:inline';
+  'flex items-center justify-center gap-0 rounded-full px-3 py-2.5 text-[18px] transition-colors lg:justify-start lg:gap-3';
+const navLabelClass = 'hidden truncate text-[15px] font-medium lg:inline lg:text-[17px]';
 
 /** 桌面端顶部海螺；手机端 hidden（NavBar 已有品牌） */
 const navLogoBase =
-  'hidden items-center justify-center rounded-2xl px-3 py-3 text-[18px] transition md:flex lg:justify-start';
+  'hidden items-center justify-center rounded-full px-3 py-2 text-[18px] transition-colors md:flex lg:justify-start';
 ---
 
 <aside
-  class="sticky top-0 flex h-full w-[72px] shrink-0 flex-col gap-1 px-1.5 py-4 lg:w-[200px] lg:px-3"
+  class="sticky top-0 flex h-full w-[72px] shrink-0 flex-col gap-1 px-2 py-3 lg:w-[200px] xl:w-[220px] lg:px-3"
   aria-label="主导航"
 >
   {/* UX-LEFTNAV-LOGO-RESTORE：md+ 显示海螺回首页；手机端隐藏，避免与 NavBar 双图标 */}
@@ -65,12 +65,12 @@ const navLogoBase =
     <img src="/favicon.svg" alt="" width={30} height={30} class="h-[30px] w-[30px]" />
   </a>
   <div class="hidden h-2 md:block" aria-hidden="true"></div>
-  {items.slice(0, 5).map((item) => {
+  {items.slice(0, 5).filter((item) => item.key !== 'composer').map((item) => {
     const Icon = item.icon;
     const isActive = active === item.key;
     const cls = isActive
-      ? `${navItemBase} bg-sky-100 font-bold text-sky-800 dark:bg-sky-500/15 dark:text-sky-200`
-      : `${navItemBase} font-normal text-zinc-800 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
+      ? `${navItemBase} bg-sky-50 font-bold text-sky-700 dark:bg-sky-500/10 dark:text-sky-300`
+      : `${navItemBase} font-medium text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
     return (
       <a
         href={item.href}
@@ -93,8 +93,8 @@ const navLogoBase =
     const Icon = item.icon;
     const isActive = active === item.key;
     const cls = isActive
-      ? `${navItemBase} bg-sky-100 font-bold text-sky-800 dark:bg-sky-500/15 dark:text-sky-200`
-      : `${navItemBase} font-normal text-zinc-800 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
+      ? `${navItemBase} bg-sky-50 font-bold text-sky-700 dark:bg-sky-500/10 dark:text-sky-300`
+      : `${navItemBase} font-medium text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
     return (
       <a
         href={item.href}
@@ -113,8 +113,23 @@ const navLogoBase =
     X/Twitter 实际是「设置/更多/资料卡」同行——这里资料卡由 mt-auto 推到底部，
     退出按钮保留在导航区末尾，符合「退出属系统操作」的语义分组。 */}
   <LogoutNavButton client:idle />
-  {/* UX-LEFTNAV-PROFILE-BOTTOM：登录态下把资料卡贴底；未登录不渲染。Logout 在它上方。 */}
-  <div class="mt-auto">
+  {/* 推特式主行动按钮：大号圆角「发帖」固定在左下资料卡上方，窄轨仅显示图标 */}
+  <div class="mt-auto flex flex-col gap-2">
+    <a
+      href="/composer"
+      class={`flex items-center justify-center gap-2 rounded-full px-3 py-3 text-[15px] font-bold text-white shadow-sm shadow-sky-600/20 transition-colors ${
+        active === 'composer'
+          ? 'bg-sky-700 dark:bg-sky-600'
+          : 'bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400'
+      }`}
+      aria-label="发帖"
+      title="发帖"
+      data-i18n-attr="aria-label:navComposer;title:navComposer"
+      data-astro-prefetch="false"
+    >
+      <Feather size={22} strokeWidth={2.25} class="shrink-0" aria-hidden="true" />
+      <span class="hidden lg:inline" data-i18n="navComposer">发帖</span>
+    </a>
     <OwnerNavProfile client:idle />
   </div>
 </aside>

@@ -166,13 +166,13 @@ export function RegistryRecommendations() {
   }
 
   return (
-    <section class="border-b border-[#eff3f4] bg-white p-4 transition-colors dark:border-[#2f3336] dark:bg-black">
+    <section class="rounded-2xl border border-[#eff3f4] bg-white p-4 transition-colors dark:border-[#2f3336] dark:bg-black">
       <div class="flex items-center justify-between gap-3">
-        <h2 class="text-base font-bold text-zinc-950 dark:text-white">{t('rightRailRegistryTitle')}</h2>
+        <h2 class="text-[19px] font-extrabold tracking-tight text-zinc-950 dark:text-white">{t('rightRailRegistryTitle')}</h2>
         <button
           type="button"
           onClick={() => void load(true)}
-          class="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-600 transition hover:bg-zinc-200/70 hover:text-zinc-950 disabled:cursor-wait disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+          class="inline-flex h-9 w-9 items-center justify-center rounded-full text-zinc-500 transition-colors hover:bg-sky-50 hover:text-sky-600 disabled:cursor-wait disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-sky-500/10 dark:hover:text-sky-300"
           disabled={state === 'loading'}
           aria-label={t('rightRailRegistryRefresh')}
           title={t('rightRailRegistryRefresh')}
@@ -320,33 +320,39 @@ function RecommendationRow(props: {
   }
 
   return (
-    <div class="flex flex-col gap-2">
-      <div class="min-w-0">
-        <p class="break-all text-sm font-semibold text-zinc-950 dark:text-white">@{props.handle}</p>
+    <div class="flex items-start gap-3">
+      <div
+        class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-indigo-500 text-sm font-bold text-white"
+        aria-hidden="true"
+      >
+        {(props.handle.replace(/^@/, '').charAt(0) || '?').toUpperCase()}
+      </div>
+      <div class="min-w-0 flex-1">
+        <p class="break-all text-sm font-bold text-zinc-950 dark:text-white">@{props.handle}</p>
         <p class="truncate text-xs text-zinc-500 dark:text-zinc-400">{props.reasonLabel}</p>
         {errorMsg && <p class="mt-1 text-xs text-rose-600 dark:text-rose-300">{errorMsg}</p>}
-      </div>
-      <div class="flex items-center justify-end gap-1.5">
-        <button
-          type="button"
-          onClick={() => void follow()}
-          disabled={busy}
-          class="inline-flex h-8 min-w-16 items-center justify-center gap-1 rounded-full bg-zinc-950 px-3 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:bg-zinc-300 disabled:text-zinc-700 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 dark:disabled:bg-zinc-700 dark:disabled:text-zinc-300"
-        >
-          <UserPlus size={14} aria-hidden="true" />
-          {busy ? t('rightRailRegistryFollowing') : t('rightRailRegistryFollow')}
-        </button>
-        {friendNodeUrl ? (
-          <FriendRequestButton
-            target_node_url={friendNodeUrl}
-            target_handle={props.handle}
-            relation={props.relation?.relation ?? 'unknown'}
-            request_id={props.relation?.requestId}
-            // REL-FIX-4：投递回执（对方是否真的收到了这条请求）
-            delivery_status={props.relation?.deliveryStatus}
-            delivery_error={props.relation?.deliveryError}
-          />
-        ) : null}
+        <div class="mt-2 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void follow()}
+            disabled={busy}
+            class="inline-flex h-8 min-w-16 items-center justify-center gap-1 rounded-full bg-zinc-950 px-3 text-xs font-semibold text-white transition-colors hover:bg-sky-600 disabled:bg-zinc-300 disabled:text-zinc-700 dark:bg-white dark:text-zinc-950 dark:hover:bg-sky-400 dark:disabled:bg-zinc-700 dark:disabled:text-zinc-300"
+          >
+            <UserPlus size={14} aria-hidden="true" />
+            {busy ? t('rightRailRegistryFollowing') : t('rightRailRegistryFollow')}
+          </button>
+          {friendNodeUrl ? (
+            <FriendRequestButton
+              target_node_url={friendNodeUrl}
+              target_handle={props.handle}
+              relation={props.relation?.relation ?? 'unknown'}
+              request_id={props.relation?.requestId}
+              // REL-FIX-4：投递回执（对方是否真的收到了这条请求）
+              delivery_status={props.relation?.deliveryStatus}
+              delivery_error={props.relation?.deliveryError}
+            />
+          ) : null}
+        </div>
       </div>
     </div>
   );

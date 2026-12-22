@@ -24,7 +24,7 @@ export function LeftNavRegisterLink({ active }: Props): VNode {
 
   // UX-APPLE-1b：窄轨图标；lg+ 展开短文案（与 LeftNav.astro / 消息 / 群聊同构，避免桌面端视觉漂移）
   const baseCls =
-    'flex items-center justify-center gap-0 rounded-2xl px-3 py-3 text-[18px] transition lg:justify-start lg:gap-3';
+    'flex items-center justify-center gap-0 rounded-full px-3 py-2.5 text-[18px] transition-colors lg:justify-start lg:gap-3';
   const cls = isActive
     ? `${baseCls} bg-sky-100 font-bold text-sky-800 dark:bg-sky-500/15 dark:text-sky-200`
     : `${baseCls} font-normal text-zinc-800 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
@@ -38,7 +38,7 @@ export function LeftNavRegisterLink({ active }: Props): VNode {
       aria-current={isActive ? 'page' : undefined}
     >
       <Icon size={26} strokeWidth={isActive ? 2.5 : 2} class="shrink-0" aria-hidden="true" />
-      <span class="hidden truncate text-[15px] font-medium lg:inline" data-i18n={registered ? 'navCertify' : 'navRegister'}>
+      <span class="hidden truncate text-[15px] font-medium lg:inline lg:text-[17px]" data-i18n={registered ? 'navCertify' : 'navRegister'}>
         {label}
       </span>
     </a>

@@ -347,7 +347,7 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
 
   return (
     <form
-      class="border-b border-[#eff3f4] bg-transparent px-4 py-3 dark:border-[#2f3336]"
+      class="border-b border-[#eff3f4] bg-transparent px-4 py-4 dark:border-[#2f3336]"
       onSubmit={(e) => {
         void handleSubmit(e, onPosted);
       }}
@@ -365,6 +365,7 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
 
         {/* 右侧：textarea + 图片预览 + 操作行 */}
         <div class="flex min-w-0 flex-1 flex-col gap-2">
+          {/* UX-X-COMPOSER-2：去掉蓝色外框，对齐 X 的无边框行内发帖框；保留浅蓝聚焦提示作为海螺差异 */}
           <textarea
             id="inline-composer-content"
             rows={2}
@@ -376,7 +377,7 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
               // M7-10 F-01：每次输入后调度 debounce 草稿保存
               icScheduleDraftSave();
             }}
-            class="hailuo-focus min-h-[80px] w-full resize-none rounded-2xl border border-sky-200 bg-sky-50/40 px-3 py-2 text-[17px] leading-6 text-zinc-900 placeholder:text-zinc-500 focus:border-sky-400 focus:outline-none focus:bg-white dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-zinc-50 dark:placeholder:text-zinc-500 dark:focus:border-sky-400 dark:focus:bg-zinc-900"
+            class="hailuo-focus min-h-[72px] w-full resize-none rounded-2xl border-0 bg-transparent px-0 py-1 text-[17px] leading-6 text-zinc-900 outline-none placeholder:text-zinc-400 focus:outline-none dark:text-zinc-50 dark:placeholder:text-zinc-400"
           />
 
           {icOtherDraftCount.value > 0 && (
@@ -447,10 +448,10 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
             </p>
           )}
 
-          {/* 操作行：左 ImagePlus / 中 字数计 / 右 发布按钮 */}
-          <div class="flex items-center justify-between border-t border-zinc-200/80 pt-3 dark:border-zinc-700/80">
+          {/* 操作行：左 ImagePlus / 中 字数计 / 右 发布按钮（X 风格无内部分隔线） */}
+          <div class="flex items-center justify-between pt-1.5">
             <label
-              class="flex cursor-pointer items-center gap-1 rounded-full p-1.5 text-sky-600 transition hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-500/10"
+              class="flex cursor-pointer items-center gap-1 rounded-full p-2 text-sky-600 transition-colors hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-500/10"
               title={t('composerAddImage')}
               aria-label={t('composerAddImage')}
             >
@@ -476,7 +477,7 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
               <button
                 type="submit"
                 disabled={!icCanSubmit.value}
-                class="rounded-full bg-sky-500 px-5 py-2 text-sm font-bold text-white transition hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-sky-500 dark:hover:bg-sky-400"
+                class="min-w-[72px] rounded-full bg-sky-500 px-5 py-2 text-sm font-bold text-white transition-colors hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-sky-500 dark:hover:bg-sky-400"
               >
                 {icSubmitting.value ? t('composerSubmitting') : t('composerSubmit')}
               </button>

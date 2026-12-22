@@ -189,7 +189,7 @@ export function RightRailSearch(): VNode {
 
   // 中文注释：UX-AUDIT-10 — 栏内滚动时搜索条钉顶；毛玻璃对齐 Timeline sticky header；top-0（非 top-16）
   return (
-    <section class="sticky top-0 z-10 -mx-6 bg-white/95 px-6 py-1 backdrop-blur-md dark:bg-black/95">
+    <section class="sticky top-0 z-10 -mx-4 bg-white/95 px-4 py-2 backdrop-blur-md dark:bg-black/95">
       <form role="search" onSubmit={(e) => void lookup(e)}>
         <label class="relative flex items-center">
           <span class="pointer-events-none absolute left-4 flex items-center text-zinc-500 dark:text-zinc-400">
@@ -204,7 +204,7 @@ export function RightRailSearch(): VNode {
             title={t('searchTitle')}
             autoComplete="off"
             spellcheck={false}
-            class="hailuo-focus w-full rounded-full border-0 bg-zinc-100 py-3 pl-12 pr-12 text-sm text-zinc-900 placeholder:text-zinc-500 focus:bg-white focus:outline-none dark:bg-zinc-900 dark:text-zinc-50 dark:placeholder:text-zinc-500 dark:focus:bg-zinc-950"
+            class="hailuo-focus h-11 w-full rounded-full border border-zinc-200 bg-white py-2.5 pl-11 pr-12 text-[15px] text-zinc-900 placeholder:text-zinc-500 focus:border-sky-400 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50 dark:placeholder:text-zinc-400 dark:focus:border-sky-500 dark:focus:bg-zinc-950"
             onInput={(ev) => {
               setQuery((ev.currentTarget as HTMLInputElement).value);
               if (state !== 'idle') {
@@ -223,7 +223,7 @@ export function RightRailSearch(): VNode {
           {/* 右侧提交钮；pr-12 给文字留空，避免遮挡正式名尾部 */}
           <button
             type="submit"
-            class="absolute right-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-950 text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:text-zinc-600 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 dark:disabled:bg-zinc-700 dark:disabled:text-zinc-300"
+            class="absolute right-1.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-950 text-white transition-colors hover:bg-sky-600 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500 dark:bg-white dark:text-zinc-950 dark:hover:bg-sky-400 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-500"
             disabled={!canSubmit}
             aria-label={state === 'loading' ? t('searchSearching') : t('searchSubmit')}
             title={state === 'loading' ? t('searchSearching') : t('searchSubmit')}
@@ -250,7 +250,7 @@ export function RightRailSearch(): VNode {
       )}
 
       {state === 'ready' && result && (
-        <article class="mx-1 mt-2 rounded-2xl bg-zinc-50 p-3 dark:bg-zinc-900/80">
+        <article class="mx-1 mt-2 rounded-2xl border border-[#eff3f4] bg-white p-3.5 shadow-sm dark:border-[#2f3336] dark:bg-zinc-950">
           <div class="flex items-start gap-3">
             <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-600 text-sm font-bold text-white">
               {(resultHandleLabel.charAt(0) || result.handle.charAt(0) || 'H').toUpperCase()}

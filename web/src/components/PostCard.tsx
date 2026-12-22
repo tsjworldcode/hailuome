@@ -502,7 +502,7 @@ export function PostCard({
           >
             <button
               type="button"
-              class={'group inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 transition-colors hover:text-[rgb(var(--fg-2))] disabled:cursor-not-allowed disabled:opacity-50 ' + (replyOpen ? 'text-sky-500 dark:text-sky-400' : '')}
+              class={'group inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 transition-colors hover:bg-zinc-100 hover:text-[rgb(var(--fg-2))] dark:hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50 ' + (replyOpen ? 'text-sky-500 dark:text-sky-400' : '')}
               aria-label={`${t('postReply')}，${replyCount}`}
               aria-pressed={replyOpen}
               title={t('postReply')}
@@ -514,7 +514,7 @@ export function PostCard({
             </button>
             <button
               type="button"
-              class="group inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 transition-colors hover:text-[rgb(var(--fg-2))] disabled:cursor-not-allowed disabled:opacity-50"
+              class="group inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 transition-colors hover:bg-zinc-100 hover:text-[rgb(var(--fg-2))] dark:hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
               aria-label={`${t('postRepost')}，${repostBusy ? '…' : repostCount}`}
               title={isRepostCard || isOfficialPost ? t('postComingSoon', undefined, { action: t('postRepost') }) : t('postRepost')}
               onClick={() => setRepostConfirmOpen(true)}
@@ -525,7 +525,7 @@ export function PostCard({
             </button>
             <button
               type="button"
-              class={'group inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 transition-colors hover:text-[rgb(var(--fg-2))] disabled:cursor-not-allowed disabled:opacity-50 ' + (likedByMe ? 'text-rose-500 dark:text-rose-400' : '')}
+              class={'group inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 transition-colors hover:bg-zinc-100 hover:text-[rgb(var(--fg-2))] dark:hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50 ' + (likedByMe ? 'text-rose-500 dark:text-rose-400' : '')}
               aria-label={`${t('postLike')}，${likeCount}`}
               aria-pressed={likedByMe}
               title={t('postLike')}
@@ -538,7 +538,7 @@ export function PostCard({
             <button
               type="button"
               class={
-                'group inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 transition-colors hover:text-[rgb(var(--fg-2))] disabled:cursor-not-allowed disabled:opacity-50 ' +
+                'group inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 transition-colors hover:bg-zinc-100 hover:text-[rgb(var(--fg-2))] dark:hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50 ' +
                 (bookmarked ? 'text-amber-500 dark:text-amber-400' : '')
               }
               aria-label={`${bookmarked ? t('postBookmarkRemove') : t('postBookmarkAdd')}，${bookmarked ? 1 : 0}`}
@@ -558,7 +558,7 @@ export function PostCard({
             {!isOfficialPost && (
               <button
                 type="button"
-                class="group inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 transition-colors hover:text-[rgb(var(--fg-2))] disabled:cursor-not-allowed disabled:opacity-50"
+                class="group inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 transition-colors hover:bg-zinc-100 hover:text-[rgb(var(--fg-2))] dark:hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
                 aria-label={t('postNotInterested')}
                 title={t('postNotInterestedTitle')}
                 onClick={() => void handleNegativeFeedback()}
@@ -569,7 +569,7 @@ export function PostCard({
             )}
             <button
               type="button"
-              class="group inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 transition-colors hover:text-[rgb(var(--fg-2))] disabled:cursor-default disabled:opacity-50"
+              class="group inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2.5 transition-colors hover:bg-zinc-100 hover:text-[rgb(var(--fg-2))] dark:hover:bg-white/[0.06] disabled:cursor-default disabled:opacity-50"
               aria-label={`${t('postShare')}，0`}
               title={t('postComingSoon', undefined, { action: t('postShare') })}
               disabled

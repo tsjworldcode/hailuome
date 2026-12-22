@@ -149,7 +149,7 @@ const deployRegistry = (import.meta.env.PUBLIC_REGISTRY_URL ?? '').trim().replac
           // UX-CHAT-ALIGN-2：消息/群聊/认证/注册在 xl+ 仍占 260px 槽位，让主栏保持居中
           //  (LeftNav 200 + 留白 70 + main 680 + 留白 70 + 占位 260 = 1280)，与首页三栏同源。
           //  窄屏 (<xl) 占位隐藏，main 自身走 max-w-none 铺满（手机/平板合理）。
-          <div class="hidden xl:block w-[260px] shrink-0" aria-hidden="true" />
+          <div class="hidden xl:block w-[300px] shrink-0" aria-hidden="true" />
         )}
       </div>
     </SiteAuthGate>

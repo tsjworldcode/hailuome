@@ -11,7 +11,7 @@ interface Props {
 export function LeftNavGroupLink({ active = false }: Props) {
   // UX-APPLE-1b：窄轨图标；lg+ 展开短文案
   const baseCls =
-    'flex items-center justify-center gap-0 rounded-2xl px-3 py-3 text-[18px] transition lg:justify-start lg:gap-3';
+    'flex items-center justify-center gap-0 rounded-full px-3 py-2.5 text-[18px] transition-colors lg:justify-start lg:gap-3';
   const cls = active
     ? `${baseCls} bg-sky-50 font-bold text-sky-700 dark:bg-sky-500/10 dark:text-sky-300`
     : `${baseCls} font-normal text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
@@ -28,7 +28,7 @@ export function LeftNavGroupLink({ active = false }: Props) {
       onTouchStart={prefetchMessagingAssets}
     >
       <MessagesSquare size={26} strokeWidth={active ? 2.5 : 2} class="shrink-0" aria-hidden="true" />
-      <span class="hidden truncate text-[15px] font-medium lg:inline">{t('navGroups')}</span>
+      <span class="hidden truncate text-[15px] font-medium lg:inline lg:text-[17px]">{t('navGroups')}</span>
     </a>
   );
 }

@@ -64,7 +64,7 @@ export function OwnerNavProfile(): VNode {
   return (
     <a
       href="/profile"
-      class="mb-3 flex flex-col items-center gap-1 rounded-2xl p-2 transition hover:bg-zinc-100/80 dark:hover:bg-zinc-900/60 lg:flex-row lg:items-center lg:gap-2 lg:justify-start"
+      class="mb-2 flex flex-col items-center gap-1 rounded-full p-2.5 transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-900 lg:flex-row lg:items-center lg:gap-3 lg:justify-start"
       aria-label={aria}
       title={`${label} ${handleLine}`}
     >

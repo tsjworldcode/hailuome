@@ -583,13 +583,13 @@ function isFeedTab(tab: TabKey): tab is TabKey {
 
 function Tabs(): VNode {
   return (
-    <header class="sticky top-0 z-20 shrink-0 border-b border-zinc-200/70 bg-white/85 backdrop-blur-md dark:border-zinc-800/80 dark:bg-black/85">
-      <div class="flex items-center justify-end gap-3 px-4 py-2.5 sm:justify-between">
-        <h1 class="hidden text-xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50 sm:block">{t('homeTitle')}</h1>
+    <header class="sticky top-0 z-20 shrink-0 border-b border-[#eff3f4] bg-white/85 backdrop-blur-md dark:border-[#2f3336] dark:bg-black/85">
+      <div class="flex items-center justify-between gap-3 px-4 pb-1 pt-3">
+        <h1 class="text-[20px] font-extrabold tracking-tight text-zinc-950 dark:text-zinc-50">{t('homeTitle')}</h1>
         <CompactLanguageToggle />
       </div>
       <nav
-        class="flex"
+        class="flex px-1"
         role="tablist"
         aria-label={t('feedTabAria')}
       >
@@ -608,26 +608,33 @@ interface TabButtonProps {
 
 function TabButton({ tab, label }: TabButtonProps): VNode {
   const isActive = activeTab.value === tab;
-  // UX-AUDIT-3：选中态药丸内嵌于内层 span，保留 button flex 三等宽；药丸本身是强选中信号，底部下划线删除
+  // TIMELINE-X-TABS：对齐 X 的底部下划线 Tab（用海螺 sky 强调色作细节差异），
+  // 不再使用黑色药丸；三等分保证移动端和桌面端都好点按。
   const baseCls =
-    'flex flex-1 items-center justify-center p-1 transition-colors';
-  const innerCls = isActive
-    ? 'rounded-full bg-zinc-900 px-3 py-1.5 text-[15px] font-bold text-white dark:bg-white dark:text-zinc-900'
-    : 'rounded-full px-3 py-1.5 text-[15px] font-medium text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900';
+    'relative flex flex-1 items-center justify-center px-2 py-3 text-[15px] transition-colors';
+  const stateCls = isActive
+    ? 'font-bold text-zinc-950 dark:text-zinc-50'
+    : 'font-medium text-zinc-500 hover:bg-zinc-100/70 dark:text-zinc-400 dark:hover:bg-zinc-900/60';
   return (
     <button
       type="button"
       role="tab"
       aria-selected={isActive ? 'true' : 'false'}
       aria-current={isActive ? 'page' : undefined}
-      class={`${baseCls}`}
+      class={`${baseCls} ${stateCls}`}
       data-tab={tab}
       onClick={() => {
         if (activeTab.value === tab) return;
         activeTab.value = tab;
       }}
     >
-      <span class={innerCls}>{label}</span>
+      <span>{label}</span>
+      {isActive && (
+        <span
+          class="absolute bottom-0 inset-x-4 h-[3px] rounded-full bg-sky-500 dark:bg-sky-400"
+          aria-hidden="true"
+        />
+      )}
     </button>
   );
 }
