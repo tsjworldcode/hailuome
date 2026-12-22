@@ -340,7 +340,7 @@ export function PostCard({
             (editing ? (
               <div class="mt-1">
                 <textarea
-                  class="hailuo-focus-field w-full resize-y rounded-xl border border-zinc-200 bg-white px-3 py-2 text-[15px] leading-6 text-zinc-950 outline-none placeholder:text-zinc-400 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50 dark:placeholder:text-zinc-500"
+                  class="hailuo-focus-field w-full resize-y rounded-xl border border-zinc-200 bg-white px-3 py-2 text-[15px] leading-6 text-zinc-900 outline-none placeholder:text-zinc-400 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50 dark:placeholder:text-zinc-500"
                   rows={4}
                   value={editDraft}
                   placeholder={t('postEditPlaceholder')}
@@ -384,7 +384,7 @@ export function PostCard({
             ) : (
               <PostContent
                 content={item.content}
-                class="mt-1 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-950 dark:text-zinc-50"
+                class="mt-1 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-900 dark:text-zinc-50"
               />
             ))}
 
@@ -449,7 +449,7 @@ export function PostCard({
                 <>
                   <PostContent
                     content={originPost.content}
-                    class="mt-2 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-950 dark:text-zinc-50"
+                    class="mt-2 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-900 dark:text-zinc-50"
                   />
                   <LinkPreviewCard preview={originPost.link_preview} />
                   {originPost.image_urls.length > 0 && (
@@ -593,7 +593,7 @@ export function PostCard({
                   maxLength={REPLY_MAX_LENGTH}
                   rows={2}
                   placeholder={t('postReplyPlaceholder')}
-                  class="hailuo-focus min-h-16 flex-1 resize-y rounded-full border border-transparent bg-transparent px-3 py-2 text-[15px] text-zinc-950 outline-none transition focus:border-sky-500 dark:text-zinc-50 dark:placeholder:text-zinc-500"
+                  class="hailuo-focus min-h-16 flex-1 resize-y rounded-full border border-transparent bg-transparent px-3 py-2 text-[15px] text-zinc-900 outline-none transition focus:border-sky-500 dark:text-zinc-50 dark:placeholder:text-zinc-500"
                 />
                 <button
                   type="button"
@@ -609,13 +609,13 @@ export function PostCard({
                   {replies.map((reply) => (
                     <li key={reply.id} class="border-l-2 border-zinc-200/70 pl-3 dark:border-zinc-700/70">
                       <div class="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
-                        <span class="font-semibold text-zinc-950 dark:text-zinc-100">
+                        <span class="font-medium text-zinc-800 dark:text-zinc-200">
                           {formatPublicHandleDisplay(reply.actor_handle)}
                         </span>
                         <span aria-hidden="true">·</span>
                         <time dateTime={reply.created_at}>{formatRelativeTime(reply.created_at, now, language.value)}</time>
                       </div>
-                      <p class="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-950 dark:text-zinc-50">{reply.content}</p>
+                      <p class="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-900 dark:text-zinc-50">{reply.content}</p>
                     </li>
                   ))}
                 </ul>

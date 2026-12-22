@@ -585,7 +585,7 @@ function Tabs(): VNode {
   return (
     <header class="sticky top-0 z-20 shrink-0 border-b border-[#eff3f4] bg-white/85 backdrop-blur-md dark:border-[#2f3336] dark:bg-black/85">
       <div class="flex items-center justify-between gap-3 px-4 pb-1 pt-3">
-        <h1 class="text-[20px] font-extrabold tracking-tight text-zinc-950 dark:text-zinc-50">{t('homeTitle')}</h1>
+        <h1 class="text-[20px] font-bold tracking-tight text-zinc-900 dark:text-zinc-50">{t('homeTitle')}</h1>
         <CompactLanguageToggle />
       </div>
       <nav
@@ -613,7 +613,7 @@ function TabButton({ tab, label }: TabButtonProps): VNode {
   const baseCls =
     'relative flex flex-1 items-center justify-center px-2 py-3 text-[15px] transition-colors';
   const stateCls = isActive
-    ? 'font-bold text-zinc-950 dark:text-zinc-50'
+    ? 'font-semibold text-zinc-900 dark:text-zinc-50'
     : 'font-medium text-zinc-500 hover:bg-zinc-100/70 dark:text-zinc-400 dark:hover:bg-zinc-900/60';
   return (
     <button

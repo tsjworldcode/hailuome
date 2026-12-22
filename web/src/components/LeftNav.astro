@@ -42,7 +42,7 @@ const items: ReadonlyArray<NavItem> = [
 /** UX-APPLE-1b：窄轨居中；lg+ 左对齐并留出文案间距 */
 const navItemBase =
   'flex items-center justify-center gap-0 rounded-full px-3 py-2.5 text-[18px] transition-colors lg:justify-start lg:gap-3';
-const navLabelClass = 'hidden truncate text-[15px] font-medium lg:inline lg:text-[17px] lg:font-semibold';
+const navLabelClass = 'hidden truncate text-[15px] font-medium lg:inline lg:text-[17px]';
 
 /** 桌面端顶部海螺；手机端 hidden（NavBar 已有品牌） */
 const navLogoBase =
@@ -69,8 +69,8 @@ const navLogoBase =
     const Icon = item.icon;
     const isActive = active === item.key;
     const cls = isActive
-      ? `${navItemBase} bg-sky-50 font-bold text-sky-800 dark:bg-sky-500/10 dark:text-sky-300`
-      : `${navItemBase} font-semibold text-zinc-950 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
+      ? `${navItemBase} bg-sky-50 font-semibold text-sky-700 dark:bg-sky-500/10 dark:text-sky-300`
+      : `${navItemBase} font-normal text-zinc-800 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
     return (
       <a
         href={item.href}
@@ -80,8 +80,8 @@ const navLogoBase =
         title={item.label}
         data-astro-prefetch="false"
       >
-        <Icon size={26} strokeWidth={isActive ? 2.75 : 2.25} class="shrink-0" aria-hidden="true" />
-        <span class={`${navLabelClass}${isActive ? ' lg:font-bold' : ''}`} data-i18n={`nav${item.key.charAt(0).toUpperCase()}${item.key.slice(1)}`}>{item.label}</span>
+        <Icon size={26} strokeWidth={isActive ? 2.5 : 2} class="shrink-0" aria-hidden="true" />
+        <span class={`${navLabelClass}${isActive ? ' lg:font-semibold' : ''}`} data-i18n={`nav${item.key.charAt(0).toUpperCase()}${item.key.slice(1)}`}>{item.label}</span>
       </a>
     );
   })}
@@ -93,8 +93,8 @@ const navLogoBase =
     const Icon = item.icon;
     const isActive = active === item.key;
     const cls = isActive
-      ? `${navItemBase} bg-sky-50 font-bold text-sky-800 dark:bg-sky-500/10 dark:text-sky-300`
-      : `${navItemBase} font-semibold text-zinc-950 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
+      ? `${navItemBase} bg-sky-50 font-semibold text-sky-700 dark:bg-sky-500/10 dark:text-sky-300`
+      : `${navItemBase} font-normal text-zinc-800 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
     return (
       <a
         href={item.href}
@@ -104,8 +104,8 @@ const navLogoBase =
         title={item.label}
         data-astro-prefetch="false"
       >
-        <Icon size={26} strokeWidth={isActive ? 2.75 : 2.25} class="shrink-0" aria-hidden="true" />
-        <span class={`${navLabelClass}${isActive ? ' lg:font-bold' : ''}`} data-i18n={`nav${item.key.charAt(0).toUpperCase()}${item.key.slice(1)}`}>{item.label}</span>
+        <Icon size={26} strokeWidth={isActive ? 2.5 : 2} class="shrink-0" aria-hidden="true" />
+        <span class={`${navLabelClass}${isActive ? ' lg:font-semibold' : ''}`} data-i18n={`nav${item.key.charAt(0).toUpperCase()}${item.key.slice(1)}`}>{item.label}</span>
       </a>
     );
   })}

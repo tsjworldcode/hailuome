@@ -112,7 +112,7 @@ const deployRegistry = (import.meta.env.PUBLIC_REGISTRY_URL ?? '').trim().replac
     <ViewTransitions />
     <PWARegister />
   </head>
-  <body class="flex h-[100dvh] min-h-[100dvh] flex-col overflow-hidden bg-white text-zinc-950 antialiased touch-manipulation dark:bg-black dark:text-zinc-50">
+  <body class="flex h-[100dvh] min-h-[100dvh] flex-col overflow-hidden bg-white text-zinc-900 antialiased touch-manipulation dark:bg-black dark:text-zinc-50">
     <SiteAuthGate client:load>
       <NavBar active={navActive} />
       {/* UX-APPLE-1：去掉 X 式超宽总骨架；窄轨 + 居中主栏。
