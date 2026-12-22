@@ -89,6 +89,19 @@
     scrollbar-gutter: stable;
   }
 
+  /* TIMELINE-WHEEL-SCROLL-1：首页时间线隐藏原生滚动条（X/Twitter 风格），
+     避免竖向滑块抢占布局；时间线左右由 Layout 的 border-x 浅灰结构线给出边界。 */
+  .hailuo-main-scroll.hailuo-timeline-scroll {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    scrollbar-gutter: auto;
+  }
+  .hailuo-main-scroll.hailuo-timeline-scroll::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
   /* UX-APPLE-5：键盘 focus-visible 统一环（鼠标点击不抢戏） */
   .hailuo-focus {
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/80 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-zinc-950;

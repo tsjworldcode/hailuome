@@ -14,7 +14,8 @@
 //   - LeftNav：默认 72px 图标轨；UX-APPLE-1b 起 lg+ 展开 ~200px 短文案（非 250px X 侧栏）
 //   - main：默认 max-w-content（680px）居中；hideRightRail（消息/群聊）时铺满侧栏右侧剩余宽度（不 mx-auto）
 //   - RightRail 仅 xl+ 显示（搜索/推荐）；群聊等继续 hideRightRail
-//   - 中栏不加左右竖线（栏间靠留白）
+//   - 首页时间线（TIMELINE-WHEEL-SCROLL-1）：隐藏 main 原生滚动条，左右加浅灰结构线（X/Twitter 风格），
+//     并在整页任意位置滚轮时把纵向滚动转发给时间线 main，不再要求鼠标必须停在帖子内容区。
 //
 // UX-CHAT-FLUSH-1：消息/群聊桌面端曾用 max-w-3xl + mx-auto，宽屏会在侧栏与内容卡之间留出大块空白；
 //   hideRightRail 改为 max-w-none 左贴侧栏，手机窄屏本就几乎满宽故观感不变。
@@ -126,6 +127,9 @@ const deployRegistry = (import.meta.env.PUBLIC_REGISTRY_URL ?? '').trim().replac
           transition:animate="fade"
           class:list={[
             'hailuo-main-scroll relative flex min-h-0 w-full flex-1 flex-col bg-white dark:bg-black',
+            navActive === 'home'
+              ? 'hailuo-timeline-scroll border-x border-[#eff3f4] dark:border-[#2f3336]'
+              : '',
             lockMainScroll ? 'overflow-hidden' : 'overflow-y-auto',
             // UX-CHAT-ALIGN-2：main 始终 mx-auto max-w-content（680px 居中），
             //   所有页主栏左缘到 LeftNav 右缘距离 = 70px 居中留白。
@@ -153,6 +157,60 @@ const deployRegistry = (import.meta.env.PUBLIC_REGISTRY_URL ?? '').trim().replac
     <ToastContainer client:idle />
     {/* M7-32b：SW 离线缓存 Quota 满 → postMessage → toast */}
     <SwCacheQuotaListener client:idle />
+    {/* TIMELINE-WHEEL-SCROLL-1：鼠标在左侧导航/右栏/页面留白等任意位置滚轮，纵向滚动都转给当前可滚的 main。
+        - 页面内已可滚的弹层/对话框（dialog/role=dialog/aria-modal）保持自身滚动；
+        - 时间线内容区（target 在 main 内）不拦截，保留原生滚动与惯性；
+        - ViewTransitions 换页后脚本可能再次执行，用 window 标记防重复绑定。 */}
+    <script is:inline>
+      (() => {
+        if (window.__hailuoWheelForwardBound) return;
+        window.__hailuoWheelForwardBound = true;
+        const scrollableInDirection = (el, deltaY) => {
+          if (!(el instanceof HTMLElement)) return false;
+          const overflowY = getComputedStyle(el).overflowY;
+          if (!/(auto|scroll|overlay)/.test(overflowY)) return false;
+          if (el.scrollHeight <= el.clientHeight + 1) return false;
+          if (deltaY > 0) return el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+          if (deltaY < 0) return el.scrollTop > 1;
+          return false;
+        };
+        document.addEventListener(
+          'wheel',
+          (event) => {
+            if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
+            if (Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
+            const main = document.querySelector('main.hailuo-main-scroll');
+            if (!(main instanceof HTMLElement)) return;
+            if (!/(auto|scroll|overlay)/.test(getComputedStyle(main).overflowY)) return;
+            if (main.scrollHeight <= main.clientHeight + 1) return;
+            const target = event.target instanceof Element ? event.target : null;
+            if (!target) return;
+            if (main.contains(target)) return;
+            if (target.closest('dialog, [role="dialog"], [aria-modal="true"], [data-hailuo-own-scroll]')) return;
+            // 两侧 aside（LeftNav / RightRail）上的滚轮也转给可滚的 main；其它普通区域按可滚祖先判断
+            const inAside = target.closest('aside');
+            if (!inAside) {
+              let node = target.parentElement;
+              while (node && node !== document.body && node !== document.documentElement) {
+                if (node === main) return;
+                if (scrollableInDirection(node, event.deltaY)) return;
+                node = node.parentElement;
+              }
+            }
+            const delta =
+              event.deltaMode === 1
+                ? event.deltaY * 16
+                : event.deltaMode === 2
+                  ? event.deltaY * main.clientHeight
+                  : event.deltaY;
+            if (!delta) return;
+            main.scrollTop += delta;
+            event.preventDefault();
+          },
+          { passive: false },
+        );
+      })();
+    </script>
   </body>
 </html>
 
