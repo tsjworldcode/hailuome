@@ -116,7 +116,9 @@ const navLogoBase =
   {/* 推特式主行动按钮：大号圆角「发帖」固定在左下资料卡上方，窄轨仅显示图标 */}
   <div class="mt-auto flex flex-col gap-2">
     <a
-      href="/composer"
+      href="/composer/"
+      data-nav-composer
+      data-astro-reload
       class={`flex items-center justify-center gap-2 rounded-full px-3 py-3 text-[15px] font-bold text-white shadow-sm shadow-sky-600/20 transition-colors ${
         active === 'composer'
           ? 'bg-sky-700 dark:bg-sky-600'
