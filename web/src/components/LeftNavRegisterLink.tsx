@@ -26,8 +26,8 @@ export function LeftNavRegisterLink({ active }: Props): VNode {
   const baseCls =
     'flex items-center justify-center gap-0 rounded-full px-3 py-2.5 text-[18px] transition-colors lg:justify-start lg:gap-3';
   const cls = isActive
-    ? `${baseCls} bg-sky-100 font-bold text-sky-800 dark:bg-sky-500/15 dark:text-sky-200`
-    : `${baseCls} font-normal text-zinc-800 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
+    ? `${baseCls} bg-sky-50 font-bold text-sky-800 dark:bg-sky-500/10 dark:text-sky-300`
+    : `${baseCls} font-semibold text-zinc-950 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
 
   return (
     <a
@@ -37,8 +37,8 @@ export function LeftNavRegisterLink({ active }: Props): VNode {
       title={label}
       aria-current={isActive ? 'page' : undefined}
     >
-      <Icon size={26} strokeWidth={isActive ? 2.5 : 2} class="shrink-0" aria-hidden="true" />
-      <span class="hidden truncate text-[15px] font-medium lg:inline lg:text-[17px]" data-i18n={registered ? 'navCertify' : 'navRegister'}>
+      <Icon size={26} strokeWidth={isActive ? 2.75 : 2.25} class="shrink-0" aria-hidden="true" />
+      <span class="hidden truncate text-[15px] font-medium lg:inline lg:text-[17px] lg:font-semibold" data-i18n={registered ? 'navCertify' : 'navRegister'}>
         {label}
       </span>
     </a>

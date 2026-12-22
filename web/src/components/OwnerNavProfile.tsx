@@ -75,8 +75,8 @@ export function OwnerNavProfile(): VNode {
         seed={profile.handle}
       />
       <div class="hidden min-w-0 flex-1 lg:block">
-        <div class="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-50">{label}</div>
-        <div class="truncate text-xs text-zinc-500 dark:text-zinc-400">{handleLine}</div>
+        <div class="truncate text-sm font-bold text-zinc-950 dark:text-zinc-50">{label}</div>
+        <div class="truncate text-xs text-zinc-600 dark:text-zinc-400">{handleLine}</div>
       </div>
       <PendingCertifyBadge compact className="mt-0.5 lg:mt-0" />
     </a>

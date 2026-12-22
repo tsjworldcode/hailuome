@@ -23,8 +23,8 @@ export function LeftNavMessageLink({ active = false }: Props) {
   const baseCls =
     'relative flex items-center justify-center gap-0 rounded-full px-3 py-2.5 text-[18px] transition-colors lg:justify-start lg:gap-3';
   const cls = active
-    ? `${baseCls} bg-sky-50 font-bold text-sky-700 dark:bg-sky-500/10 dark:text-sky-300`
-    : `${baseCls} font-normal text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
+    ? `${baseCls} bg-sky-50 font-bold text-sky-800 dark:bg-sky-500/10 dark:text-sky-300`
+    : `${baseCls} font-semibold text-zinc-950 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900 dark:hover:text-zinc-50`;
 
   return (
     <a
@@ -38,7 +38,7 @@ export function LeftNavMessageLink({ active = false }: Props) {
       onTouchStart={prefetchMessagingAssets}
     >
       <span class="relative inline-flex shrink-0">
-        <MessageCircle size={26} strokeWidth={active ? 2.5 : 2} aria-hidden="true" />
+        <MessageCircle size={26} strokeWidth={active ? 2.75 : 2.25} aria-hidden="true" />
         {count > 0 && (
           <span
             class="absolute -right-1 -top-1 min-w-[1.1rem] rounded-full bg-rose-500 px-1 text-center text-[10px] font-bold leading-4 text-white"
@@ -48,7 +48,7 @@ export function LeftNavMessageLink({ active = false }: Props) {
           </span>
         )}
       </span>
-      <span class="hidden truncate text-[15px] font-medium lg:inline lg:text-[17px]">{t('navMessages')}</span>
+      <span class="hidden truncate text-[15px] font-medium lg:inline lg:text-[17px] lg:font-semibold">{t('navMessages')}</span>
     </a>
   );
 }

@@ -30,14 +30,14 @@ export function LogoutNavButton(): VNode {
           if (pending) return;
           setConfirmOpen(true);
         }}
-        class="flex w-full items-center justify-center gap-0 rounded-full px-3 py-2.5 text-xl font-normal text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-rose-700 disabled:opacity-60 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-rose-400 lg:justify-start lg:gap-3"
+        class="flex w-full items-center justify-center gap-0 rounded-full px-3 py-2.5 text-xl font-semibold text-zinc-950 transition-colors hover:bg-zinc-100 hover:text-rose-700 disabled:opacity-60 dark:text-zinc-50 dark:hover:bg-zinc-900 dark:hover:text-rose-400 lg:justify-start lg:gap-3"
         aria-label={pending ? t('navLoggingOut') : t('navLogout')}
         title={pending ? t('navLoggingOut') : t('navLogout')}
         data-i18n-attr="aria-label:navLogout"
       >
-        <LogOut size={26} strokeWidth={2} class="shrink-0" aria-hidden="true" />
+        <LogOut size={26} strokeWidth={2.25} class="shrink-0" aria-hidden="true" />
         {/* UX-APPLE-1b：lg+ 显示「退出」文案 */}
-        <span class="hidden truncate text-[15px] font-medium lg:inline lg:text-[17px]" data-i18n={pending ? 'navLoggingOut' : 'navLogout'}>
+        <span class="hidden truncate text-[15px] font-medium lg:inline lg:text-[17px] lg:font-semibold" data-i18n={pending ? 'navLoggingOut' : 'navLogout'}>
           {pending ? t('navLoggingOut') : t('navLogout')}
         </span>
       </button>
