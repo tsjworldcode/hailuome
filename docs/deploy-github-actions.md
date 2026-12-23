@@ -63,7 +63,7 @@ node scripts/generate-deploy-secrets.mjs
 3. **Run workflow** → 分支选 `main` → 按需勾选/不勾选 `reset_owner_credentials` → Run
    - **`reset_owner_credentials` 默认关闭**：平时不勾选 → 重新部署不会修改已有的站主用户名和密码；仅当 `owner_credentials` 表为空（首次部署）时才用 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 写入并强制首登改用户名/密码。
    - **忘记密码要重置时**：先在 Settings → Secrets 把 `OWNER_SEED_PASSWORD` 更新为新的强密码（Secret 只写不可读；**不要**把密码填进 Run workflow 输入框），再点 **Run workflow** 勾选 `reset_owner_credentials`。本次运行会执行显式重置：沿用现有用户名（仅现有用户名为默认 `admin` 时强制下次登录改用户名），换新 salt；旧保险箱与旧私信身份密钥会失效，登录后需到「设置 → 私信与隐私」重新生成并备份私信身份。不勾选永远不会触发重置。
-   - **勾选了 `reset_owner_credentials` 但未配置 `OWNER_SEED_PASSWORD` Secret**：不会更新密码，也不会让工作流失败；自动跳过重置并按正常部署（`--if-empty`）继续，已有站主用户名/密码保持不变（首次部署空表仍必须配置强密码）。
+   - **勾选了 `reset_owner_credentials` 但未配置 `OWNER_SEED_PASSWORD` Secret**：不会更新密码，也不会让工作流失败；自动跳过重置并按正常部署（`--if-empty`）继续，已有站主用户名/密码保持不变（首次部署空表仍必须配置强密码）。此时运行日志与 Actions 运行页会输出醒目的 `⚠️ 跳过密码重置` 告警注解，并在步骤摘要（Step Summary）里显示本次未修改密码及后续重置方法。
    - 命令行等价：`gh workflow run deploy.yml -R <owner>/<repo> --ref main`；需要重置时追加 `-f reset_owner_credentials=true`（同样要先更新 `OWNER_SEED_PASSWORD` Secret）。
 4. 等待约 10～20 分钟（首次创建资源较慢）
 5. 打开本次 run 底部的 **Summary**：可见 Worker B 公开地址、Pages 地址、占位 handle

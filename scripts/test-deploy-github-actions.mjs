@@ -102,6 +102,14 @@ check(
     /const effectiveReset = resetRequested && hasResetPassword/.test(ciSeedOwner) &&
     /跳过密码重置，按正常部署/.test(ciSeedOwner),
 );
+check(
+  'OWNER-RESET-FALLBACK-1：缺密码回退时输出 GitHub Actions warning 注解与步骤摘要（部署者可见）',
+  /::warning title=\$\{title\}::\$\{message\}/.test(ciSeedOwner) &&
+    /emitGitHubWarning\('跳过密码重置'/.test(ciSeedOwner) &&
+    /GITHUB_STEP_SUMMARY/.test(ciSeedOwner) &&
+    /appendStepSummary\(/.test(ciSeedOwner) &&
+    /已跳过密码重置/.test(ciSeedOwner),
+);
 check('seed 在 Deploy Worker A 之后', (() => {
   // 必须用 `- name:` 前缀，避免注释里出现同名字符串误匹配（DEPLOY-SB-10143）
   const seed = wf.indexOf('- name: Seed default owner');

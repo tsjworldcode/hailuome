@@ -31,6 +31,24 @@ function die(msg) {
   process.exit(2);
 }
 
+/** 追加到 GitHub Actions 本次运行的步骤摘要（Run 页面可见） */
+function appendStepSummary(markdown) {
+  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath) return;
+  try {
+    fs.appendFileSync(summaryPath, `${markdown}\n`, 'utf8');
+  } catch (err) {
+    console.warn('[ci-seed-default-owner] 写入 GITHUB_STEP_SUMMARY 失败：', err?.message || err);
+  }
+}
+
+/** 在 GitHub Actions 运行页输出醒目的 warning 注解（CLI 下不输出 :: 语法） */
+function emitGitHubWarning(title, message) {
+  if (String(process.env.GITHUB_ACTIONS ?? '').trim().toLowerCase() === 'true') {
+    console.log(`::warning title=${title}::${message}`);
+  }
+}
+
 /**
  * M-PWD-PEPPER-1：写站主凭证需要 pepper。来源优先级：GitHub Secret（环境变量）→ 本次 state。
  * 不在这里报错：--if-empty 发现已有站主时 seed 会直接跳过，不需要 pepper；
@@ -59,8 +77,23 @@ async function main() {
   const hasResetPassword = Boolean((process.env.OWNER_SEED_PASSWORD ?? '').trim());
   const effectiveReset = resetRequested && hasResetPassword;
   if (resetRequested && !hasResetPassword) {
+    const notice =
+      '已勾选 reset_owner_credentials，但 OWNER_SEED_PASSWORD 未配置/为空：本次已跳过密码重置，' +
+      '不会修改已有站主用户名和密码，按正常 --if-empty 部署继续（首次部署空表仍需配置强密码）。';
     console.log('\n════ CI：已勾选 reset_owner_credentials，但未设置 OWNER_SEED_PASSWORD → 跳过密码重置，按正常部署继续 ════\n');
-    console.log('  ⚠ 本次不会修改已有站主用户名/密码；首次部署空表仍需配置 OWNER_SEED_PASSWORD 强密码。');
+    console.log(`  ⚠ ${notice}`);
+    emitGitHubWarning('跳过密码重置', notice);
+    appendStepSummary(
+      [
+        '## ⚠️ 已跳过密码重置',
+        '',
+        `- 你勾选了 \`reset_owner_credentials\`，但仓库 Secret \`OWNER_SEED_PASSWORD\` 未配置或为空。`,
+        '- **本次没有修改站主用户名/密码**，已有站主凭据保持不变。',
+        '- 已自动回退为正常部署（`seed-default-owner --production --if-empty --yes`）。',
+        '- 如需重置密码：先在 Settings → Secrets and variables → Actions 配置 `OWNER_SEED_PASSWORD` 强密码（≥8 位且同时包含字母和数字），再重新运行并勾选 `reset_owner_credentials`。',
+        '- 首次部署（`owner_credentials` 空表）仍必须配置 `OWNER_SEED_PASSWORD`，否则本次部署会在 seed 步骤失败。',
+      ].join('\n'),
+    );
   } else if (effectiveReset) {
     console.log('\n════ CI：显式重置站主凭证（reset_owner_credentials=true → --force，换 salt）════\n');
     console.log('  ⚠ 密码取自仓库 Secret OWNER_SEED_PASSWORD（不会打印）；默认沿用现有用户名，仅默认 admin 时强制改名。');
@@ -106,13 +139,22 @@ async function main() {
     die(`seed-default-owner 失败（exit ${r.status}）`);
   }
 
-  console.log(
-    effectiveReset
-      ? '  ✓ 站主凭证已按 OWNER_SEED_PASSWORD 显式重置（沿用现有用户名；仅默认 admin 强制改名）\n'
-      : resetRequested && !hasResetPassword
-        ? '  ✓ 已跳过密码重置，按正常部署处理（已有站主密码保持不变）\n'
+  if (resetRequested && !hasResetPassword) {
+    console.log('  ✓ 已跳过密码重置，按正常部署处理（已有站主密码保持不变）');
+    console.log(
+      '  ⚠ 提醒：如需重置密码，请先配置 OWNER_SEED_PASSWORD Secret 后再勾选 reset_owner_credentials 重新运行。\n',
+    );
+    emitGitHubWarning(
+      '跳过密码重置',
+      '部署已完成，但本次未重置站主密码（OWNER_SEED_PASSWORD 为空）；原站主密码仍可登录。',
+    );
+  } else {
+    console.log(
+      effectiveReset
+        ? '  ✓ 站主凭证已按 OWNER_SEED_PASSWORD 显式重置（沿用现有用户名；仅默认 admin 强制改名）\n'
         : '  ✓ 站主凭证已处理（空表需 OWNER_SEED_PASSWORD 强密码写入；已有站主则跳过，不修改已有密码）\n',
-  );
+    );
+  }
 }
 
 main().catch((err) => {
