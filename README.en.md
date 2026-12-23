@@ -101,7 +101,7 @@ The first deployment must use **GitHub Actions**. It automatically creates D1 / 
    | Secret | Required | Purpose |
    |---|---|---|
    | `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare API Token |
-   | `OWNER_SEED_PASSWORD` | ✅ (first deploy / reset) | Owner password: at least 8 characters and must include both letters and digits. Written on first deploy when the owner table is empty; existing owners are not overwritten by normal redeploys. **Forgot password reset**: update this Secret to a new strong password, then tick `reset_owner_credentials` in Run workflow (read only from the Secret, never typed into a public input) |
+   | `OWNER_SEED_PASSWORD` | ✅ (first deploy / reset) | Owner password: at least 8 characters and must include both letters and digits. Written on first deploy when the owner table is empty; existing owners are not overwritten by normal redeploys. **Forgot password reset**: update this Secret to a new strong password, then tick `reset_owner_credentials` in Run workflow (read only from the Secret, never typed into a public input); if ticked while this Secret is missing, reset is skipped and normal deployment continues |
    | `OWNER_SEED_USERNAME` | Optional | Initial owner login name (defaults to `admin`; change username and password after first login); password resets keep the existing username by default |
    | `CLOUDFLARE_ACCOUNT_ID` | ✅ | Cloudflare Account ID (shown on the right side of the dashboard); configure it before deploying |
    | `WORKER_SECRETS_JSON` | Optional | Custom Worker secrets (JSON object); generated automatically on first deploy if omitted |
@@ -160,7 +160,7 @@ Message content is encrypted in the browser and the server only forwards and sto
 Yes. Node export / import migration is supported, including a staged cutover flow. See the migration and deployment docs under `docs/`.
 
 **I forgot the password after the first deployment.**  
-The first deployment requires a strong `OWNER_SEED_PASSWORD`; otherwise the seed step aborts with an error. If you forget the password later: update the `OWNER_SEED_PASSWORD` Secret to a new strong password, then open **Actions → Deploy hailuome → Run workflow** and tick `reset_owner_credentials` (unchecked by default, applies to that run only; keeps the existing username and forces renaming only for the default `admin`; rotates the salt, so the old wrapped vault must be rebuilt and the DM identity regenerated). For local deployment use `.\scripts\deploy-all.ps1 -ResetOwnerCredentials` or `.\scripts\reset-owner-login.ps1`.
+The first deployment requires a strong `OWNER_SEED_PASSWORD`; otherwise the seed step aborts with an error. If you forget the password later: update the `OWNER_SEED_PASSWORD` Secret to a new strong password, then open **Actions → Deploy hailuome → Run workflow** and tick `reset_owner_credentials` (unchecked by default, applies to that run only; keeps the existing username and forces renaming only for the default `admin`; rotates the salt, so the old wrapped vault must be rebuilt and the DM identity regenerated). If `reset_owner_credentials` is ticked but `OWNER_SEED_PASSWORD` is not configured, the run skips the password reset and continues as a normal deployment; existing credentials stay unchanged and the workflow does not fail. For local deployment use `.\scripts\deploy-all.ps1 -ResetOwnerCredentials` or `.\scripts\reset-owner-login.ps1`.
 
 ---
 

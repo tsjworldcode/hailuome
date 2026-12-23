@@ -37,10 +37,11 @@ on:
   # OWNER-RESET-OPT-IN-1：默认永远 --if-empty（重新部署不改已有站主用户名/密码）。
   # 忘记密码时才手动勾选 reset_owner_credentials：先把新强密码更新到 OWNER_SEED_PASSWORD Secret，
   # 再运行并勾选本项；密码只从 Secret 读取，绝不放进公开的 workflow 输入/日志。
+  # OWNER-RESET-FALLBACK-1：勾选但 OWNER_SEED_PASSWORD 为空时自动跳过重置，按正常部署继续，不更新密码。
   workflow_dispatch:
     inputs:
       reset_owner_credentials:
-        description: '忘记密码：用 OWNER_SEED_PASSWORD 显式重置站主密码（沿用现有用户名；换 salt，旧保险箱/私信身份需重建；平时勿勾）'
+        description: '忘记密码：用 OWNER_SEED_PASSWORD 显式重置站主密码（未配置 OWNER_SEED_PASSWORD 时自动跳过重置、按正常部署继续；换 salt，旧保险箱/私信身份需重建；平时勿勾）'
         required: false
         default: false
         type: boolean
@@ -298,7 +299,8 @@ jobs:
 
     # 对齐本地 deploy-hailuo-workers.ps1：A deploy 后立刻 seed 站主
     # 默认 --if-empty：空表才写（首次必须 OWNER_SEED_PASSWORD 强密码）；已有站主跳过，不覆盖用户改过的密码。
-    # 仅手动触发并勾选 reset_owner_credentials=true 时本次走 --force 显式重置（沿用现有用户名，仅默认 admin 强制改名）。
+    # 仅手动触发并勾选 reset_owner_credentials=true 且 OWNER_SEED_PASSWORD 非空时本次走 --force 显式重置；
+    # 勾选但未配置 OWNER_SEED_PASSWORD 时自动跳过重置，按正常 --if-empty 部署继续。
     - name: Seed default owner credentials
       env:
         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

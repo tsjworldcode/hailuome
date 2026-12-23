@@ -94,7 +94,13 @@ check(
   /'--production', '--if-empty', '--yes'/.test(ciSeedOwner) &&
     /'--production', '--force', '--yes'/.test(ciSeedOwner) &&
     /RESET_OWNER_CREDENTIALS[\s\S]{0,120}=== 'true'/.test(ciSeedOwner) &&
-    /resetRequested\s*\?/.test(ciSeedOwner),
+    /effectiveReset\s*\?/.test(ciSeedOwner),
+);
+check(
+  'OWNER-RESET-FALLBACK-1：勾选重置但缺 OWNER_SEED_PASSWORD 时回退 --if-empty，不阻断部署',
+  /hasResetPassword\s*=\s*Boolean\(\(process\.env\.OWNER_SEED_PASSWORD[\s\S]{0,100}?\.trim\(\)\)/.test(ciSeedOwner) &&
+    /const effectiveReset = resetRequested && hasResetPassword/.test(ciSeedOwner) &&
+    /跳过密码重置，按正常部署/.test(ciSeedOwner),
 );
 check('seed 在 Deploy Worker A 之后', (() => {
   // 必须用 `- name:` 前缀，避免注释里出现同名字符串误匹配（DEPLOY-SB-10143）

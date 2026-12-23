@@ -102,7 +102,7 @@ flowchart LR
    | Secret | 必填 | 用途 |
    |---|---|---|
    | `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare API Token |
-   | `OWNER_SEED_PASSWORD` | ✅（首次部署 / 重置） | 站主强密码：至少 8 位，且同时包含字母和数字。仅在空表首次部署时写入；已有站主平时部署不会覆盖。**忘记密码重置**：先把此 Secret 改成新强密码，再在 Run workflow 里勾选 `reset_owner_credentials`（只从 Secret 读取，不填进公开输入框） |
+   | `OWNER_SEED_PASSWORD` | ✅（首次部署 / 重置） | 站主强密码：至少 8 位，且同时包含字母和数字。仅在空表首次部署时写入；已有站主平时部署不会覆盖。**忘记密码重置**：先把此 Secret 改成新强密码，再在 Run workflow 里勾选 `reset_owner_credentials`（只从 Secret 读取，不填进公开输入框）；勾选但未配置此 Secret 时自动跳过重置并按正常部署继续 |
    | `OWNER_SEED_USERNAME` | 可选 | 站主初始登录名（默认 `admin`，首次登录后必须修改用户名与密码）；重置密码时默认沿用现有用户名 |
    | `CLOUDFLARE_ACCOUNT_ID` | ✅ | Cloudflare 账号 ID（Dashboard 右侧 Account ID）；部署前请先配置 |
    | `WORKER_SECRETS_JSON` | 可选 | 自定义 Worker Secret（JSON 对象）；省略则首次自动生成 |
@@ -161,7 +161,7 @@ A：私信与群聊消息内容在浏览器端加密，服务端只转发与存�
 A：支持节点搬家导出 / 导入（含安全 staging 切流流程）；具体步骤见 `docs/` 下的搬家与部署文档。
 
 **Q：首次部署忘记设置密码怎么办？**  
-A：首次部署必须在 GitHub Secrets 配置 `OWNER_SEED_PASSWORD` 强密码，否则部署会在 seed 阶段中止并提示。已部署后如忘记密码：先把 `OWNER_SEED_PASSWORD` Secret 更新为新强密码，再到 **Actions → Deploy hailuome → Run workflow** 勾选 `reset_owner_credentials`（默认不勾、仅本次生效；沿用现有用户名，仅默认 `admin` 强制改用户名；会换 salt，旧保险箱需重建、旧私信身份需重新生成）。本地部署可用 `.\scripts\deploy-all.ps1 -ResetOwnerCredentials` 或 `.\scripts\reset-owner-login.ps1`。
+A：首次部署必须在 GitHub Secrets 配置 `OWNER_SEED_PASSWORD` 强密码，否则部署会在 seed 阶段中止并提示。已部署后如忘记密码：先把 `OWNER_SEED_PASSWORD` Secret 更新为新强密码，再到 **Actions → Deploy hailuome → Run workflow** 勾选 `reset_owner_credentials`（默认不勾、仅本次生效；沿用现有用户名，仅默认 `admin` 强制改用户名；会换 salt，旧保险箱需重建、旧私信身份需重新生成）。如果勾选了 `reset_owner_credentials` 但未配置 `OWNER_SEED_PASSWORD`，本次会自动跳过密码重置并按正常部署继续，已有密码不变、不会报错中断。本地部署可用 `.\scripts\deploy-all.ps1 -ResetOwnerCredentials` 或 `.\scripts\reset-owner-login.ps1`。
 
 ---
 

@@ -561,7 +561,7 @@ npm exec -- wrangler secret put WORKER_A_ORIGIN --env production --config apps/w
 >
 > **忘记密码时的显式重置入口（均默认关闭、只对本次运行生效）**：
 > - 本地：先把新密码写入 `cloudflare-api-token.json` 的 `OWNER_LOGIN_PASSWORD`，运行 `.\scripts\deploy-all.ps1 -ResetOwnerCredentials`（只部署 Worker 时用 `.\scripts\deploy-hailuo-workers.ps1 -ResetOwnerCredentials`），或单独运行 `.\scripts\reset-owner-login.ps1`。
-> - GitHub：先把新强密码更新到仓库 Secret `OWNER_SEED_PASSWORD`（Secret 只写不可读，密码不能填进公开的 Run workflow 输入），再 **Actions → Deploy hailuome → Run workflow** 勾选 `reset_owner_credentials`（默认 false）；命令行等价 `gh workflow run deploy.yml -R <owner>/<repo> --ref main -f reset_owner_credentials=true`。
+> - GitHub：先把新强密码更新到仓库 Secret `OWNER_SEED_PASSWORD`（Secret 只写不可读，密码不能填进公开的 Run workflow 输入），再 **Actions → Deploy hailuome → Run workflow** 勾选 `reset_owner_credentials`（默认 false）；命令行等价 `gh workflow run deploy.yml -R <owner>/<repo> --ref main -f reset_owner_credentials=true`。**OWNER-RESET-FALLBACK-1**：勾选但 `OWNER_SEED_PASSWORD` 未配置/为空时，自动跳过密码重置并按正常 `--if-empty` 部署继续，不更新已有密码、不阻断部署。
 > - **重置默认沿用 D1 现有用户名**（`--from-env` 的 `OWNER_SEED_USERNAME` 即使还是旧默认 `admin` 也不会把登录名改回去）；只有显式传 `--username=` 才改写用户名。仅当重置后的用户名仍是默认 `admin` 时，才置 `owner_must_change_credentials='true'` 强制下次登录改用户名；沿用现有非 admin 用户名时置 `false`，直接用新密码登录。
 
 - 部署前会跑 `verify-owner-login.mjs` 用 token 里的凭证试登录：
