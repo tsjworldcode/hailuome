@@ -60,6 +60,7 @@ function resolveRegion(config: B2ReadConfig): string {
 export async function fetchB2Object(
   config: B2ReadConfig,
   objectKey: string,
+  rangeHeader?: string,
 ): Promise<Response> {
   const aws = new AwsClient({
     accessKeyId: config.key_id,
@@ -68,17 +69,24 @@ export async function fetchB2Object(
     region: resolveRegion(config),
   });
   const url = `${config.endpoint}/${config.bucket_name}/${objectKey}`;
-  return aws.fetch(url, { method: 'GET' });
+  return aws.fetch(url, {
+    method: 'GET',
+    headers: rangeHeader ? { Range: rangeHeader } : undefined,
+  });
 }
 
 /** 仅允许透传的安全响应头，避免泄漏 B2 域名或签名信息 */
 export function pickSafeUpstreamHeaders(upstream: Headers): Headers {
   const out = new Headers();
-  const contentType = upstream.get('Content-Type');
-  if (contentType) out.set('Content-Type', contentType);
-  const contentLength = upstream.get('Content-Length');
-  if (contentLength) out.set('Content-Length', contentLength);
-  const etag = upstream.get('ETag');
-  if (etag) out.set('ETag', etag);
+  for (const name of [
+    'Content-Type',
+    'Content-Length',
+    'Content-Range',
+    'Accept-Ranges',
+    'ETag',
+  ] as const) {
+    const value = upstream.get(name);
+    if (value) out.set(name, value);
+  }
   return out;
 }

@@ -26,7 +26,11 @@ export function createPostsApi(t: WorkerATransport): Pick<WorkerAClient, 'getMyP
       const data = await t.callWithJwt<{ data: OwnerPost }>('/api/posts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: input.content, images: input.images ?? [] }),
+        body: JSON.stringify({
+          content: input.content,
+          images: input.images ?? [],
+          videos: input.videos ?? [],
+        }),
       });
       return data.data;
     },

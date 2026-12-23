@@ -172,7 +172,11 @@ export function rewriteLocalImgUrlsToOwnerApi(
  * 对 Feed 列表批量改写：本站帖的 `/img/` → owner JWT 路径；远端帖不动。
  */
 export function remapFeedItemsLocalImgToOwnerApi<
-  T extends { readonly node_url: string; readonly image_urls: readonly string[] },
+  T extends {
+    readonly node_url: string;
+    readonly image_urls: readonly string[];
+    readonly video_urls?: readonly string[];
+  },
 >(
   items: readonly T[],
   args: {
@@ -185,6 +189,14 @@ export function remapFeedItemsLocalImgToOwnerApi<
     args.localOrigins.map(normalizeOriginKey).filter((o) => o.length > 0),
   );
   if (local.size === 0) return items;
+  const sameUrls = (a: readonly string[], b: readonly string[]): boolean => {
+    if (a === b) return true;
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  };
   return items.map((item) => {
     const nodeOrigin = normalizeOriginKey(item.node_url);
     const isLocalPost = Boolean(nodeOrigin && local.has(nodeOrigin));
@@ -193,18 +205,21 @@ export function remapFeedItemsLocalImgToOwnerApi<
       localOrigins: args.localOrigins,
       forceRewriteImgPaths: isLocalPost,
     });
-    if (nextUrls === item.image_urls) return item;
-    // 无变化时 rewrite 仍返回新数组；比对内容避免无谓拷贝
-    let changed = nextUrls.length !== item.image_urls.length;
-    if (!changed) {
-      for (let i = 0; i < nextUrls.length; i += 1) {
-        if (nextUrls[i] !== item.image_urls[i]) {
-          changed = true;
-          break;
-        }
-      }
-    }
-    if (!changed) return item;
-    return { ...item, image_urls: nextUrls };
+    const nextVideos =
+      item.video_urls && item.video_urls.length > 0
+        ? rewriteLocalImgUrlsToOwnerApi(item.video_urls, {
+            ownerApiBase: args.ownerApiBase,
+            localOrigins: args.localOrigins,
+            forceRewriteImgPaths: isLocalPost,
+          })
+        : item.video_urls;
+    const imagesChanged = !sameUrls(nextUrls, item.image_urls);
+    const videosChanged = nextVideos ? !sameUrls(nextVideos, item.video_urls ?? []) : false;
+    if (!imagesChanged && !videosChanged) return item;
+    return {
+      ...item,
+      ...(imagesChanged ? { image_urls: nextUrls } : {}),
+      ...(videosChanged && nextVideos ? { video_urls: nextVideos } : {}),
+    };
   });
 }

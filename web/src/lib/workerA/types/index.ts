@@ -340,6 +340,8 @@ export interface OwnerPost {
   readonly sig: string;
   readonly created_at: string;
   readonly image_urls: readonly string[];
+  /** VIDEO-1：本条帖子视频 URL（每帖最多 1 个；与图片互斥） */
+  readonly video_urls?: readonly string[];
   /** LINK-PREVIEW-1：服务端抓取的链接预览（无链接或抓取失败为 null） */
   readonly link_preview?: { readonly url: string; readonly title: string; readonly description: string } | null;
 }
@@ -379,6 +381,8 @@ export interface LocalPost {
   readonly content: string;
   readonly sig: string;
   readonly image_keys: readonly string[];
+  /** VIDEO-1：视频媒体 key（与 image_keys 互斥） */
+  readonly video_keys?: readonly string[];
   readonly created_at: string;
   readonly deleted_at: string | null;
   /** M9-1：原创 / 纯转发 */
@@ -1353,7 +1357,7 @@ export interface WorkerAClient {
   /** M14-10：取关注流（站主直读 D1 feed_cache，protected 档 Following 用） */
   getLocalFeed(params?: { cursor?: string; limit?: number }): Promise<LocalFeedListResponse>;
   /** 发帖；返回完整帖子 */
-  createPost(input: { content: string; images?: readonly string[] }): Promise<OwnerPost>;
+  createPost(input: { content: string; images?: readonly string[]; videos?: readonly string[] }): Promise<OwnerPost>;
   /** M9-1：纯转发（只存原帖引用） */
   repostPost(input: RepostPostInput): Promise<RepostPostResponse>;
   /** 改本人原帖正文（仅 original；返回更新后的帖子） */

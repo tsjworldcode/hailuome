@@ -899,6 +899,7 @@ POST
         "content": "帖子内容",
         "sig": "<ed25519签名>",
         "image_urls": ["https://alice-worker-b.workers.dev/img/abc"],
+        "video_urls": [],
         "created_at": "2026-01-01T00:00:00.000Z",
         "link_preview": {
           "url": "https://example.com/news",
@@ -967,6 +968,7 @@ POST
     "content": "帖子内容",
     "sig": "<ed25519签名>",
     "image_urls": [...],
+    "video_urls": [],
     "created_at": "...",
     "post_kind": "original",
     "repost_of": null,
@@ -1015,7 +1017,7 @@ REPOST-ORIGIN-PROXY-1：读取转发帖嵌套原帖（`repost_of.node_url` + `re
 - Worker B 校验粉丝 Token 后，经 Service Binding + HMAC v2 转发 Worker A `GET /internal/repost-origin`；
 - 本节点原帖：Worker A 直接读 `CONTENT_DB posts` + `post_link_previews`；
 - 跨节点原帖：Worker A 复用转发预检的 SSRF 守卫与粉丝 Token/互粉证明重试抓取远端 `GET /posts/:id`，清洗后返回；
-- 响应 `data` 与 `GET /posts/:id` 的 `data` 同形（`id / content / sig / image_urls / created_at / post_kind / repost_of / link_preview?`）；远端预览经 `normalizeLinkPreview` 再次清洗。
+- 响应 `data` 与 `GET /posts/:id` 的 `data` 同形（`id / content / sig / image_urls / video_urls / created_at / post_kind / repost_of / link_preview?`）；远端预览经 `normalizeLinkPreview` 再次清洗。
 
 **错误码**：
 - `TOKEN_MISSING` / `TOKEN_EXPIRED` / `TOKEN_INVALID`（401）、`BLACKLISTED`（403）：同其它 `[Token]` 端点
@@ -1042,6 +1044,8 @@ key 格式：`kv:img_<hex>` / `r2:img_<hex>` / `b2:img_<hex>` / `filebase:img_<h
 - `filebase:`（M5-FB）：读 `STATE_KV` 键 `node:media_filebase_config`，对 Filebase 私有桶签名 `GET` 后**流式代理**返回；region 默认 `auto`
 
 **响应**：二进制数据；`Content-Type` / `Content-Length` / `ETag` 来自上游安全子集。403/404 统一映射为 `IMAGE_NOT_FOUND`。
+
+**VIDEO-1 视频播放**：支持单段 `Range` 请求（格式 `bytes=start-end` / `bytes=start-` / `bytes=-suffix`）；R2 走原生 range，B2/Filebase 透传给上游，命中返回 `206 Partial Content` + `Content-Range` + `Accept-Ranges: bytes`，越界返回 `416`。`video_urls` 与 `image_urls` 使用同一 `/img/:key` 媒体地址形态；本节点视频随 `GET /posts` / `GET /posts/:id` 返回 `video_urls`（非视频帖为 `[]`），跨节点关注流视频暂不在首版范围内。
 
 **跨节点图片代理（REMOTE-IMAGE-PROXY-1）**：支持虚拟 key `remote:<base64url(远端 Worker B origin)>.<base64url(远端 storage key)>`（由前端 `encodeRemoteImageKey` 生成，供关注流里的远端帖图片使用）。本节点 Worker B 校验本地票据/Token 后，经 Service Binding + HMAC v2 转发 Worker A `GET /internal/remote-image?node_url=&key=`，由 Worker A 在服务端带缓存的远端粉丝 Token 拉取远端 `/img/:key` 并返回二进制；目标地址过 SSRF 门禁且拒绝本节点。票据接口接受 `remote:` 虚拟 key（仅限固定编码格式）。
 

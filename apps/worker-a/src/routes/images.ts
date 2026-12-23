@@ -66,6 +66,7 @@ import { finalizePublicMediaUpload } from '../lib/mediaObjectRegistry';
 import {
   readMediaStorageMode,
   resolveUploadBackend,
+  resolveVideoUploadBackend,
   type MediaUsageBackend,
   type UsageAfterSnapshot,
 } from '../lib/mediaStorageUsage';
@@ -80,6 +81,10 @@ export const imagesApp = new Hono<AppEnv>();
 /** KV 后端最大字节数（25 MB，Cloudflare KV 单值硬上限，不可突破） */
 const MAX_KV_BYTES = 25 * 1024 * 1024;
 
+/** VIDEO-1：单帖视频限制（前端 60s 时长校验 + 服务端 25MB 大小与格式校验） */
+const VIDEO_MAX_BYTES = 25 * 1024 * 1024;
+const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/webm'] as const;
+
 // ---------------------------------------------------------------------------
 // GET /api/images/:key — 站主 JWT 读媒体（M14-11 owner-only Web 图片代理）
 // ---------------------------------------------------------------------------
@@ -87,7 +92,7 @@ const MAX_KV_BYTES = 25 * 1024 * 1024;
 imagesApp.get('/:key', async (c) => {
   const rawKey = c.req.param('key');
   const key = decodeURIComponent(rawKey);
-  return serveMediaObject(c.env, key);
+  return serveMediaObject(c.env, key, c.req.header('Range'));
 });
 
 // ---------------------------------------------------------------------------
@@ -96,24 +101,59 @@ imagesApp.get('/:key', async (c) => {
 
 imagesApp.post('/', async (c) => {
   // ── 1. 取 Content-Type（空值直接拒绝） ────────────────────────────────────
-  const contentType = c.req.header('Content-Type') ?? '';
+  const contentType = (c.req.header('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
   if (!contentType) {
     return c.json(
       { ok: false, error_code: 'MEDIA_INVALID_TYPE', message: 'Content-Type 不能为空' },
       400,
     );
   }
+  const isVideo = contentType.startsWith('video/');
 
   // ── 2. Content-Length 预检（路由前需要 declaredSize）────────────────────
   const contentLengthHeader = c.req.header('Content-Length') ?? null;
   const declaredSize = contentLengthHeader ? parseInt(contentLengthHeader, 10) : null;
   const hasValidLength = declaredSize !== null && !isNaN(declaredSize);
 
-  // ── 3. 确定存储后端（router：write_priority 链；manual：首选 images_storage，满额按 write_priority 溢出）─
+  // ── 2b. 视频格式/大小限制（VIDEO-1）：仅 MP4/WebM、≤25MB、必须带 Content-Length ──
+  if (isVideo) {
+    if (!(ALLOWED_VIDEO_TYPES as readonly string[]).includes(contentType)) {
+      return c.json(
+        { ok: false, error_code: 'MEDIA_INVALID_TYPE', message: '视频仅支持 MP4 / WebM 格式' },
+        400,
+      );
+    }
+    if (!hasValidLength) {
+      return c.json(
+        { ok: false, error_code: 'MEDIA_LENGTH_REQUIRED', message: '视频上传需要 Content-Length 请求头' },
+        411,
+      );
+    }
+    if (declaredSize! > VIDEO_MAX_BYTES) {
+      return c.json(
+        { ok: false, error_code: 'MEDIA_TOO_LARGE', message: '视频不能超过 25 MB' },
+        400,
+      );
+    }
+  }
+
+  // ── 3. 确定存储后端（视频固定 R2 → B2 → Filebase，禁止 KV；图片按 router/manual）─
   const storageMode = await readMediaStorageMode(c.env);
-  const target = await resolveUploadBackend(c.env, { contentType, sizeBytes: declaredSize });
+  const target = isVideo
+    ? await resolveVideoUploadBackend(c.env, { contentType, sizeBytes: declaredSize })
+    : await resolveUploadBackend(c.env, { contentType, sizeBytes: declaredSize });
 
   if (!target) {
+    if (isVideo) {
+      return c.json(
+        {
+          ok: false,
+          error_code: 'VIDEO_STORAGE_UNAVAILABLE',
+          message: '视频仅支持 R2 / Backblaze B2 / Filebase 存储，请先配置任一可用后端',
+        },
+        507,
+      );
+    }
     const imagesStorage = await readImagesStorage(c.env);
     const errorCode =
       storageMode === 'manual' && imagesStorage !== 'kv'
@@ -147,8 +187,8 @@ imagesApp.post('/', async (c) => {
     );
   }
 
-  // KV 路径时大小上限 25MB；B2/R2/Filebase 路径时 500MB
-  const maxBytes = useKv ? MAX_KV_BYTES : resolveMaxMediaRequestBytes(c.env);
+  // 视频统一 25MB 上限；图片 KV 路径 25MB，B2/R2/Filebase 路径按平台上限
+  const maxBytes = isVideo ? VIDEO_MAX_BYTES : useKv ? MAX_KV_BYTES : resolveMaxMediaRequestBytes(c.env);
 
   if (hasValidLength && declaredSize! > maxBytes) {
     const limitMB = Math.round(maxBytes / 1024 / 1024);

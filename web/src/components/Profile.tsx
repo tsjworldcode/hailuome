@@ -118,6 +118,9 @@ function toFeedItem(post: LocalPost, nodeUrl: string): FeedItem {
     image_urls: useOwnerImages
       ? mapImageKeysToOwnerUrls(imageBase, post.image_keys)
       : mapImageKeysToUrls(imageBase, post.image_keys),
+    video_urls: useOwnerImages
+      ? mapImageKeysToOwnerUrls(imageBase, post.video_keys ?? [])
+      : mapImageKeysToUrls(imageBase, post.video_keys ?? []),
     created_at: post.created_at,
     post_kind: post.post_kind,
     repost_of: post.repost_of,

@@ -99,6 +99,7 @@ export default {
   postRepostSuccess: '转发成功',
   postRepostedBy: '{handle} 转发了',
   postShare: '分享',
+  postVideoAria: '帖子视频',
   rightRailAria: '侧边栏',
   rightRailLocalBody: '推荐偏好只保存在当前浏览器中，用来调整推荐页排序，不会变成公开资料。',
   rightRailLocalTitle: '本地推荐',

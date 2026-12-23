@@ -52,6 +52,7 @@ interface RemoteOriginPost {
   content?: string;
   sig?: string;
   image_urls?: unknown;
+  video_urls?: unknown;
   created_at?: string;
   link_preview?: unknown;
   post_kind?: string;
@@ -66,6 +67,7 @@ export interface RepostOriginPostDto {
   content: string;
   sig: string;
   image_urls: string[];
+  video_urls: string[];
   created_at: string;
   post_kind: 'original' | 'repost';
   repost_of: RepostOf | null;
@@ -356,7 +358,7 @@ async function readLocalOriginPost(env: Env, originPostId: string): Promise<Repo
   const contentDb = resolveContentDb(env);
   const row = await contentDb
     .prepare(
-      `SELECT id, content, sig, image_keys, created_at,
+      `SELECT id, content, sig, image_keys, video_keys, created_at,
               post_kind, repost_of_node_url, repost_of_post_id, repost_of_author_handle
          FROM posts
         WHERE id = ? AND deleted_at IS NULL
@@ -368,6 +370,7 @@ async function readLocalOriginPost(env: Env, originPostId: string): Promise<Repo
       content: string;
       sig: string;
       image_keys: string;
+      video_keys: string;
       created_at: string;
       post_kind: string | null;
       repost_of_node_url: string | null;
@@ -396,6 +399,7 @@ async function readLocalOriginPost(env: Env, originPostId: string): Promise<Repo
     content: row.content,
     sig: row.sig,
     image_urls: parseImageKeysJson(row.image_keys).map((k) => `${publicBase}/img/${k}`),
+    video_urls: parseImageKeysJson(row.video_keys ?? '[]').map((k) => `${publicBase}/img/${k}`),
     created_at: row.created_at,
     post_kind: repostOf ? 'repost' : 'original',
     repost_of: repostOf,
@@ -411,6 +415,9 @@ function normalizeRemoteOriginPost(post: RemoteOriginPost): RepostOriginPostDto 
   const sig = typeof post.sig === 'string' ? post.sig : '';
   const imageUrls = Array.isArray(post.image_urls)
     ? post.image_urls.filter((u): u is string => typeof u === 'string')
+    : [];
+  const videoUrls = Array.isArray(post.video_urls)
+    ? post.video_urls.filter((u): u is string => typeof u === 'string')
     : [];
   const preview = normalizeLinkPreview(post.link_preview);
   let repostOf: RepostOf | null = null;
@@ -431,6 +438,7 @@ function normalizeRemoteOriginPost(post: RemoteOriginPost): RepostOriginPostDto 
     content,
     sig,
     image_urls: imageUrls,
+    video_urls: videoUrls,
     created_at: post.created_at,
     post_kind: repostOf ? 'repost' : 'original',
     repost_of: repostOf,

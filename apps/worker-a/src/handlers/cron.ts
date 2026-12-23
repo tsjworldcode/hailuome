@@ -310,6 +310,7 @@ export async function refreshPostsCacheIfDirty(
     content: string;
     sig: string;
     image_keys: string;
+    video_keys: string;
     created_at: string;
     post_kind: string;
     repost_of_node_url: string | null;
@@ -319,7 +320,7 @@ export async function refreshPostsCacheIfDirty(
   try {
     const result = await contentDb
       .prepare(
-        `SELECT id, content, sig, image_keys, created_at,
+        `SELECT id, content, sig, image_keys, video_keys, created_at,
                 post_kind, repost_of_node_url, repost_of_post_id, repost_of_author_handle
            FROM posts
           WHERE deleted_at IS NULL
@@ -331,6 +332,7 @@ export async function refreshPostsCacheIfDirty(
         content: string;
         sig: string;
         image_keys: string;
+        video_keys: string;
         created_at: string;
         post_kind: string;
         repost_of_node_url: string | null;

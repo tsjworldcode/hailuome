@@ -5,7 +5,7 @@
 import { Hono } from 'hono';
 import { signRequest } from '@hailuo/shared-crypto';
 import { PUBLIC_PROFILE_KV_KEY } from '@hailuo/shared-types';
-import { decodeRemoteImageKey, withProtoVersion } from '@hailuo/shared-utils';
+import { decodeRemoteImageKey, parseByteRangeHeader, withProtoVersion } from '@hailuo/shared-utils';
 import type { Env, WorkerBVariables } from '../env.d';
 import { resolveCanonicalPublicBaseUrl } from '../lib/canonicalPublicBaseUrl';
 import { readFeedLatestWithMeta, readFeedPageWithMeta, readPostIndividual, readPostsLatestWithMeta, readPostsPageWithMeta } from '../lib/publicCacheRead';
@@ -276,6 +276,9 @@ publicReadsApp.get('/feed', async (c) => {
 //   - 无票据 / 票据非法 → 走原 Authorization 路径（票据非法则 403，不回落）。
 publicReadsApp.get('/img/:key', requireMediaTicketOrFallthrough(), requireFollowerToken(), async (c) => {
   const key = c.req.param('key');
+  // VIDEO-1：视频播放拖动进度条需要 Range 透传（R2 原生 range；B2/Filebase 透传给上游）
+  const rangeHeader = c.req.header('Range');
+  const parsedRange = parseByteRangeHeader(rangeHeader);
 
   const imagePolicy = getReadCachePolicy(
     resolveTokenMode(c),
@@ -372,7 +375,16 @@ publicReadsApp.get('/img/:key', requireMediaTicketOrFallthrough(), requireFollow
         404,
       );
     }
-    const obj = await c.env.HAILUO_IMAGE_R2.get(key).catch(() => null);
+    const r2Range = parsedRange
+      ? parsedRange.kind === 'suffix'
+        ? { suffix: parsedRange.suffix }
+        : parsedRange.length !== undefined
+          ? { offset: parsedRange.offset, length: parsedRange.length }
+          : { offset: parsedRange.offset }
+      : undefined;
+    const obj = await c.env.HAILUO_IMAGE_R2.get(key, r2Range ? { range: r2Range } : undefined).catch(
+      () => null,
+    );
     if (!obj) {
       return c.json(
         { ok: false, error_code: 'IMAGE_NOT_FOUND', message: '图片不存在' },
@@ -380,8 +392,28 @@ publicReadsApp.get('/img/:key', requireMediaTicketOrFallthrough(), requireFollow
       );
     }
     const contentType = obj.httpMetadata?.contentType ?? 'application/octet-stream';
-    const headers = new Headers({ 'Content-Type': contentType });
+    const headers = new Headers({ 'Content-Type': contentType, 'Accept-Ranges': 'bytes' });
     applyCachePolicy(headers, imagePolicy);
+    if (parsedRange) {
+      const size = obj.size;
+      const offset =
+        parsedRange.kind === 'suffix'
+          ? Math.max(0, size - parsedRange.suffix)
+          : parsedRange.offset;
+      if (offset >= size) {
+        return new Response(null, {
+          status: 416,
+          headers: { 'Content-Range': `bytes */${size}`, 'Cache-Control': 'no-store' },
+        });
+      }
+      const length =
+        parsedRange.kind === 'suffix'
+          ? size - offset
+          : Math.min(parsedRange.length ?? size - offset, size - offset);
+      headers.set('Content-Range', `bytes ${offset}-${offset + length - 1}/${size}`);
+      headers.set('Content-Length', String(length));
+      return new Response(obj.body, { status: 206, headers });
+    }
     return new Response(obj.body, { headers });
   }
 
@@ -413,7 +445,7 @@ publicReadsApp.get('/img/:key', requireMediaTicketOrFallthrough(), requireFollow
 
     let upstream: Response;
     try {
-      upstream = await fetchFilebaseObject(filebaseConfig, objectKey);
+      upstream = await fetchFilebaseObject(filebaseConfig, objectKey, rangeHeader);
     } catch (err) {
       console.error('[worker-b/img] Filebase 上游请求失败', err);
       return c.json(
@@ -422,6 +454,9 @@ publicReadsApp.get('/img/:key', requireMediaTicketOrFallthrough(), requireFollow
       );
     }
 
+    if (upstream.status === 416) {
+      return new Response(null, { status: 416, headers: pickSafeUpstreamHeaders(upstream.headers) });
+    }
     if (upstream.status === 404 || upstream.status === 403) {
       return c.json(
         { ok: false, error_code: 'IMAGE_NOT_FOUND', message: '图片不存在' },
@@ -439,7 +474,7 @@ publicReadsApp.get('/img/:key', requireMediaTicketOrFallthrough(), requireFollow
 
     const headers = pickSafeUpstreamHeaders(upstream.headers);
     applyCachePolicy(headers, imagePolicy);
-    return new Response(upstream.body, { status: 200, headers });
+    return new Response(upstream.body, { status: upstream.status === 206 ? 206 : 200, headers });
   }
 
   if (key.startsWith('b2:')) {
@@ -470,7 +505,7 @@ publicReadsApp.get('/img/:key', requireMediaTicketOrFallthrough(), requireFollow
 
     let upstream: Response;
     try {
-      upstream = await fetchB2Object(b2Config, objectKey);
+      upstream = await fetchB2Object(b2Config, objectKey, rangeHeader);
     } catch (err) {
       console.error('[worker-b/img] B2 上游请求失败', err);
       return c.json(
@@ -479,6 +514,9 @@ publicReadsApp.get('/img/:key', requireMediaTicketOrFallthrough(), requireFollow
       );
     }
 
+    if (upstream.status === 416) {
+      return new Response(null, { status: 416, headers: pickSafeUpstreamHeaders(upstream.headers) });
+    }
     if (upstream.status === 404 || upstream.status === 403) {
       return c.json(
         { ok: false, error_code: 'IMAGE_NOT_FOUND', message: '图片不存在' },
@@ -496,7 +534,7 @@ publicReadsApp.get('/img/:key', requireMediaTicketOrFallthrough(), requireFollow
 
     const headers = pickSafeUpstreamHeaders(upstream.headers);
     applyCachePolicy(headers, imagePolicy);
-    return new Response(upstream.body, { status: 200, headers });
+    return new Response(upstream.body, { status: upstream.status === 206 ? 206 : 200, headers });
   }
 
   return c.json(

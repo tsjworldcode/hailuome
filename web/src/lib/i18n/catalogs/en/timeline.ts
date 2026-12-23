@@ -99,6 +99,7 @@ export default {
   postRepostSuccess: 'Reposted',
   postRepostedBy: '{handle} reposted',
   postShare: 'Share',
+  postVideoAria: 'Post video',
   rightRailAria: 'Sidebar',
   rightRailLocalBody: 'Recommendation preferences stay in this browser and only adjust your feed order.',
   rightRailLocalTitle: 'Local recommendations',

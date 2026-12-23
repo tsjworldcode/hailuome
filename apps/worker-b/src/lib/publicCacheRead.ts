@@ -36,6 +36,8 @@ export interface PostsLatestRow {
   content: string;
   sig: string;
   image_keys: string;
+  /** VIDEO-1：posts.video_keys JSON（旧缓存行可能缺省） */
+  video_keys?: string;
   created_at: string;
   /** M9-1：默认 original；转发帖为 repost */
   post_kind?: string;

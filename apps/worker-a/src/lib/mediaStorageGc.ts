@@ -139,9 +139,16 @@ async function isR2ObjectReferencedByActivePost(env: Env, objectKey: string): Pr
     const row = await db
       .prepare(
         `SELECT 1
-           FROM posts, json_each(posts.image_keys) AS je
-          WHERE posts.deleted_at IS NULL
-            AND je.value = ?
+           FROM (
+             SELECT je.value AS value
+               FROM posts, json_each(posts.image_keys) AS je
+              WHERE posts.deleted_at IS NULL
+             UNION ALL
+             SELECT jv.value AS value
+               FROM posts, json_each(posts.video_keys) AS jv
+              WHERE posts.deleted_at IS NULL
+           )
+          WHERE value = ?
           LIMIT 1`,
       )
       .bind(objectKey)
@@ -457,9 +464,16 @@ async function isKvObjectReferenced(env: Env, objectKey: string): Promise<boolea
     const postHit = await contentDb
       .prepare(
         `SELECT 1
-           FROM posts, json_each(posts.image_keys) AS je
-          WHERE posts.deleted_at IS NULL
-            AND je.value = ?
+           FROM (
+             SELECT je.value AS value
+               FROM posts, json_each(posts.image_keys) AS je
+              WHERE posts.deleted_at IS NULL
+             UNION ALL
+             SELECT jv.value AS value
+               FROM posts, json_each(posts.video_keys) AS jv
+              WHERE posts.deleted_at IS NULL
+           )
+          WHERE value = ?
           LIMIT 1`,
       )
       .bind(objectKey)

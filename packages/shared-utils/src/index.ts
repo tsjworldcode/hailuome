@@ -49,6 +49,11 @@ export function generateId(prefix: string): string {
 }
 
 export { randomNonceHex } from './randomNonceHex';
+export {
+  parseByteRangeHeader,
+  pickSafeMediaHeaders,
+  type ParsedByteRange,
+} from './mediaRange';
 
 // ---- 时间工具 -----------------------------------------------
 

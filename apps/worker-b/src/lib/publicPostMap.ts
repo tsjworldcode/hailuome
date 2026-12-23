@@ -11,6 +11,8 @@ export interface PostRow {
   content: string;
   sig: string;
   image_keys: string;
+  /** VIDEO-1：posts.video_keys JSON（旧缓存行可能缺省） */
+  video_keys?: string;
   created_at: string;
   post_kind?: string;
   repost_of_node_url?: string | null;
@@ -41,6 +43,7 @@ export interface PublicPostItem {
   content: string;
   sig: string;
   image_urls: string[];
+  video_urls: string[];
   created_at: string;
   node_url?: string;
   post_id?: string;
@@ -102,6 +105,7 @@ export function localPostToPublicItem(post: PostRow, origin: string): PublicPost
     content: post.content,
     sig: post.sig,
     image_urls: parseImageKeys(post.image_keys).map((k) => `${origin}/img/${k}`),
+    video_urls: parseImageKeys(post.video_keys ?? '[]').map((k) => `${origin}/img/${k}`),
     created_at: post.created_at,
     ...(linkPreview ? { link_preview: linkPreview } : {}),
   };
@@ -142,6 +146,7 @@ export function feedRowToPublicItem(row: FeedRow, env: Env): PublicPostItem {
     content: row.content,
     sig: row.sig,
     image_urls: parseImageKeys(row.image_urls),
+    video_urls: [],
     created_at: row.created_at,
     ...(linkPreview ? { link_preview: linkPreview } : {}),
   };
@@ -162,6 +167,7 @@ export function officialFeedRowToPublicItem(row: FeedRow): PublicPostItem {
     content: row.content,
     sig: row.sig,
     image_urls: parseImageKeys(row.image_urls),
+    video_urls: [],
     created_at: row.created_at,
     ...(linkPreview ? { link_preview: linkPreview } : {}),
   };

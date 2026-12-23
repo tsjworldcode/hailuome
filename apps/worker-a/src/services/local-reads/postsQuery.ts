@@ -11,6 +11,7 @@ export interface PostRow {
   content: string;
   sig: string;
   image_keys: string;
+  video_keys?: string;
   created_at: string;
   deleted_at: string | null;
   post_kind?: string | null;
@@ -19,7 +20,7 @@ export interface PostRow {
   repost_of_author_handle?: string | null;
 }
 
-const LOCAL_POSTS_SELECT = `id, content, sig, image_keys, created_at, deleted_at,
+const LOCAL_POSTS_SELECT = `id, content, sig, image_keys, video_keys, created_at, deleted_at,
   post_kind, repost_of_node_url, repost_of_post_id, repost_of_author_handle`;
 
 /** 解析 image_keys JSON 字符串，失败时回落空数组 */
@@ -39,6 +40,7 @@ export function mapLocalPostItem(row: PostRow, linkPreview?: LinkPreview | null)
     content: row.content,
     sig: row.sig,
     image_keys: parseImageKeys(row.image_keys),
+    video_keys: parseImageKeys(row.video_keys ?? '[]'),
     created_at: row.created_at,
     deleted_at: row.deleted_at,
     ...(linkPreview ? { link_preview: linkPreview } : {}),

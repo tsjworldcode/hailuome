@@ -111,6 +111,7 @@ export function PostCard({
   }, []);
 
   const images = rewriteImageUrlsForBrowser(item.image_urls);
+  const videos = rewriteImageUrlsForBrowser(item.video_urls ?? []);
   const extraCount = images.length > 4 ? images.length - 4 : 0;
   const visibleImages = images.slice(0, 4);
   const gridCols = visibleImages.length <= 1 ? 'grid-cols-1' : 'grid-cols-2';
@@ -391,6 +392,20 @@ export function PostCard({
           {/* LINK-PREVIEW-1：正文下方链接预览卡片（只显示域名 + 标题 + 描述；编辑中不展示） */}
           {!isRepostCard && !editing && <LinkPreviewCard preview={item.link_preview} />}
 
+          {/* VIDEO-1：帖子视频（单帖最多 1 个；controls + playsinline，支持 Range 拖动） */}
+          {!isRepostCard && videos.length > 0 && (
+            <div class="mt-3 overflow-hidden rounded-2xl bg-black ring-1 ring-[#eff3f4] dark:ring-[#2f3336]">
+              <video
+                src={videos[0]}
+                controls
+                playsinline
+                preload="metadata"
+                aria-label={t('postVideoAria')}
+                class="max-h-[510px] w-full object-contain"
+              />
+            </div>
+          )}
+
           {!isRepostCard && visibleImages.length > 0 && (
             <div
               class={`mt-3 grid gap-0.5 overflow-hidden rounded-2xl ring-1 ring-[#eff3f4] dark:ring-[#2f3336] ${gridCols} ${
@@ -452,6 +467,18 @@ export function PostCard({
                     class="mt-2 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-900 dark:text-zinc-50"
                   />
                   <LinkPreviewCard preview={originPost.link_preview} />
+                  {(originPost.video_urls?.length ?? 0) > 0 && (
+                    <div class="mt-2 overflow-hidden rounded-2xl bg-black ring-1 ring-[#eff3f4] dark:ring-[#2f3336]">
+                      <video
+                        src={rewriteImageUrlsForBrowser(originPost.video_urls ?? [])[0]}
+                        controls
+                        playsinline
+                        preload="metadata"
+                        aria-label={t('postVideoAria')}
+                        class="max-h-[510px] w-full object-contain"
+                      />
+                    </div>
+                  )}
                   {originPost.image_urls.length > 0 && (
                     <div
                       class={`mt-2 grid gap-0.5 overflow-hidden rounded-2xl ring-1 ring-[#eff3f4] dark:ring-[#2f3336] ${

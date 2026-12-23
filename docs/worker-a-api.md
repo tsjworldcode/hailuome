@@ -2168,11 +2168,14 @@ Worker A 使用节点 `ED25519_PRIVATE_KEY` 对 `<url_change_id>.<nonce>` 代为
 ```json
 {
   "content": "帖子内容，最多 500 字符",
-  "images": []
+  "images": [],
+  "videos": []
 }
 ```
 
 > `content` 只去掉末尾空白并统一换行为 LF，保留行首缩进（如首行 6 个空格）。
+>
+> **VIDEO-1（视频发帖，站主自用）**：`videos` 为媒体 key 数组，最多 1 个，仅接受 `r2:img_*` / `b2:img_*` / `filebase:img_*`（**禁止 KV**）；与 `images` 互斥（图片与视频不能混发）。前端限制 MP4 / WebM、≤ 25 MB、≤ 60 秒；服务端强制格式/大小/存储前缀。视频媒体 key 存 `posts.video_keys`，公开读层下发 `video_urls`；视频只在 R2 / B2 / Filebase 可用时才能上传。
 
 **响应**：
 ```json
@@ -2184,6 +2187,7 @@ Worker A 使用节点 `ED25519_PRIVATE_KEY` 对 `<url_change_id>.<nonce>` 代为
     "sig": "<ed25519签名>",
     "created_at": "2026-01-01T00:00:00.000Z",
     "image_urls": ["https://alice-worker-b.workers.dev/img/xxx"],
+    "video_urls": [],
     "link_preview": {
       "url": "https://example.com/news",
       "title": "页面标题",
@@ -2204,6 +2208,9 @@ Worker A 使用节点 `ED25519_PRIVATE_KEY` 对 `<url_change_id>.<nonce>` 代为
 
 **错误码**：
 - `CONTENT_TOO_LONG`（400）：内容超过 500 字符
+- `VIDEO_LIMIT_EXCEEDED`（400）：视频超过 1 个
+- `VIDEO_KEY_INVALID`（400）：视频 key 非 R2/B2/Filebase 前缀（KV 视频被拒）
+- `MEDIA_CONFLICT`（400）：图片与视频同时提交
 - `UNAUTHORIZED`（401）：未登录
 
 ---
@@ -2552,6 +2559,8 @@ Filebase S3 兼容 endpoint 默认 `https://s3.filebase.io`；region 默认 `aut
 上传媒体文件。`mode=router` 时按 D1 `write_priority`（云存储配置先后）选库；`mode=manual` 时先 `images_storage`，满额可溢出到链上其它库。
 
 > M2-5 新增；M5-B2 起 B2 配置来自 D1/Web 设置；M5-FB 起 Filebase 对称支持 `filebase:img_*` 前缀。
+>
+> **VIDEO-1 视频上传**：`Content-Type: video/mp4` 或 `video/webm`，≤ **25 MB**，必须带 `Content-Length`；后端**强制**按 **R2 → Backblaze B2 → Filebase** 顺序选择可用后端（忽略 KV 与自定义 write_priority），三者均未配置/不可用/已满时返回 `VIDEO_STORAGE_UNAVAILABLE`（507），绝不回落 KV。视频时长 ≤60 秒由前端校验。
 
 **JWT 鉴权**（仅站主调用）。
 
@@ -2587,6 +2596,10 @@ Filebase S3 兼容 endpoint 默认 `https://s3.filebase.io`；region 默认 `aut
 - `IMAGE_REQUIRED`（400）：请求体为空
 - `IMAGE_TOO_LARGE`（400）：超过 25 MB
 - `IMAGE_INVALID_TYPE`（400）：Content-Type 不是 `image/*`
+- `MEDIA_INVALID_TYPE`（400）：视频不是 MP4 / WebM
+- `MEDIA_TOO_LARGE`（400）：视频超过 25 MB
+- `MEDIA_LENGTH_REQUIRED`（411）：视频上传缺少 Content-Length
+- `VIDEO_STORAGE_UNAVAILABLE`（507）：R2 / B2 / Filebase 均不可用（视频不回落 KV）
 - `UNAUTHORIZED`（401）：未登录
 
 ---
@@ -2599,7 +2612,7 @@ Filebase S3 兼容 endpoint 默认 `https://s3.filebase.io`；region 默认 `aut
 
 **路径参数**：`key` 为 URL 编码的 internal key（`kv:img_*` / `r2:img_*` / `b2:img_*` / `filebase:img_*`）。
 
-**响应**：二进制流；`Cache-Control: private, no-store`。
+**响应**：二进制流；`Cache-Control: private, no-store`。支持 `Range` 单段请求（R2 原生 range；B2/Filebase 透传给上游），返回 `206 Partial Content` + `Content-Range` / `Accept-Ranges: bytes`，用于视频 seek。
 
 **错误码**：
 - `IMAGE_NOT_FOUND`（404）
@@ -2615,7 +2628,7 @@ Filebase S3 兼容 endpoint 默认 `https://s3.filebase.io`；region 默认 `aut
 
 删帖（软删除）。
 
-**副作用（M5-SR-P2）**：`waitUntil` 异步释放 `image_keys` 中已登记的公开媒体对象——删除底层存储（KV/R2/B2/Filebase）并对 `media_storage_usage` 执行 `decrementUsage`。仅对 router 上线后经 `POST /api/images` 登记进 `media_object_registry` 的对象生效；历史未登记对象跳过（用量可能仍高估）。
+**副作用（M5-SR-P2）**：`waitUntil` 异步释放 `image_keys` / `video_keys` 中已登记的公开媒体对象——删除底层存储（KV/R2/B2/Filebase）并对 `media_storage_usage` 执行 `decrementUsage`。仅对 router 上线后经 `POST /api/images` 登记进 `media_object_registry` 的对象生效；历史未登记对象跳过（用量可能仍高估）。
 
 **响应**：`{ "ok": true }`
 
@@ -2639,7 +2652,7 @@ Filebase S3 兼容 endpoint 默认 `https://s3.filebase.io`；region 默认 `aut
 - 用同一 `id` + 原 `created_at` + 新正文重新做 Ed25519 签名（远端 `verifyPost` 仍可通过）；
 - 更新 CONTENT_DB `posts.content` / `posts.sig`，置 dirty 并 `waitUntil` 刷新 `posts:latest` 与 `post:{id}` KV（Worker B 读层随之下发新正文）；
 - **LINK-PREVIEW-1**：按新正文重新解析链接预览（同 URL 复用已有记录，无链接 / 抓取失败清掉旧预览），响应 `data.link_preview` 同步返回；
-- 图片 `image_keys` 保持不变；不支持修改图片列表；
+- 图片 `image_keys` 与视频 `video_keys` 保持不变；不支持修改图片/视频列表；
 - 无编辑历史表；已同步到其它节点的旧副本需等该节点再次拉取后更新。
 
 **响应**：同 `POST /api/posts` 的 `data`

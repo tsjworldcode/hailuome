@@ -42,6 +42,8 @@ export interface PostItem {
   readonly content: string;
   readonly sig: string;
   readonly image_urls: readonly string[];
+  /** VIDEO-1：本节点视频 URL（每帖最多 1 个；与图片互斥） */
+  readonly video_urls?: readonly string[];
   readonly created_at: string;
   /** M9-1：原创 / 纯转发 */
   readonly post_kind?: 'original' | 'repost';
@@ -65,6 +67,8 @@ export interface FeedItem {
   readonly content: string;
   readonly sig: string;
   readonly image_urls: readonly string[];
+  /** VIDEO-1：本节点视频 URL（每帖最多 1 个；与图片互斥） */
+  readonly video_urls?: readonly string[];
   readonly created_at: string;
   /** M9-1-4：纯转发 */
   readonly post_kind?: 'original' | 'repost';

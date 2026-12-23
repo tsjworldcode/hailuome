@@ -190,11 +190,14 @@ export async function buildImageManifest(env: Env): Promise<NodeExportImageManif
   const identityDb = resolveIdentityDb(env);
 
   const posts = await contentDb
-    .prepare(`SELECT image_keys FROM posts WHERE deleted_at IS NULL LIMIT ?`)
+    .prepare(`SELECT image_keys, video_keys FROM posts WHERE deleted_at IS NULL LIMIT ?`)
     .bind(NODE_EXPORT_MAX_ROWS_PER_TABLE)
-    .all<{ image_keys: string }>();
+    .all<{ image_keys: string; video_keys?: string }>();
   for (const row of posts.results ?? []) {
     for (const key of parseImageKeys(row.image_keys)) {
+      addManifestKey(map, key, 'posts');
+    }
+    for (const key of parseImageKeys(row.video_keys ?? '[]')) {
       addManifestKey(map, key, 'posts');
     }
   }

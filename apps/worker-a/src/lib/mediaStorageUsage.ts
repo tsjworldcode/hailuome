@@ -1044,6 +1044,23 @@ const MESSAGING_CLOUD_BACKENDS: readonly ('filebase' | 'b2' | 'r2')[] = [
 ];
 
 /**
+ * VIDEO-1：视频上传固定走对象存储，优先级 R2 → B2 → Filebase，禁止回落 KV。
+ * 三者都未配置/探针不 ok/额度已满时返回 null，由路由返回 VIDEO_STORAGE_UNAVAILABLE。
+ */
+export async function resolveVideoUploadBackend(
+  env: Env,
+  opts: { contentType: string; sizeBytes: number | null },
+): Promise<PickWriteBackendResult | null> {
+  await ensureKvAndR2UsageRowInitialized(env);
+  const order: readonly ('r2' | 'b2' | 'filebase')[] = ['r2', 'b2', 'filebase'];
+  for (const backend of order) {
+    const picked = await tryPickBackend(env, backend, opts);
+    if (picked) return picked;
+  }
+  return null;
+}
+
+/**
  * MM-2：群图上传专用 — 仅 filebase/b2/r2；**禁止** KV fallback。
  * 满额或 probe≠ok 时返回 null（路由层映射 GROUP_MEDIA_CLOUD_REQUIRED）。
  */

@@ -16,6 +16,13 @@ import {
   useOwnerCredentials,
 } from '../lib/useOwnerCredentials';
 import { initLanguage, t } from '../lib/i18n';
+import {
+  ACCEPTED_VIDEO_ACCEPT_ATTR,
+  MAX_VIDEO_BYTES,
+  MAX_VIDEO_DURATION_SEC,
+  isAcceptedVideoType,
+  probeVideoDuration,
+} from '../lib/videoUpload';
 
 // M7-3：发帖器（文字 + 图片）
 //
@@ -56,8 +63,16 @@ interface PreviewImage {
   readonly url: string;
 }
 
+interface PreviewVideo {
+  readonly id: string;
+  readonly file: File;
+  readonly url: string;
+  readonly durationSec: number;
+}
+
 const content = signal<string>('');
 const previews = signal<readonly PreviewImage[]>([]);
+const videoPreview = signal<PreviewVideo | null>(null);
 const submitting = signal<boolean>(false);
 const uploadProgress = signal<{ current: number; total: number } | null>(null);
 const errorMsg = signal<string | null>(null);
@@ -77,7 +92,8 @@ const canSubmit = computed(() => {
     !submitting.value &&
     len > 0 &&
     len <= MAX_CONTENT_LENGTH &&
-    previews.value.length <= MAX_IMAGE_COUNT
+    previews.value.length <= MAX_IMAGE_COUNT &&
+    !(previews.value.length > 0 && videoPreview.value)
   );
 });
 
@@ -154,6 +170,10 @@ function genPreviewId(): string {
 
 function addFiles(files: FileList | null): void {
   if (!files || files.length === 0) return;
+  if (videoPreview.value) {
+    errorMsg.value = t('composerVideoConflict');
+    return;
+  }
   const next: PreviewImage[] = [...previews.value];
   for (const file of Array.from(files)) {
     if (next.length >= MAX_IMAGE_COUNT) break;
@@ -180,9 +200,47 @@ function removePreview(id: string): void {
   previews.value = previews.value.filter((p) => p.id !== id);
 }
 
+async function addVideoFile(files: FileList | null): Promise<void> {
+  const file = files?.[0];
+  if (!file) return;
+  if (previews.value.length > 0 || videoPreview.value) {
+    errorMsg.value = t('composerVideoConflict');
+    return;
+  }
+  if (!isAcceptedVideoType(file.type)) {
+    errorMsg.value = t('composerVideoUnsupported', undefined, { type: file.type || t('composerUnknownFileType') });
+    return;
+  }
+  if (file.size > MAX_VIDEO_BYTES) {
+    errorMsg.value = t('composerVideoTooLarge', undefined, { name: file.name });
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const duration = await probeVideoDuration(url);
+    if (duration > MAX_VIDEO_DURATION_SEC + 0.5) {
+      URL.revokeObjectURL(url);
+      errorMsg.value = t('composerVideoTooLong');
+      return;
+    }
+    errorMsg.value = null;
+    videoPreview.value = { id: genPreviewId(), file, url, durationSec: duration };
+  } catch {
+    URL.revokeObjectURL(url);
+    errorMsg.value = t('composerVideoUnsupported', undefined, { type: file.type || t('composerUnknownFileType') });
+  }
+}
+
+function removeVideoPreview(): void {
+  const current = videoPreview.value;
+  if (current) URL.revokeObjectURL(current.url);
+  videoPreview.value = null;
+}
+
 function resetForm(): void {
   for (const p of previews.value) URL.revokeObjectURL(p.url);
   previews.value = [];
+  removeVideoPreview();
   content.value = '';
   errorMsg.value = null;
   draftRestoredHint.value = false;
@@ -250,21 +308,33 @@ async function handleSubmit(e: Event): Promise<void> {
 
   try {
     const imageKeys: string[] = [];
-    const total = previews.value.length;
-    for (let i = 0; i < total; i++) {
-      const pv = previews.value[i];
-      if (!pv) continue;
-      uploadProgress.value = { current: i + 1, total };
+    const videoKeys: string[] = [];
+    const video = videoPreview.value;
+    if (video) {
+      uploadProgress.value = { current: 1, total: 1 };
       const result = await client.uploadImage({
-        body: pv.file,
-        contentType: pv.file.type,
-        contentLength: pv.file.size,
+        body: video.file,
+        contentType: video.file.type,
+        contentLength: video.file.size,
       });
-      imageKeys.push(result.key);
+      videoKeys.push(result.key);
+    } else {
+      const total = previews.value.length;
+      for (let i = 0; i < total; i++) {
+        const pv = previews.value[i];
+        if (!pv) continue;
+        uploadProgress.value = { current: i + 1, total };
+        const result = await client.uploadImage({
+          body: pv.file,
+          contentType: pv.file.type,
+          contentLength: pv.file.size,
+        });
+        imageKeys.push(result.key);
+      }
     }
     uploadProgress.value = null;
 
-    await client.createPost({ content: normalized, images: imageKeys });
+    await client.createPost({ content: normalized, images: imageKeys, videos: videoKeys });
     successMsg.value = t('composerSuccess');
     resetForm();
     startCountdownRedirect();
@@ -427,6 +497,7 @@ export function Composer(): VNode {
           type="file"
           accept="image/*"
           multiple
+          disabled={Boolean(videoPreview.value)}
           onChange={(e) => {
             const inputEl = e.currentTarget as HTMLInputElement;
             addFiles(inputEl.files);
@@ -462,11 +533,52 @@ export function Composer(): VNode {
         )}
       </section>
 
+      {/* ── 视频选择 + 预览（VIDEO-1：与图片互斥，单帖最多 1 个） ───────── */}
+      <section class="border-b border-[#eff3f4] py-4 dark:border-[#2f3336]">
+        <label class="text-[15px] font-bold text-zinc-950 dark:text-zinc-50" for="composer-video">
+          {t('composerVideoLabel')}
+        </label>
+        <input
+          id="composer-video"
+          type="file"
+          accept={ACCEPTED_VIDEO_ACCEPT_ATTR}
+          disabled={previews.value.length > 0 || Boolean(videoPreview.value)}
+          onChange={(e) => {
+            const inputEl = e.currentTarget as HTMLInputElement;
+            void addVideoFile(inputEl.files);
+            inputEl.value = '';
+          }}
+          class="mt-2 block w-full text-sm text-slate-700 file:mr-3 file:rounded-full file:border-0 file:bg-sky-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-sky-700 hover:file:bg-sky-100 disabled:opacity-50 dark:text-zinc-300 dark:file:bg-sky-500/10 dark:file:text-sky-300 dark:hover:file:bg-sky-500/20"
+        />
+        {videoPreview.value && (
+          <div class="relative mt-3 overflow-hidden rounded-xl bg-black ring-1 ring-[#eff3f4] dark:ring-[#2f3336]">
+            <video
+              src={videoPreview.value.url}
+              controls
+              playsinline
+              preload="metadata"
+              aria-label={t('composerVideoAlt', undefined, { name: videoPreview.value.file.name })}
+              class="max-h-72 w-full object-contain"
+            />
+            <button
+              type="button"
+              aria-label={t('composerRemoveVideo', undefined, { name: videoPreview.value.file.name })}
+              onClick={removeVideoPreview}
+              class="absolute right-2 top-2 rounded-full bg-slate-900/70 px-2 py-0.5 text-xs font-medium text-white hover:bg-slate-900"
+            >
+              {t('postDelete')}
+            </button>
+          </div>
+        )}
+      </section>
+
       {/* ── 提交 ─────────────────────────────────────────────────────── */}
       <div class="flex items-center justify-between py-4">
         <span class="text-xs text-zinc-500 dark:text-zinc-400">
           {uploadProgress.value
-            ? t('composerUploading', undefined, { current: uploadProgress.value.current, total: uploadProgress.value.total })
+            ? (videoPreview.value
+                ? t('composerUploadingVideo')
+                : t('composerUploading', undefined, { current: uploadProgress.value.current, total: uploadProgress.value.total }))
             : submitting.value
               ? t('composerPublishing')
               : ''}

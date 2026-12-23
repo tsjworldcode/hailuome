@@ -55,9 +55,9 @@ postsApp.post('/', (c) =>
   span.setAttribute('http.method', 'POST');
   span.setAttribute('http.route', '/api/posts');
   // 解析请求体（JSON）
-  let body: { content?: unknown; images?: unknown };
+  let body: { content?: unknown; images?: unknown; videos?: unknown };
   try {
-    body = await c.req.json() as { content?: unknown; images?: unknown };
+    body = await c.req.json() as { content?: unknown; images?: unknown; videos?: unknown };
   } catch {
     return c.json(
       { ok: false, error_code: 'INVALID_BODY', message: '请求体必须为 JSON' },
@@ -97,6 +97,32 @@ postsApp.post('/', (c) =>
     imageKeys.push(k);
   }
 
+  // VIDEO-1：每帖最多 1 个视频、与图片互斥；视频只允许 R2/B2/Filebase，禁止 KV
+  const ALLOWED_VIDEO_PREFIXES = ['r2:img_', 'b2:img_', 'filebase:img_'] as const;
+  const rawVideos = Array.isArray(body.videos) ? body.videos : [];
+  if (rawVideos.length > 1) {
+    return c.json(
+      { ok: false, error_code: 'VIDEO_LIMIT_EXCEEDED', message: '每条帖子最多只能包含 1 个视频' },
+      400,
+    );
+  }
+  const videoKeys: string[] = [];
+  for (const k of rawVideos) {
+    if (typeof k !== 'string' || !ALLOWED_VIDEO_PREFIXES.some((p) => k.startsWith(p))) {
+      return c.json(
+        { ok: false, error_code: 'VIDEO_KEY_INVALID', message: `无效的视频 key：${String(k)}` },
+        400,
+      );
+    }
+    videoKeys.push(k);
+  }
+  if (imageKeys.length > 0 && videoKeys.length > 0) {
+    return c.json(
+      { ok: false, error_code: 'MEDIA_CONFLICT', message: '图片与视频不能混发，请二选一' },
+      400,
+    );
+  }
+
   // 生成帖子 ID 和时间戳
   const id = generateId('post');
   const createdAt = nowISO();
@@ -128,10 +154,10 @@ postsApp.post('/', (c) =>
   try {
     await contentDb
       .prepare(
-        `INSERT INTO posts (id, content, sig, image_keys, created_at)
-           VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO posts (id, content, sig, image_keys, video_keys, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
       )
-      .bind(id, content, sig, JSON.stringify(imageKeys), createdAt)
+      .bind(id, content, sig, JSON.stringify(imageKeys), JSON.stringify(videoKeys), createdAt)
       .run();
   } catch (err) {
     console.error('[posts] D1 INSERT posts 失败', err);
@@ -163,6 +189,7 @@ postsApp.post('/', (c) =>
     content,
     sig,
     image_keys: JSON.stringify(imageKeys),
+    video_keys: JSON.stringify(videoKeys),
     created_at: createdAt,
     link_preview: linkPreview,
   };
@@ -177,9 +204,10 @@ postsApp.post('/', (c) =>
     ]),
   );
 
-  // image_urls：将 image_keys 转换为 Worker B 访问 URL（/img/:key）；基址读 D1 SSOT
+  // image_urls / video_urls：将 key 转换为 Worker B 访问 URL（/img/:key）；基址读 D1 SSOT
   const publicBase = await resolveLocalPublicBaseUrl(c.env);
   const imageUrls = imageKeys.map((k) => `${publicBase}/img/${k}`);
+  const videoUrls = videoKeys.map((k) => `${publicBase}/img/${k}`);
 
   writeCounter(c.env, 'post.create.success');
   return c.json({
@@ -190,6 +218,7 @@ postsApp.post('/', (c) =>
       sig,
       created_at: createdAt,
       image_urls: imageUrls,
+      video_urls: videoUrls,
       link_preview: linkPreview,
     },
   });
@@ -326,6 +355,7 @@ postsApp.post('/repost', async (c) => {
     created_at: createdAt,
     content: '',
     image_keys: '[]',
+    video_keys: '[]',
     post_kind: 'repost' as const,
     repost_of_node_url: normalizedOrigin,
     repost_of_post_id: originPostId,
@@ -398,7 +428,7 @@ postsApp.patch('/:id', (c) =>
     const identityDb = resolveIdentityDb(c.env);
     const row = await contentDb
       .prepare(
-        `SELECT id, content, sig, image_keys, created_at, post_kind
+        `SELECT id, content, sig, image_keys, video_keys, created_at, post_kind
            FROM posts WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
       )
       .bind(postId)
@@ -407,6 +437,7 @@ postsApp.patch('/:id', (c) =>
         content: string;
         sig: string;
         image_keys: string;
+        video_keys: string;
         created_at: string;
         post_kind: string | null;
       }>()
@@ -473,11 +504,13 @@ postsApp.patch('/:id', (c) =>
     }
 
     const imageKeys = parsePostImageKeys(row.image_keys);
+    const videoKeys = parsePostImageKeys(row.video_keys ?? '[]');
     const updatedPost = {
       id: postId,
       content,
       sig,
       image_keys: JSON.stringify(imageKeys),
+      video_keys: JSON.stringify(videoKeys),
       created_at: row.created_at,
       link_preview: linkPreview,
     };
@@ -494,6 +527,7 @@ postsApp.patch('/:id', (c) =>
 
     const publicBase = await resolveLocalPublicBaseUrl(c.env);
     const imageUrls = imageKeys.map((k) => `${publicBase}/img/${k}`);
+    const videoUrls = videoKeys.map((k) => `${publicBase}/img/${k}`);
     writeCounter(c.env, 'post.update.success');
     return c.json({
       ok: true,
@@ -503,6 +537,7 @@ postsApp.patch('/:id', (c) =>
         sig,
         created_at: row.created_at,
         image_urls: imageUrls,
+        video_urls: videoUrls,
         link_preview: linkPreview,
       },
     });
@@ -525,10 +560,10 @@ postsApp.delete('/:id', (c) =>
   const identityDb = resolveIdentityDb(c.env);
   const row = await contentDb
     .prepare(
-      `SELECT id, image_keys FROM posts WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
+      `SELECT id, image_keys, video_keys FROM posts WHERE id = ? AND deleted_at IS NULL LIMIT 1`,
     )
     .bind(postId)
-    .first<{ id: string; image_keys: string }>()
+    .first<{ id: string; image_keys: string; video_keys: string }>()
     .catch(() => null);
 
   if (!row) {
@@ -567,6 +602,8 @@ postsApp.delete('/:id', (c) =>
   }
 
   const imageKeys = parsePostImageKeys(row.image_keys);
+  const videoKeys = parsePostImageKeys(row.video_keys ?? '[]');
+  const mediaKeys = [...imageKeys, ...videoKeys];
 
   c.executionCtx.waitUntil(
     Promise.all([
@@ -576,7 +613,7 @@ postsApp.delete('/:id', (c) =>
         force: !dirtyOk,
         priority: 'security',
       }),
-      imageKeys.length > 0 ? releasePostImageKeys(c.env, imageKeys) : Promise.resolve(),
+      mediaKeys.length > 0 ? releasePostImageKeys(c.env, mediaKeys) : Promise.resolve(),
       // M34-OPT-1：删单帖独立 key post:{id}，Worker B O(1) 读取时返回 404
       deletePostIndividual(c.env, postId).catch((err) => {
         console.error('[posts] waitUntil 删除 post:{} KV 失败', err);

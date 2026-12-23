@@ -2,8 +2,15 @@
 import type { VNode } from 'preact';
 import { signal, computed } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
-import { Image as ImageIcon, X } from 'lucide-preact';
+import { Image as ImageIcon, Video as VideoIcon, X } from 'lucide-preact';
 import { getOwnerJwt, resolveWorkerAUrl } from '../lib/auth';
+import {
+  ACCEPTED_VIDEO_ACCEPT_ATTR,
+  MAX_VIDEO_BYTES,
+  MAX_VIDEO_DURATION_SEC,
+  isAcceptedVideoType,
+  probeVideoDuration,
+} from '../lib/videoUpload';
 import { clearOwnerSessionForLogin } from '../lib/ownerSession';
 import { createWorkerAClient } from '../lib/workerA';
 import { ApiError, getErrorMessage } from '../lib/errors';
@@ -48,10 +55,18 @@ interface PreviewImage {
   readonly url: string;
 }
 
+interface PreviewVideo {
+  readonly id: string;
+  readonly file: File;
+  readonly url: string;
+  readonly durationSec: number;
+}
+
 // 模块级 signals（与 Composer.tsx 同源理由：Astro 单页面单 island，避免重渲染态丢）
 // 命名加 `ic` 前缀以与 Composer.tsx 完整发帖器的同名 signals 隔离，避免两组件同页时串扰
 const icContent = signal<string>('');
 const icPreviews = signal<readonly PreviewImage[]>([]);
+const icVideoPreview = signal<PreviewVideo | null>(null);
 const icSubmitting = signal<boolean>(false);
 const icUploadProgress = signal<{ current: number; total: number } | null>(null);
 const icErrorMsg = signal<string | null>(null);
@@ -129,7 +144,8 @@ const icCanSubmit = computed(() => {
     !icSubmitting.value &&
     len > 0 &&
     len <= MAX_CONTENT_LENGTH &&
-    icPreviews.value.length <= MAX_IMAGE_COUNT
+    icPreviews.value.length <= MAX_IMAGE_COUNT &&
+    !(icPreviews.value.length > 0 && icVideoPreview.value)
   );
 });
 
@@ -146,6 +162,10 @@ function genPreviewId(): string {
 
 function addFiles(files: FileList | null): void {
   if (!files || files.length === 0) return;
+  if (icVideoPreview.value) {
+    icErrorMsg.value = t('composerVideoConflict');
+    return;
+  }
   const next: PreviewImage[] = [...icPreviews.value];
   for (const file of Array.from(files)) {
     if (next.length >= MAX_IMAGE_COUNT) break;
@@ -168,9 +188,52 @@ function removePreview(id: string): void {
   icPreviews.value = icPreviews.value.filter((p) => p.id !== id);
 }
 
+async function addVideoFile(files: FileList | null): Promise<void> {
+  const file = files?.[0];
+  if (!file) return;
+  if (icPreviews.value.length > 0 || icVideoPreview.value) {
+    icErrorMsg.value = t('composerVideoConflict');
+    return;
+  }
+  if (!isAcceptedVideoType(file.type)) {
+    icErrorMsg.value = t('composerVideoUnsupported', undefined, { type: file.type || t('composerUnknownFileType') });
+    return;
+  }
+  if (file.size > MAX_VIDEO_BYTES) {
+    icErrorMsg.value = t('composerVideoTooLarge', undefined, { name: file.name });
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const duration = await probeVideoDuration(url);
+    if (duration > MAX_VIDEO_DURATION_SEC + 0.5) {
+      URL.revokeObjectURL(url);
+      icErrorMsg.value = t('composerVideoTooLong');
+      return;
+    }
+    icErrorMsg.value = null;
+    icVideoPreview.value = {
+      id: genPreviewId(),
+      file,
+      url,
+      durationSec: duration,
+    };
+  } catch {
+    URL.revokeObjectURL(url);
+    icErrorMsg.value = t('composerVideoUnsupported', undefined, { type: file.type || t('composerUnknownFileType') });
+  }
+}
+
+function removeVideoPreview(): void {
+  const current = icVideoPreview.value;
+  if (current) URL.revokeObjectURL(current.url);
+  icVideoPreview.value = null;
+}
+
 function resetForm(): void {
   for (const p of icPreviews.value) URL.revokeObjectURL(p.url);
   icPreviews.value = [];
+  removeVideoPreview();
   icContent.value = '';
   icErrorMsg.value = null;
   // M7-10 F-01：发帖成功后同步清除 IDB 上下文草稿，避免下次进入又被预填
@@ -230,21 +293,33 @@ async function handleSubmit(e: Event, onPosted?: () => void): Promise<void> {
 
   try {
     const imageKeys: string[] = [];
-    const total = icPreviews.value.length;
-    for (let i = 0; i < total; i++) {
-      const pv = icPreviews.value[i];
-      if (!pv) continue;
-      icUploadProgress.value = { current: i + 1, total };
+    const videoKeys: string[] = [];
+    const video = icVideoPreview.value;
+    if (video) {
+      icUploadProgress.value = { current: 1, total: 1 };
       const result = await client.uploadImage({
-        body: pv.file,
-        contentType: pv.file.type,
-        contentLength: pv.file.size,
+        body: video.file,
+        contentType: video.file.type,
+        contentLength: video.file.size,
       });
-      imageKeys.push(result.key);
+      videoKeys.push(result.key);
+    } else {
+      const total = icPreviews.value.length;
+      for (let i = 0; i < total; i++) {
+        const pv = icPreviews.value[i];
+        if (!pv) continue;
+        icUploadProgress.value = { current: i + 1, total };
+        const result = await client.uploadImage({
+          body: pv.file,
+          contentType: pv.file.type,
+          contentLength: pv.file.size,
+        });
+        imageKeys.push(result.key);
+      }
     }
     icUploadProgress.value = null;
 
-    await client.createPost({ content: normalized, images: imageKeys });
+    await client.createPost({ content: normalized, images: imageKeys, videos: videoKeys });
     resetForm();
     flashSuccess();
     if (onPosted) onPosted();
@@ -419,6 +494,28 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
             </ul>
           )}
 
+          {/* VIDEO-1：视频预览（单帖最多 1 个；与图片互斥） */}
+          {icVideoPreview.value && (
+            <div class="relative overflow-hidden rounded-xl bg-black ring-1 ring-[#eff3f4] dark:ring-[#2f3336]">
+              <video
+                src={icVideoPreview.value.url}
+                controls
+                playsinline
+                preload="metadata"
+                aria-label={t('composerVideoAlt', undefined, { name: icVideoPreview.value.file.name })}
+                class="max-h-64 w-full object-contain"
+              />
+              <button
+                type="button"
+                aria-label={t('composerRemoveVideo', undefined, { name: icVideoPreview.value.file.name })}
+                onClick={removeVideoPreview}
+                class="absolute right-1.5 top-1.5 rounded-full bg-zinc-900/75 p-1 text-white transition hover:bg-zinc-900"
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           {/* 错误提示（紧凑红字） */}
           {icErrorMsg.value && (
             <p
@@ -444,31 +541,63 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
           {/* 上传进度（紧凑灰字） */}
           {icUploadProgress.value && (
             <p class="text-xs text-zinc-500 dark:text-zinc-400">
-              {t('composerUploading', undefined, { current: icUploadProgress.value.current, total: icUploadProgress.value.total })}
+              {icVideoPreview.value || icPreviews.value.length === 0
+                ? t('composerUploadingVideo')
+                : t('composerUploading', undefined, { current: icUploadProgress.value.current, total: icUploadProgress.value.total })}
             </p>
           )}
 
-          {/* 操作行：左 ImagePlus / 中 字数计 / 右 发布按钮 */}
+          {/* 操作行：左 图片/视频 / 中 字数计 / 右 发布按钮 */}
           <div class="flex items-center justify-between border-t border-zinc-200/80 pt-3 dark:border-zinc-700/80">
-            <label
-              class="flex cursor-pointer items-center gap-1 rounded-full p-2 text-sky-600 transition-colors hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-500/10"
-              title={t('composerAddImage')}
-              aria-label={t('composerAddImage')}
-            >
-              <ImageIcon size={20} strokeWidth={2} aria-hidden="true" />
-              <input
-                id="inline-composer-images"
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={(e) => {
-                  const inputEl = e.currentTarget as HTMLInputElement;
-                  addFiles(inputEl.files);
-                  inputEl.value = '';
-                }}
-                class="hidden"
-              />
-            </label>
+            <div class="flex items-center gap-1">
+              <label
+                class={`flex items-center gap-1 rounded-full p-2 text-sky-600 transition-colors dark:text-sky-400 ${
+                  icVideoPreview.value
+                    ? 'cursor-not-allowed opacity-40'
+                    : 'cursor-pointer hover:bg-sky-50 dark:hover:bg-sky-500/10'
+                }`}
+                title={t('composerAddImage')}
+                aria-label={t('composerAddImage')}
+              >
+                <ImageIcon size={20} strokeWidth={2} aria-hidden="true" />
+                <input
+                  id="inline-composer-images"
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={Boolean(icVideoPreview.value)}
+                  onChange={(e) => {
+                    const inputEl = e.currentTarget as HTMLInputElement;
+                    addFiles(inputEl.files);
+                    inputEl.value = '';
+                  }}
+                  class="hidden"
+                />
+              </label>
+              <label
+                class={`flex items-center gap-1 rounded-full p-2 text-sky-600 transition-colors dark:text-sky-400 ${
+                  icPreviews.value.length > 0 || icVideoPreview.value
+                    ? 'cursor-not-allowed opacity-40'
+                    : 'cursor-pointer hover:bg-sky-50 dark:hover:bg-sky-500/10'
+                }`}
+                title={t('composerAddVideo')}
+                aria-label={t('composerAddVideo')}
+              >
+                <VideoIcon size={20} strokeWidth={2} aria-hidden="true" />
+                <input
+                  id="inline-composer-video"
+                  type="file"
+                  accept={ACCEPTED_VIDEO_ACCEPT_ATTR}
+                  disabled={icPreviews.value.length > 0 || Boolean(icVideoPreview.value)}
+                  onChange={(e) => {
+                    const inputEl = e.currentTarget as HTMLInputElement;
+                    void addVideoFile(inputEl.files);
+                    inputEl.value = '';
+                  }}
+                  class="hidden"
+                />
+              </label>
+            </div>
 
             <div class="flex items-center gap-3">
               <span class={`text-xs tabular-nums ${counterCls}`}>
