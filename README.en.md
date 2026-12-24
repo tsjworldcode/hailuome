@@ -89,7 +89,7 @@ A single Hailuome node creates and keeps the following resources in your Cloudfl
 | Resource | Node usage | Free account limit | Notes |
 |---|---|---|---|
 | D1 databases | **6** (`IDENTITY_DB` / `GOVERNANCE_DB` / `CONTENT_DB` / `DB_IMPORT` / `MESSAGING_DB` / `MESSAGING_SHARD_1`) | 10 / account | Uses **6/10**, leaving 4 database slots |
-| KV namespaces | **3** (`POSTS_CACHE_KV` / `IMAGE_KV` / `STATE_KV`) | — | Images use `IMAGE_KV` by default; R2 is optional and off by default |
+| KV namespaces | **3** (`POSTS_CACHE_KV` / `IMAGE_KV` / `STATE_KV`) | — | Images use `IMAGE_KV` by default; deployment auto-probes R2 — creates `hailuo-node-media-*` and binds `HAILUO_IMAGE_R2` when possible, otherwise skips and continues with KV (`SKIP_R2=1` opts out) |
 | Workers | **2** (Worker A private write layer + Worker B public read layer) | — | A `workers.dev` subdomain is registered automatically if the account has none |
 | Pages | **1 project** (web frontend) | — | Static frontend hosting |
 | Cron triggers | **1** (Worker A: `* * * * *`) | 5 / account | Uses **1/5**, leaving 4 trigger slots |
@@ -107,7 +107,7 @@ A single Hailuome node creates and keeps the following resources in your Cloudfl
 
 - A **GitHub account** (fork this repository)
 - A **Cloudflare account** (Free Tier is enough; **use a fresh account with no other projects, or confirm at least 4 free D1 slots, at least 4 free Cron slots, and KV writes not consumed by other projects**; keep it separate from the official registry account to avoid shared quotas and permission boundaries)
-- A Cloudflare API Token with at least **Edit Cloudflare Workers**, **D1 Edit**, **Workers KV Storage Edit**, **Cloudflare Pages Edit**, and **Account Settings Read**. Add **Realtime Admin** if you want automatic TURN key creation, and **Workers R2 Storage Edit** if you want optional R2 media storage.
+- A Cloudflare API Token with at least **Edit Cloudflare Workers**, **D1 Edit**, **Workers KV Storage Edit**, **Cloudflare Pages Edit**, and **Account Settings Read**. Add **Realtime Admin** if you want automatic TURN key creation, and optionally **Workers R2 Storage Edit** — when granted, deployment automatically creates and binds the `hailuo-node-media-*` media bucket; without it deployment still succeeds (bucket creation is skipped and images continue using KV).
 
 ### Five steps
 
@@ -153,7 +153,7 @@ The following reflects Cloudflare's Free plan limits **checked in December 2026*
 | D1 | ~5,000,000 rows read/day, 100,000 rows written/day; ~5 GB total storage (account-level) |
 | KV | ~100,000 reads/day, 1,000 writes/day; ~1 GB total storage (account-level) |
 | Pages | Free static requests and bandwidth with limited builds |
-| R2 / TURN | Optional add-ons; usage beyond free allowances may incur charges. Basic deployment works without them |
+| R2 / TURN | Optional: deployment auto-probes and creates the R2 bucket (falls back to KV if skipped/failed); usage beyond free allowances may incur charges |
 
 **What a deployed node actually uses** (other projects in the same account share the same free limits):
 

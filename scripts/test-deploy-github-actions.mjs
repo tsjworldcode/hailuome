@@ -625,6 +625,10 @@ check(
   'README 开头介绍强调私信与群聊端到端加密（服务端只转发与存储密文）',
   /私信与群聊端到端加密/.test(readme) && /服务端只做转发与存储密文/.test(readme),
 );
+check(
+  'README 说明 R2 为部署期自动探测建桶（失败跳过继续 KV）而非默认关闭',
+  /自动探测 R2/.test(readme) && /hailuo-node-media-/.test(readme) && /探测\/建桶失败自动跳过/.test(readme),
+);
 const deployGuideDoc = readText('docs/部署指南.md');
 check(
   '部署指南 D1 占用口径统一为 6/10（不再写约 7/10）',

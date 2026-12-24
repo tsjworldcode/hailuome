@@ -90,7 +90,7 @@ flowchart LR
 | 资源 | 节点占用 | Free 账号上限 | 说明 |
 |---|---|---|---|
 | D1 物理库 | **6 个**（`IDENTITY_DB` / `GOVERNANCE_DB` / `CONTENT_DB` / `DB_IMPORT` / `MESSAGING_DB` / `MESSAGING_SHARD_1`） | 10 个/账号 | 节点占 **6/10**，只剩 4 个库位 |
-| KV namespace | **3 个**（`POSTS_CACHE_KV` / `IMAGE_KV` / `STATE_KV`） | — | 图片默认存 `IMAGE_KV`；R2 可选、默认关闭 |
+| KV namespace | **3 个**（`POSTS_CACHE_KV` / `IMAGE_KV` / `STATE_KV`） | — | 图片默认存 `IMAGE_KV`；部署时会自动探测 R2——能建桶就建 `hailuo-node-media-*` 并绑定 `HAILUO_IMAGE_R2`，探测/建桶失败自动跳过并继续用 KV（`SKIP_R2=1` 可显式跳过） |
 | Worker | **2 个**（Worker A 私密写层 + Worker B 公开读层） | — | 账号尚无 `workers.dev` 子域时会自动注册一个 |
 | Pages | **1 个项目**（Web 前端） | — | 前端静态托管 |
 | Cron 触发器 | **1 条**（Worker A：`* * * * *`） | 5 条/账号 | 节点占 **1/5**，只剩 4 条槽位 |
@@ -108,7 +108,7 @@ flowchart LR
 
 - 一个 **GitHub 账号**（Fork 本仓库）
 - 一个 **Cloudflare 账号**（Free Tier 即可；**建议使用不含其它项目的新账号，或确认剩余 D1 库位 ≥4、Cron 槽位 ≥4、KV 写入未被其它项目占用**；且必须与官方注册中心账号分开，避免共享免费额度与权限边界）
-- 一个 Cloudflare API Token：权限至少包含 **Edit Cloudflare Workers**、**D1 Edit**、**Workers KV Storage Edit**、**Cloudflare Pages Edit**、**Account Settings Read**；如需自动创建 TURN Key，再加 **Realtime Admin**（可选 R2 则加 **Workers R2 Storage Edit**）
+- 一个 Cloudflare API Token：权限至少包含 **Edit Cloudflare Workers**、**D1 Edit**、**Workers KV Storage Edit**、**Cloudflare Pages Edit**、**Account Settings Read**；如需自动创建 TURN Key，再加 **Realtime Admin**；可选再加 **Workers R2 Storage Edit**——有权限时部署脚本会自动创建并绑定 `hailuo-node-media-*` 媒体桶，没有权限也会正常部署（自动跳过建桶，图片继续走 KV）
 
 ### 五步部署
 
@@ -154,7 +154,7 @@ flowchart LR
 | D1 | 约 5,000,000 行读取/天、100,000 行写入/天；总存储约 5 GB（账号级） |
 | KV | 约 100,000 次读取/天、1,000 次写入/天；总存储约 1 GB（账号级） |
 | Pages | 静态请求与带宽免费额度；构建次数有限 |
-| R2 / TURN | 可选能力，超出免费额度可能产生费用；不启用不影响基础部署 |
+| R2 / TURN | 可选能力：R2 由部署脚本自动探测建桶（失败则跳过、图片继续走 KV）；超出免费额度可能产生费用 |
 
 **部署后本节点实际占用**（账号内其它项目会一起消耗同一套免费额度）：
 
