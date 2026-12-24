@@ -82,10 +82,31 @@ flowchart LR
 
 首次部署请使用 **GitHub Actions**：它会自动创建 D1 / KV / Pages，并部署 Worker A、Worker B 和前端。按钮式一键部署不会创建这些资源，首次部署会失败。
 
+### 账号资源清单与准备（部署前必读）
+
+单个海螺节点会在你的 Cloudflare 账号里创建并长期占用以下资源：
+
+| 资源 | 节点占用 | Free 账号上限 | 说明 |
+|---|---|---|---|
+| D1 物理库 | **6 个**（`IDENTITY_DB` / `GOVERNANCE_DB` / `CONTENT_DB` / `DB_IMPORT` / `MESSAGING_DB` / `MESSAGING_SHARD_1`） | 10 个/账号 | 节点占 **6/10**，只剩 4 个库位 |
+| KV namespace | **3 个**（`POSTS_CACHE_KV` / `IMAGE_KV` / `STATE_KV`） | — | 图片默认存 `IMAGE_KV`；R2 可选、默认关闭 |
+| Worker | **2 个**（Worker A 私密写层 + Worker B 公开读层） | — | 账号尚无 `workers.dev` 子域时会自动注册一个 |
+| Pages | **1 个项目**（Web 前端） | — | 前端静态托管 |
+| Cron 触发器 | **1 条**（Worker A：`* * * * *`） | 5 条/账号 | 节点占 **1/5**，只剩 4 条槽位 |
+
+> ⚠️ 以下是**账号级共享**配额，账号里已有的其它 Worker / D1 / KV / Pages / Cron 都会和本节点一起消耗：
+> - **D1 物理库 10 个/账号**：节点占 6 个，剩 **4 个**；
+> - **Cron 槽位 5 条/账号**：节点占 1 条，剩 **4 条**；
+> - **Workers 请求 100,000 次/天**（Worker A + Worker B + Pages Functions 合计）；
+> - **D1 行写 100,000 行/天、行读 5,000,000 行/天**（账号内全部 D1 合计）；
+> - **KV 写入 1,000 次/天**（账号内全部 KV 合计，是核心约束）。
+
+**建议使用不含其它项目的 Cloudflare 账号**（例如全新空账号）部署；如果复用已有账号，请先确认：**剩余 D1 库位 ≥4、Cron 槽位 ≥4、KV 写入未被其它项目占用**。官方注册中心（`hailuo-registry`）必须部署在**另一个** Cloudflare 账号，不要和本节点同账号。
+
 ### 你需要准备
 
 - 一个 **GitHub 账号**（Fork 本仓库）
-- 一个 **Cloudflare 账号**（Free Tier 即可；建议与官方注册中心账号分开，避免共享免费额度与权限边界）
+- 一个 **Cloudflare 账号**（Free Tier 即可；**建议使用不含其它项目的新账号，或确认剩余 D1 库位 ≥4、Cron 槽位 ≥4、KV 写入未被其它项目占用**；且必须与官方注册中心账号分开，避免共享免费额度与权限边界）
 - 一个 Cloudflare API Token：权限至少包含 **Edit Cloudflare Workers**、**D1 Edit**、**Workers KV Storage Edit**、**Cloudflare Pages Edit**、**Account Settings Read**；如需自动创建 TURN Key，再加 **Realtime Admin**（可选 R2 则加 **Workers R2 Storage Edit**）
 
 ### 五步部署
@@ -134,8 +155,18 @@ flowchart LR
 | Pages | 静态请求与带宽免费额度；构建次数有限 |
 | R2 / TURN | 可选能力，超出免费额度可能产生费用；不启用不影响基础部署 |
 
+**部署后本节点实际占用**（账号内其它项目会一起消耗同一套免费额度）：
+
+| 部署后占用 | 数量 | 免费上限与剩余 |
+|---|---|---|
+| D1 物理库 | **6 个** | 10 个/账号，剩 4 个库位 |
+| KV namespace | **3 个** | — |
+| Worker | **2 个**（Worker A + Worker B） | — |
+| Pages 项目 | **1 个** | — |
+| Cron 触发器 | **1 条**（Worker A） | 5 条/账号，剩 4 条槽位 |
+
 - 本项目按 Free Tier 设计：计数、限流、会话等**每次请求写入**的数据一律走 D1，避免消耗 KV 的 1,000 次/天写入额度。
-- 节点会占用多个 D1 数据库与 KV 命名空间；**建议一个节点独占一个 Cloudflare 账号**，不要与官方注册中心共用账号。
+- 节点部署后会占用 **6 个 D1 物理库**（占免费上限 10 个中的 6 个）、**3 个 KV 命名空间**、**2 个 Worker**、**1 个 Pages 项目**和 **1 条 Cron**（占 5 条槽位中的 1 条）；**建议使用不含其它项目的 Cloudflare 账号部署**。
 - 不要将本项目理解为“永久免费、无限量”；实际成本取决于节点活跃度、是否启用 R2 / TURN 等可选能力。
 
 ---

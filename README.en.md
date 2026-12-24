@@ -81,10 +81,31 @@ flowchart LR
 
 The first deployment must use **GitHub Actions**. It automatically creates D1 / KV / Pages resources and deploys Worker A, Worker B, and the frontend. Button-based one-click deploy templates do not create these resources and will fail on first run.
 
+### Account resources checklist (read before deploying)
+
+A single Hailuome node creates and keeps the following resources in your Cloudflare account:
+
+| Resource | Node usage | Free account limit | Notes |
+|---|---|---|---|
+| D1 databases | **6** (`IDENTITY_DB` / `GOVERNANCE_DB` / `CONTENT_DB` / `DB_IMPORT` / `MESSAGING_DB` / `MESSAGING_SHARD_1`) | 10 / account | Uses **6/10**, leaving 4 database slots |
+| KV namespaces | **3** (`POSTS_CACHE_KV` / `IMAGE_KV` / `STATE_KV`) | — | Images use `IMAGE_KV` by default; R2 is optional and off by default |
+| Workers | **2** (Worker A private write layer + Worker B public read layer) | — | A `workers.dev` subdomain is registered automatically if the account has none |
+| Pages | **1 project** (web frontend) | — | Static frontend hosting |
+| Cron triggers | **1** (Worker A: `* * * * *`) | 5 / account | Uses **1/5**, leaving 4 trigger slots |
+
+> ⚠️ The following quotas are **shared at the account level**. Any other Worker / D1 / KV / Pages / Cron projects already in the account consume them together with this node:
+> - **D1 databases: 10 / account** — the node uses 6, leaving **4**;
+> - **Cron triggers: 5 / account** — the node uses 1, leaving **4**;
+> - **Workers requests: 100,000 / day** (Worker A + Worker B + Pages Functions combined);
+> - **D1 rows written: 100,000 / day, rows read: 5,000,000 / day** (all D1 databases in the account combined);
+> - **KV writes: 1,000 / day** (all KV namespaces in the account combined; the main constraint).
+
+**Use a Cloudflare account with no other projects** (a fresh empty account is ideal). If you reuse an existing account, first confirm: **at least 4 free D1 database slots, at least 4 free Cron trigger slots, and KV writes not consumed by other projects**. The official registry (`hailuo-registry`) must be deployed in a **separate** Cloudflare account, never the same account as this node.
+
 ### Prerequisites
 
 - A **GitHub account** (fork this repository)
-- A **Cloudflare account** (Free Tier is enough; using a separate account from the official registry is recommended to avoid shared quotas and permission boundaries)
+- A **Cloudflare account** (Free Tier is enough; **use a fresh account with no other projects, or confirm at least 4 free D1 slots, at least 4 free Cron slots, and KV writes not consumed by other projects**; keep it separate from the official registry account to avoid shared quotas and permission boundaries)
 - A Cloudflare API Token with at least **Edit Cloudflare Workers**, **D1 Edit**, **Workers KV Storage Edit**, **Cloudflare Pages Edit**, and **Account Settings Read**. Add **Realtime Admin** if you want automatic TURN key creation, and **Workers R2 Storage Edit** if you want optional R2 media storage.
 
 ### Five steps
@@ -127,14 +148,24 @@ The following reflects Cloudflare's Free plan limits **checked in December 2026*
 
 | Resource | Free plan limits (daily unless noted) |
 |---|---|
-| Workers | ~100,000 requests/day; limited CPU time |
+| `Workers` | ~100,000 requests/day; limited CPU time |
 | D1 | ~5,000,000 rows read/day, 100,000 rows written/day; ~5 GB total storage (account-level) |
 | KV | ~100,000 reads/day, 1,000 writes/day; ~1 GB total storage (account-level) |
 | Pages | Free static requests and bandwidth with limited builds |
 | R2 / TURN | Optional add-ons; usage beyond free allowances may incur charges. Basic deployment works without them |
 
+**What a deployed node actually uses** (other projects in the same account share the same free limits):
+
+| Resource used after deployment | Amount | Free limit and remaining |
+|---|---|---|
+| D1 databases | **6** | 10 / account, 4 slots left |
+| KV namespaces | **3** | — |
+| Workers | **2** (Worker A + Worker B) | — |
+| Pages projects | **1** | — |
+| Cron triggers | **1** (Worker A) | 5 / account, 4 slots left |
+
 - The project is designed around the Free Tier: counters, rate limits, sessions, and other per-request writes use D1 instead of burning the 1,000/day KV write limit.
-- A node uses several D1 databases and KV namespaces. **Use one dedicated Cloudflare account per node**, not the same account as the official registry.
+- A node uses **6 D1 databases** (6 of the free limit of 10), **3 KV namespaces**, **2 Workers**, **1 Pages project**, and **1 Cron trigger** (1 of 5 slots). **Use a Cloudflare account with no other projects for deployment**.
 - Do not read this as "free forever" or "unlimited": actual cost depends on node activity and optional features such as R2 and TURN.
 
 ---

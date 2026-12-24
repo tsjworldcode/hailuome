@@ -605,6 +605,27 @@ if (existsSync(join(root, 'scripts/test-deploy-workers-builds.mjs'))) {
   // 公开仓允许换账号/换仓名（如 hailuome），这里只校验 Deploy 按钮的 URL 形态
   check('README 仍保留 Deploy 按钮 URL（legacy）', /deploy\.workers\.cloudflare\.com\/\?url=https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+&subdir=apps\/worker-a/.test(readme));
 }
+// 部署前资源清单：README（私仓与公开仓模板）必须写清账号占用与共享配额，避免用户把节点塞进已有项目的账号
+check(
+  'README 部署前含账号资源清单（6 D1 / 3 KV / 2 Worker / 1 Pages / 1 Cron）',
+  /账号资源清单与准备/.test(readme) &&
+    /6 个/.test(readme) &&
+    /3 个/.test(readme) &&
+    /2 个/.test(readme) &&
+    /1 条/.test(readme) &&
+    readme.includes('6/10') &&
+    readme.includes('1/5'),
+);
+check(
+  'README 写明建议空账号或确认剩余 D1 库位 ≥4、Cron 槽位 ≥4、KV 写入未被其它项目占用',
+  /建议使用不含其它项目的 Cloudflare 账号/.test(readme) &&
+    /剩余 D1 库位 ≥4、Cron 槽位 ≥4、KV 写入未被其它项目占用/.test(readme),
+);
+const deployGuideDoc = readText('docs/部署指南.md');
+check(
+  '部署指南 D1 占用口径统一为 6/10（不再写约 7/10）',
+  deployGuideDoc.includes('6/10') && !deployGuideDoc.includes('7/10'),
+);
 
 // ── gitignore / package.json ──────────────────────────────────────────────
 const gi = readText('.gitignore');
