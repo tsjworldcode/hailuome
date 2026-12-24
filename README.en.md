@@ -155,7 +155,8 @@ The following reflects Cloudflare's Free plan limits **checked in December 2026*
 | D1 | ~5,000,000 rows read/day, 100,000 rows written/day; ~5 GB total storage (account-level) |
 | KV | ~100,000 reads/day, 1,000 writes/day; ~1 GB total storage (account-level) |
 | Pages | Free static requests and bandwidth with limited builds |
-| R2 / TURN | R2: ~10 GB/month storage, deployment auto-probes and creates the bucket (falls back to KV if skipped/failed); TURN is optional; usage beyond free allowances may incur charges |
+| R2 | Optional media object storage: ~10 GB/month storage; deployment auto-probes and creates the bucket (falls back to KV if skipped/failed); overage is billed |
+| TURN | Optional voice call relay (Cloudflare Realtime TURN): relays audio only when 1:1 WebRTC voice calls cannot connect directly; auto-created when the deployment token includes **Realtime Admin**, otherwise skipped with STUN/host fallback; usage beyond free allowances may incur charges |
 
 **What a deployed node actually uses** (other projects in the same account share the same free limits):
 
@@ -187,6 +188,9 @@ Worker A is the private write layer with owner write access and signing keys. Ex
 
 **Does deployment cost money?**  
 Basic deployment targets Cloudflare's Free Tier, but you need your own GitHub and Cloudflare accounts and must stay within the free limits above. Optional R2 or TURN usage beyond free allowances may cost money.
+
+**What is TURN, and why was it grouped with R2?**  
+TURN is the WebRTC relay service from Cloudflare Realtime; it is used only for 1:1 voice calls when the two sides cannot connect directly. R2 is media object storage — they are unrelated. They were previously listed in the same row only because both are optional capabilities, and are now separate rows. Deployment auto-creates TURN when the token includes **Realtime Admin**; otherwise it is skipped and calls fall back to STUN/host without affecting deployment.
 
 **Are DMs and group chats really end-to-end encrypted?**  
 Message content is encrypted in the browser and the server only forwards and stores ciphertext. The project has not yet been independently audited; do not advertise it as "absolutely secure".

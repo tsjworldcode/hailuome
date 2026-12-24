@@ -632,6 +632,15 @@ check(
     /HAILUO_IMAGE_R2/.test(readme) &&
     /R2 存储约 10 GB\/月/.test(readme),
 );
+const readmeFreeTier = existsSync(join(root, 'scripts/publish-public/README.public.md'))
+  ? readText('scripts/publish-public/README.public.md')
+  : readme;
+check(
+  '公开 README 免费额度表把 TURN 独立成行并说明其用途（语音通话中继，非存储）',
+  /\| TURN \|/.test(readmeFreeTier) &&
+    /Cloudflare Realtime TURN/.test(readmeFreeTier) &&
+    /语音通话/.test(readmeFreeTier),
+);
 const deployGuideDoc = readText('docs/部署指南.md');
 check(
   '部署指南 D1 占用口径统一为 6/10（不再写约 7/10）',
