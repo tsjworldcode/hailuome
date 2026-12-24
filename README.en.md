@@ -89,17 +89,19 @@ A single Hailuome node creates and keeps the following resources in your Cloudfl
 | Resource | Node usage | Free account limit | Notes |
 |---|---|---|---|
 | D1 databases | **6** (`IDENTITY_DB` / `GOVERNANCE_DB` / `CONTENT_DB` / `DB_IMPORT` / `MESSAGING_DB` / `MESSAGING_SHARD_1`) | 10 / account | Uses **6/10**, leaving 4 database slots |
-| KV namespaces | **3** (`POSTS_CACHE_KV` / `IMAGE_KV` / `STATE_KV`) | — | Images use `IMAGE_KV` by default; deployment auto-probes R2 — creates `hailuo-node-media-*` and binds `HAILUO_IMAGE_R2` when possible, otherwise skips and continues with KV (`SKIP_R2=1` opts out) |
+| KV namespaces | **3** (`POSTS_CACHE_KV` / `IMAGE_KV` / `STATE_KV`) | — | Post cache, images (default), and node state |
+| R2 media bucket (optional) | **1** (`hailuo-node-media-{group}`) | ~10 GB/month storage | Deployment auto-probes: creates/reuses the bucket and binds `HAILUO_IMAGE_R2` when **Workers R2 Storage Edit** permission is available; skipped on failure/no permission and images continue using `IMAGE_KV` (`SKIP_R2=1` opts out) |
 | Workers | **2** (Worker A private write layer + Worker B public read layer) | — | A `workers.dev` subdomain is registered automatically if the account has none |
 | Pages | **1 project** (web frontend) | — | Static frontend hosting |
 | Cron triggers | **1** (Worker A: `* * * * *`) | 5 / account | Uses **1/5**, leaving 4 trigger slots |
 
-> ⚠️ The following quotas are **shared at the account level**. Any other Worker / D1 / KV / Pages / Cron projects already in the account consume them together with this node:
+> ⚠️ The following quotas are **shared at the account level**. Any other Worker / D1 / KV / R2 / Pages / Cron projects already in the account consume them together with this node:
 > - **D1 databases: 10 / account** — the node uses 6, leaving **4**;
 > - **Cron triggers: 5 / account** — the node uses 1, leaving **4**;
 > - **Workers requests: 100,000 / day** (Worker A + Worker B + Pages Functions combined);
 > - **D1 rows written: 100,000 / day, rows read: 5,000,000 / day** (all D1 databases in the account combined);
-> - **KV writes: 1,000 / day** (all KV namespaces in the account combined; the main constraint).
+> - **KV writes: 1,000 / day** (all KV namespaces in the account combined; the main constraint);
+> - **R2 storage: ~10 GB/month** (optional; counted when the R2 media bucket is used; overage is billed).
 
 **Use a Cloudflare account with no other projects** (a fresh empty account is ideal). If you reuse an existing account, first confirm: **at least 4 free D1 database slots, at least 4 free Cron trigger slots, and KV writes not consumed by other projects**. The official registry (`hailuo-registry`) must be deployed in a **separate** Cloudflare account, never the same account as this node.
 
@@ -153,7 +155,7 @@ The following reflects Cloudflare's Free plan limits **checked in December 2026*
 | D1 | ~5,000,000 rows read/day, 100,000 rows written/day; ~5 GB total storage (account-level) |
 | KV | ~100,000 reads/day, 1,000 writes/day; ~1 GB total storage (account-level) |
 | Pages | Free static requests and bandwidth with limited builds |
-| R2 / TURN | Optional: deployment auto-probes and creates the R2 bucket (falls back to KV if skipped/failed); usage beyond free allowances may incur charges |
+| R2 / TURN | R2: ~10 GB/month storage, deployment auto-probes and creates the bucket (falls back to KV if skipped/failed); TURN is optional; usage beyond free allowances may incur charges |
 
 **What a deployed node actually uses** (other projects in the same account share the same free limits):
 
@@ -161,12 +163,13 @@ The following reflects Cloudflare's Free plan limits **checked in December 2026*
 |---|---|---|
 | D1 databases | **6** | 10 / account, 4 slots left |
 | KV namespaces | **3** | — |
+| R2 media bucket (optional) | **1** (auto-probed and created) | ~10 GB/month storage, overage may be billed; skipped when no permission/failure and images use KV |
 | Workers | **2** (Worker A + Worker B) | — |
 | Pages projects | **1** | — |
 | Cron triggers | **1** (Worker A) | 5 / account, 4 slots left |
 
 - The project is designed around the Free Tier: counters, rate limits, sessions, and other per-request writes use D1 instead of burning the 1,000/day KV write limit.
-- A node uses **6 D1 databases** (6 of the free limit of 10), **3 KV namespaces**, **2 Workers**, **1 Pages project**, and **1 Cron trigger** (1 of 5 slots). **Use a Cloudflare account with no other projects for deployment**.
+- A node uses **6 D1 databases** (6 of the free limit of 10), **3 KV namespaces**, **1 R2 media bucket (optional, auto-probed)**, **2 Workers**, **1 Pages project**, and **1 Cron trigger** (1 of 5 slots). **Use a Cloudflare account with no other projects for deployment**.
 - Do not read this as "free forever" or "unlimited": actual cost depends on node activity and optional features such as R2 and TURN.
 
 ---
