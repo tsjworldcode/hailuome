@@ -641,6 +641,13 @@ check(
     /Cloudflare Realtime TURN/.test(readmeFreeTier) &&
     /语音通话/.test(readmeFreeTier),
 );
+check(
+  '公开 README 含「可选能力」小节（R2 / TURN / B2 / Filebase）并写明 TURN 免费额度',
+  /## 可选能力（按需开启）/.test(readmeFreeTier) &&
+    /Backblaze B2 \/ Filebase/.test(readmeFreeTier) &&
+    /1,000 GB/.test(readmeFreeTier) &&
+    /\$0\.05\/GB/.test(readmeFreeTier),
+);
 const deployGuideDoc = readText('docs/部署指南.md');
 check(
   '部署指南 D1 占用口径统一为 6/10（不再写约 7/10）',

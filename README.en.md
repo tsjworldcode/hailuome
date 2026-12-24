@@ -156,7 +156,7 @@ The following reflects Cloudflare's Free plan limits **checked in December 2026*
 | KV | ~100,000 reads/day, 1,000 writes/day; ~1 GB total storage (account-level) |
 | Pages | Free static requests and bandwidth with limited builds |
 | R2 | Optional media object storage: ~10 GB/month storage; deployment auto-probes and creates the bucket (falls back to KV if skipped/failed); overage is billed |
-| TURN | Optional voice call relay (Cloudflare Realtime TURN): relays audio only when 1:1 WebRTC voice calls cannot connect directly; auto-created when the deployment token includes **Realtime Admin**, otherwise skipped with STUN/host fallback; usage beyond free allowances may incur charges |
+| TURN | Optional voice call relay (Cloudflare Realtime TURN): relays audio only when 1:1 WebRTC voice calls cannot connect directly; auto-created when the deployment token includes **Realtime Admin**, otherwise skipped with STUN/host fallback; shares ~**1,000 GB/month** free egress with SFU, then ~**$0.05/GB** (checked Dec 2026; see [official pricing](https://developers.cloudflare.com/realtime/pricing/)) |
 
 **What a deployed node actually uses** (other projects in the same account share the same free limits):
 
@@ -171,7 +171,21 @@ The following reflects Cloudflare's Free plan limits **checked in December 2026*
 
 - The project is designed around the Free Tier: counters, rate limits, sessions, and other per-request writes use D1 instead of burning the 1,000/day KV write limit.
 - A node uses **6 D1 databases** (6 of the free limit of 10), **3 KV namespaces**, **1 R2 media bucket (optional, auto-probed)**, **2 Workers**, **1 Pages project**, and **1 Cron trigger** (1 of 5 slots). **Use a Cloudflare account with no other projects for deployment**.
-- Do not read this as "free forever" or "unlimited": actual cost depends on node activity and optional features such as R2 and TURN.
+- Do not read this as "free forever" or "unlimited": actual cost depends on node activity and optional features.
+
+---
+
+## Optional capabilities (enable as needed)
+
+All of the following are **optional**: the node deploys and runs without them, and they do not depend on each other:
+
+| Optional capability | Purpose | How it is enabled | Pricing |
+|---|---|---|---|
+| **R2 media object storage** | Stores large images, videos, and other media (small images stay in KV by default) | Deployment auto-probes: with **Workers R2 Storage Edit** permission it creates/reuses the `hailuo-node-media-{group}` bucket and binds `HAILUO_IMAGE_R2`; otherwise it skips and images continue using KV (`SKIP_R2=1` opts out) | ~10 GB/month storage free, overage billed |
+| **TURN voice relay** | Relays audio via Cloudflare Realtime TURN only when 1:1 voice call peers cannot connect directly (unrelated to storage) | With **Realtime Admin** permission, deployment auto-creates/reuses a TURN key; otherwise skipped and calls fall back to STUN/host | Shares ~1,000 GB/month free egress with SFU, then ~$0.05/GB; see official pricing |
+| **Backblaze B2 / Filebase** | Third-party S3-compatible object storage; optional media/private attachment backend | Not auto-created; the owner supplies account credentials and configures them (B2 five fields / Filebase config) | Billed by the respective provider, not part of Cloudflare free allowances |
+
+> Queues / Durable Objects are internal extension options, disabled by default in normal deployments; no resources are created automatically.
 
 ---
 
@@ -190,7 +204,7 @@ Worker A is the private write layer with owner write access and signing keys. Ex
 Basic deployment targets Cloudflare's Free Tier, but you need your own GitHub and Cloudflare accounts and must stay within the free limits above. Optional R2 or TURN usage beyond free allowances may cost money.
 
 **What is TURN, and why was it grouped with R2?**  
-TURN is the WebRTC relay service from Cloudflare Realtime; it is used only for 1:1 voice calls when the two sides cannot connect directly. R2 is media object storage — they are unrelated. They were previously listed in the same row only because both are optional capabilities, and are now separate rows. Deployment auto-creates TURN when the token includes **Realtime Admin**; otherwise it is skipped and calls fall back to STUN/host without affecting deployment.
+TURN is the WebRTC relay service from Cloudflare Realtime; it is used only for 1:1 voice calls when the two sides cannot connect directly. R2 is media object storage — they are unrelated. They were previously listed in the same row only because both are optional capabilities, and are now separate rows. Deployment auto-creates TURN when the token includes **Realtime Admin**; otherwise it is skipped and calls fall back to STUN/host without affecting deployment. Per Cloudflare Realtime's official pricing page (checked Dec 2026), TURN and SFU share ~1,000 GB/month of free egress, then ~$0.05/GB.
 
 **Are DMs and group chats really end-to-end encrypted?**  
 Message content is encrypted in the browser and the server only forwards and stores ciphertext. The project has not yet been independently audited; do not advertise it as "absolutely secure".
