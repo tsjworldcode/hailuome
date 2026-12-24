@@ -9,6 +9,7 @@
 > All node data stays in your own Cloudflare account. The project maintainers cannot access it.
 
 - **Data ownership**: posts, follows, direct messages, and group chats live in your Cloudflare D1 / KV.
+- **End-to-end encrypted DMs and group chats**: private message and group chat content is encrypted in the browser; the server only relays and stores ciphertext.
 - **Separated read/write layers**: Worker A handles owner writes and authentication and is never exposed publicly; Worker B is the only public read entry point for followers and other nodes.
 - **Low operational overhead**: built on Cloudflare Workers, D1, KV, and Pages. No VPS to maintain (you still configure GitHub and Cloudflare).
 - **Open source**: licensed under AGPL-3.0-only. Contributions, deployment feedback, and testing are welcome.

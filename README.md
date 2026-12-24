@@ -9,6 +9,7 @@
 > 所有数据都在你自己的 Cloudflare 账号里，项目创建者无法访问。
 
 - **数据自主**：帖子、关注、私信、群聊等数据存在你的 Cloudflare D1 / KV 中。
+- **私信与群聊端到端加密**：私信和群聊消息内容在浏览器端加密，服务端只做转发与存储密文。
 - **读写分离**：Worker A 处理本人写入与鉴权，公网地址永不暴露；Worker B 是粉丝和其他节点唯一的公开读入口。
 - **低运维门槛**：基于 Cloudflare Workers + D1 + KV + Pages 的 Serverless 架构，不需要自己维护 Linux 服务器（需要配置 GitHub 与 Cloudflare）。
 - **开源可扩展**：AGPL-3.0-only 开源，欢迎参与测试、部署与改进。

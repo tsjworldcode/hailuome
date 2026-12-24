@@ -621,6 +621,10 @@ check(
   /建议使用不含其它项目的 Cloudflare 账号/.test(readme) &&
     /剩余 D1 库位 ≥4、Cron 槽位 ≥4、KV 写入未被其它项目占用/.test(readme),
 );
+check(
+  'README 开头介绍强调私信与群聊端到端加密（服务端只转发与存储密文）',
+  /私信与群聊端到端加密/.test(readme) && /服务端只做转发与存储密文/.test(readme),
+);
 const deployGuideDoc = readText('docs/部署指南.md');
 check(
   '部署指南 D1 占用口径统一为 6/10（不再写约 7/10）',
