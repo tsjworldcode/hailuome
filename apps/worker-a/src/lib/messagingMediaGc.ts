@@ -172,10 +172,11 @@ async function gcExpiredRetain(
       // 先占外部删除额度，再减计费；额度不足时整行保留到下一轮。
       if (!takeExternalDeleteSlot(budget, row.backend)) continue;
       try {
+        // 先删对象、成功后再扣用量：删除失败时行保留到下一轮，避免重复扣减造成账本失真
+        await deleteBytes(env, row);
         if (row.size_bytes > 0) {
           await decrementUsage(env, row.backend, row.size_bytes);
         }
-        await deleteBytes(env, row);
         await markReleased(db, row.object_key);
         result.expiredRetain += 1;
         result.bytesReclaimed += row.size_bytes;

@@ -2,6 +2,7 @@
  * M5-B2 / M5-FB：媒体存储 D1 权威配置 + STATE_KV 运行态同步。
  * backend 选择仍用 system_config.images_storage（kv | b2 | filebase | r2）。
  */
+import { AwsClient } from 'aws4fetch';
 import type { Env } from '../env';
 import type { B2Config } from './b2upload';
 import type { FilebaseConfig } from './filebaseupload';
@@ -61,7 +62,8 @@ export function parseStoredB2Config(raw: string | null | undefined): StoredB2Con
       key_id: parsed.key_id.trim(),
       app_key: parsed.app_key.trim(),
       bucket_name: parsed.bucket_name.trim(),
-      endpoint: parsed.endpoint.trim(),
+      // 历史配置可能带尾斜杠，读取时统一去掉，避免端点拼出 `//bucket/key`
+      endpoint: parsed.endpoint.trim().replace(/\/+$/, ''),
     };
     if (typeof parsed.region === 'string' && parsed.region.trim()) {
       out.region = parsed.region.trim();
@@ -153,24 +155,12 @@ export async function readStoredB2ConfigFromD1(env: Env): Promise<StoredB2Config
     return null;
   }
 }
-export function readB2ConfigFromEnv(env: Env): StoredB2Config | null {
-  if (!env.B2_KEY_ID || !env.B2_APP_KEY || !env.B2_BUCKET_NAME || !env.B2_ENDPOINT) {
-    return null;
-  }
-  const cfg: StoredB2Config = {
-    key_id: env.B2_KEY_ID,
-    app_key: env.B2_APP_KEY,
-    bucket_name: env.B2_BUCKET_NAME,
-    endpoint: env.B2_ENDPOINT,
-  };
-  if (env.B2_REGION?.trim()) cfg.region = env.B2_REGION.trim();
-  return cfg;
-}
-
+/**
+ * B2 配置唯一权威来源是 D1 `media_storage_config`（经设置页写入）。
+ * 不再读取 env B2_*：Worker B 只读 STATE_KV，env-only 配置必然导致「可上传但读 404」。
+ */
 export async function resolveB2Config(env: Env): Promise<StoredB2Config | null> {
-  const fromD1 = await readStoredB2ConfigFromD1(env);
-  if (fromD1) return fromD1;
-  return readB2ConfigFromEnv(env);
+  return readStoredB2ConfigFromD1(env);
 }
 
 export async function syncB2ConfigToKv(env: Env, stored: StoredB2Config): Promise<void> {
@@ -186,7 +176,6 @@ export async function clearB2ConfigFromKv(env: Env): Promise<void> {
  * PATCH 保存与 Cron 共用。
  */
 export async function probeB2WithConfig(stored: StoredB2Config): Promise<void> {
-  const { AwsClient } = await import('aws4fetch');
   const upload = toB2UploadConfig(stored);
   const region =
     upload.region ??
@@ -200,7 +189,7 @@ export async function probeB2WithConfig(stored: StoredB2Config): Promise<void> {
   });
 
   const probeKey = `_probe_${Date.now()}`;
-  const baseUrl = `${upload.endpoint}/${upload.bucketName}/${probeKey}`;
+  const baseUrl = `${upload.endpoint.replace(/\/+$/, '')}/${upload.bucketName}/${probeKey}`;
 
   const putRes = await aws.fetch(baseUrl, {
     method: 'PUT',
@@ -330,7 +319,6 @@ export async function clearFilebaseConfigFromKv(env: Env): Promise<void> {
 }
 
 export async function probeFilebaseWithConfig(stored: StoredFilebaseConfig): Promise<void> {
-  const { AwsClient } = await import('aws4fetch');
   const upload = toFilebaseUploadConfig(stored);
   const aws = new AwsClient({
     accessKeyId: upload.keyId,
@@ -340,7 +328,7 @@ export async function probeFilebaseWithConfig(stored: StoredFilebaseConfig): Pro
   });
 
   const probeKey = `_probe_${Date.now()}`;
-  const baseUrl = `${upload.endpoint}/${upload.bucketName}/${probeKey}`;
+  const baseUrl = `${upload.endpoint.replace(/\/+$/, '')}/${upload.bucketName}/${probeKey}`;
 
   const putRes = await aws.fetch(baseUrl, {
     method: 'PUT',
@@ -414,11 +402,21 @@ export async function clearFilebaseConfigD1(env: Env): Promise<void> {
     .run();
 }
 
-export function isHttpsUrl(url: string): boolean {
+/**
+ * 规范化并校验 S3 兼容 endpoint：
+ * - 必须 https
+ * - 拒绝 userinfo / query / hash（防止把 query 拼进签名或把参数当路径）
+ * - 去掉结尾多余斜杠（避免 `//bucket/key`）
+ * 返回 null 表示非法。
+ */
+export function normalizeStorageEndpoint(raw: string): string | null {
   try {
-    const u = new URL(url);
-    return u.protocol === 'https:';
+    const u = new URL(raw.trim());
+    if (u.protocol !== 'https:') return null;
+    if (u.username || u.password || u.search || u.hash) return null;
+    const path = u.pathname.replace(/\/+$/, '');
+    return `${u.protocol}//${u.host}${path}`;
   } catch {
-    return false;
+    return null;
   }
 }

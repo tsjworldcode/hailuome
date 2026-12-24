@@ -2426,7 +2426,7 @@ SSOT：`@hailuo/shared-utils` `FOLLOWER_TOKEN_MODE_DEFAULT` / `FOLLOWER_TOKEN_MO
 
 `usage.kv`（**M8-14-10 / 10b**）：`IMAGE_KV` 媒体自记账用量（软上限约 1 GiB，对齐 Free Tier）；**不是** Cloudflare 控制台精确值。上传成功后累加；`backfill_usage` / `recalibrate_kv` 会列举 `IMAGE_KV`（prefix `kv:`）校准并以 list 为真值写入（可下调），同时 `INSERT OR IGNORE` 补登记孤儿对象。`usage.r2` 仅在 `HAILUO_IMAGE_R2` 已绑定且探针 `ok` 时返回。
 
-B2 / Filebase 凭证存 D1 `media_storage_config`（`id='b2'` / `id='filebase'`）；Worker B 读代理运行态分别同步到 `STATE_KV` 键 `node:media_b2_config` / `node:media_filebase_config`（含密钥，永不对公网暴露）。
+B2 / Filebase 凭证存 D1 `media_storage_config`（`id='b2'` / `id='filebase'`）；Worker B 读代理运行态分别同步到 `STATE_KV` 键 `node:media_b2_config` / `node:media_filebase_config`（含密钥，永不对公网暴露）。**B2 不再读取 `B2_*` 环境变量**（`env` fallback 已移除），配置统一通过设置页保存；保存顺序为「探针 → 先写 STATE_KV → 再写 D1」，D1 失败会回滚 STATE_KV。`endpoint` 必须是合法 `https://`（拒绝 userinfo/query/hash），保存与读取时去除尾斜杠。
 
 ---
 

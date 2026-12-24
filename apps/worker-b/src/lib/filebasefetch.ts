@@ -45,7 +45,7 @@ export function parseFilebaseReadConfig(raw: string | null): FilebaseReadConfig 
       key_id: o.key_id.trim(),
       app_key: o.app_key.trim(),
       bucket_name: o.bucket_name.trim(),
-      endpoint: o.endpoint.trim(),
+      endpoint: o.endpoint.trim().replace(/\/+$/, ''),
     };
     if (typeof o.region === 'string' && o.region.trim()) cfg.region = o.region.trim();
     return cfg;
@@ -65,7 +65,7 @@ export async function fetchFilebaseObject(
     service: 's3',
     region: resolveFilebaseRegion(config),
   });
-  const url = `${config.endpoint}/${config.bucket_name}/${objectKey}`;
+  const url = `${config.endpoint.replace(/\/+$/, '')}/${config.bucket_name}/${objectKey}`;
   return aws.fetch(url, {
     method: 'GET',
     headers: rangeHeader ? { Range: rangeHeader } : undefined,

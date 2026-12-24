@@ -4,9 +4,9 @@
 import type { Env } from '../env';
 import { resolveIdentityDb } from '../db/bindings';
 import { deleteB2Object } from './b2upload';
-import { parseB2ImageObjectKey } from './b2fetch';
+import { parseB2MediaObjectKey } from './b2fetch';
 import { deleteFilebaseObject } from './filebaseupload';
-import { parseFilebaseImageObjectKey } from './filebasefetch';
+import { parseFilebaseMediaObjectKey } from './filebasefetch';
 import {
   resolveB2Config,
   resolveFilebaseConfig,
@@ -318,8 +318,9 @@ export async function deleteMediaObjectFromStorage(
     await env.HAILUO_IMAGE_R2.delete(objectKey);
     return;
   }
+  // 公开帖 img_ 与私信/群聊 msg_ 共用删除路径，必须用 Media 解析器（不能只认 img_）
   if (backend === 'filebase') {
-    const objectName = parseFilebaseImageObjectKey(objectKey);
+    const objectName = parseFilebaseMediaObjectKey(objectKey);
     if (!objectName) throw new Error('无效 Filebase key');
     const cfg = await resolveFilebaseConfig(env);
     if (!cfg) throw new Error('Filebase 未配置');
@@ -327,7 +328,7 @@ export async function deleteMediaObjectFromStorage(
     return;
   }
   if (backend === 'b2') {
-    const objectName = parseB2ImageObjectKey(objectKey);
+    const objectName = parseB2MediaObjectKey(objectKey);
     if (!objectName) throw new Error('无效 B2 key');
     const cfg = await resolveB2Config(env);
     if (!cfg) throw new Error('B2 未配置');

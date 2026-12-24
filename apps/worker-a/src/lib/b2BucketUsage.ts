@@ -59,7 +59,7 @@ export async function listB2BucketUsage(
   let truncated = false;
 
   for (let page = 0; page < maxPages; page++) {
-    const url = new URL(`${config.endpoint}/${config.bucketName}`);
+    const url = new URL(`${config.endpoint.replace(/\/+$/, '')}/${config.bucketName}`);
     url.searchParams.set('list-type', '2');
     url.searchParams.set('max-keys', '1000');
     if (continuationToken) {

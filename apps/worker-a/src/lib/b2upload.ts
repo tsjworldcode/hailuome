@@ -64,7 +64,7 @@ export async function uploadToB2Stream(
     region: resolveRegion(config),
   });
 
-  const url = `${config.endpoint}/${config.bucketName}/${objectKey}`;
+  const url = `${config.endpoint.replace(/\/+$/, '')}/${config.bucketName}/${objectKey}`;
   const response = await aws.fetch(url, {
     method: 'PUT',
     headers: {
@@ -97,7 +97,7 @@ export async function deleteB2Object(
     region: resolveRegion(config),
   });
 
-  const url = `${config.endpoint}/${config.bucketName}/${objectKey}`;
+  const url = `${config.endpoint.replace(/\/+$/, '')}/${config.bucketName}/${objectKey}`;
   const response = await aws.fetch(url, { method: 'DELETE' });
   if (!response.ok && response.status !== 404) {
     const errBody = await response.text().catch(() => '');

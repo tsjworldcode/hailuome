@@ -51,12 +51,9 @@ HMAC_SECRET=dev-hmac-secret-change-me
 # TURN_KEY_ID=
 # TURN_KEY_SECRET=
 
-# ── M5-B2：Backblaze B2（可选，初次部署可跳过）────────────────────────
-# B2_KEY_ID=...
-# B2_APP_KEY=...
-# B2_BUCKET_NAME=hailuo-images
-# B2_ENDPOINT=https://s3.us-west-004.backblazeb2.com
-# B2_PUBLIC_URL=https://f004.backblazeb2.com/file/hailuo-images
+# ── M5-B2：Backblaze B2（可选）────────────────────────────────────────
+# B2 / Filebase 凭证不再从环境变量读取；请登录 Web → 设置 → 媒体存储填写。
+# 保存时会探针校验，并同步到 D1（权威配置）与 STATE_KV（Worker B 私有读代理）。
 
 # ── M5-SR-P2c：R2 CF /usage API 校准（可选；未配时回落 IMAGE_R2.list）────────
 # R2_USAGE_ACCOUNT_ID=your-cloudflare-account-id

@@ -18,6 +18,7 @@ import {
   parseFilebaseReadConfig,
   pickSafeUpstreamHeaders as pickFilebaseHeaders,
 } from './filebasefetch';
+import { resolveB2Config, resolveFilebaseConfig } from './mediaStorage';
 
 const OWNER_IMAGE_CACHE = 'private, no-store';
 
@@ -96,7 +97,8 @@ export async function serveMediaObject(
     const objectKey = parseFilebaseMediaObjectKey(key);
     if (!objectKey) return imageNotFound();
     const rawConfig = await env.STATE_KV.get(MEDIA_FILEBASE_CONFIG_KV_KEY);
-    const filebaseConfig = parseFilebaseReadConfig(rawConfig);
+    // KV 是 Worker B 的运行态来源；站主读路径额外允许回退 D1，避免 KV 缺失时自己也无法读
+    const filebaseConfig = parseFilebaseReadConfig(rawConfig) ?? (await resolveFilebaseConfig(env));
     if (!filebaseConfig) return imageNotFound();
 
     let upstream: Response;
@@ -122,7 +124,8 @@ export async function serveMediaObject(
     const objectKey = parseB2MediaObjectKey(key);
     if (!objectKey) return imageNotFound();
     const rawConfig = await env.STATE_KV.get(MEDIA_B2_CONFIG_KV_KEY);
-    const b2Config = parseB2ReadConfig(rawConfig);
+    // 同上：站主读路径 KV 缺失时回退 D1 权威配置
+    const b2Config = parseB2ReadConfig(rawConfig) ?? (await resolveB2Config(env));
     if (!b2Config) return imageNotFound();
 
     let upstream: Response;

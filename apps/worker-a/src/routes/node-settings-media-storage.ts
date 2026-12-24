@@ -5,12 +5,14 @@ import { Hono } from 'hono';
 import type { Env, AppVariables } from '../env';
 import { resolveGovernanceDb, resolveIdentityDb } from '../db/bindings';
 import {
+  MEDIA_B2_CONFIG_KV_KEY,
+  MEDIA_FILEBASE_CONFIG_KV_KEY,
   clearB2ConfigD1,
   clearB2ConfigFromKv,
   clearFilebaseConfigD1,
   clearFilebaseConfigFromKv,
-  isHttpsUrl,
   isStoredB2ConfigComplete,
+  normalizeStorageEndpoint,
   persistB2ConfigD1,
   persistFilebaseConfigD1,
   probeB2WithConfig,
@@ -177,11 +179,13 @@ async function parseS3ConfigBody(
 }
 
 async function saveFilebaseConfig(env: Env, stored: StoredFilebaseConfig) {
-  if (!isHttpsUrl(stored.endpoint)) {
-    return { ok: false as const, error_code: 'FILEBASE_CONFIG_INVALID_URL', message: 'endpoint 必须是 https:// 开头的 URL' };
+  const endpoint = normalizeStorageEndpoint(stored.endpoint);
+  if (!endpoint) {
+    return { ok: false as const, error_code: 'FILEBASE_CONFIG_INVALID_URL', message: 'endpoint 必须是合法的 https:// 地址（不能含账号/查询串/锚点）' };
   }
+  const normalized: StoredFilebaseConfig = { ...stored, endpoint };
   try {
-    await probeFilebaseWithConfig(stored);
+    await probeFilebaseWithConfig(normalized);
   } catch (err) {
     console.error('[node-settings/media-storage] Filebase 探针失败', err);
     return {
@@ -190,21 +194,37 @@ async function saveFilebaseConfig(env: Env, stored: StoredFilebaseConfig) {
       message: 'Filebase 连接探针失败，请检查密钥、bucket 与 endpoint',
     };
   }
+  // 先同步 Worker B 读路径（STATE_KV），成功后再写 D1；D1 失败则回滚 KV，避免「上传走新配置、读走旧配置/无配置」
+  let prevKv: string | null = null;
   try {
-    await persistFilebaseConfigD1(env, stored, 'ok');
-  } catch (err) {
-    console.error('[node-settings/media-storage] 写 D1 Filebase 失败', err);
-    return { ok: false as const, error_code: 'MEDIA_STORAGE_SAVE_FAILED', message: '保存 Filebase 配置到 D1 失败，请重试' };
+    prevKv = await env.STATE_KV.get(MEDIA_FILEBASE_CONFIG_KV_KEY);
+  } catch {
+    prevKv = null;
   }
   try {
-    await syncFilebaseConfigToKv(env, stored);
+    await syncFilebaseConfigToKv(env, normalized);
   } catch (err) {
     console.error('[node-settings/media-storage] Filebase STATE_KV 同步失败', err);
     return {
       ok: false as const,
       error_code: 'MEDIA_STORAGE_SAVE_FAILED',
-      message: 'Filebase 配置已保存但未启用：Worker B 运行态同步失败，请重试',
+      message: '同步 Filebase 运行态配置失败，未启用，请重试',
     };
+  }
+  try {
+    await persistFilebaseConfigD1(env, normalized, 'ok');
+  } catch (err) {
+    console.error('[node-settings/media-storage] 写 D1 Filebase 失败，回滚 STATE_KV', err);
+    try {
+      if (prevKv !== null) {
+        await env.STATE_KV.put(MEDIA_FILEBASE_CONFIG_KV_KEY, prevKv);
+      } else {
+        await clearFilebaseConfigFromKv(env);
+      }
+    } catch (rollbackErr) {
+      console.error('[node-settings/media-storage] Filebase STATE_KV 回滚失败', rollbackErr);
+    }
+    return { ok: false as const, error_code: 'MEDIA_STORAGE_SAVE_FAILED', message: '保存 Filebase 配置到 D1 失败，已尝试回滚运行态配置，请重试' };
   }
   return { ok: true as const };
 }
@@ -222,30 +242,48 @@ async function afterCloudBackendSaved(
 }
 
 async function saveB2Config(env: Env, stored: StoredB2Config) {
-  if (!isHttpsUrl(stored.endpoint)) {
-    return { ok: false as const, error_code: 'B2_CONFIG_INVALID_URL', message: 'endpoint 必须是 https:// 开头的 URL' };
+  const endpoint = normalizeStorageEndpoint(stored.endpoint);
+  if (!endpoint) {
+    return { ok: false as const, error_code: 'B2_CONFIG_INVALID_URL', message: 'endpoint 必须是合法的 https:// 地址（不能含账号/查询串/锚点）' };
   }
+  const normalized: StoredB2Config = { ...stored, endpoint };
   try {
-    await probeB2WithConfig(stored);
+    await probeB2WithConfig(normalized);
   } catch (err) {
     console.error('[node-settings/media-storage] B2 探针失败', err);
     return { ok: false as const, error_code: 'B2_PROBE_FAILED', message: 'B2 连接探针失败，请检查密钥、bucket 与 endpoint' };
   }
+  // 先同步 Worker B 读路径（STATE_KV），成功后再写 D1；D1 失败则回滚 KV，避免「上传走新配置、读走旧配置/无配置」
+  let prevKv: string | null = null;
   try {
-    await persistB2ConfigD1(env, stored, 'ok');
-  } catch (err) {
-    console.error('[node-settings/media-storage] 写 D1 失败', err);
-    return { ok: false as const, error_code: 'MEDIA_STORAGE_SAVE_FAILED', message: '保存 B2 配置到 D1 失败，请重试' };
+    prevKv = await env.STATE_KV.get(MEDIA_B2_CONFIG_KV_KEY);
+  } catch {
+    prevKv = null;
   }
   try {
-    await syncB2ConfigToKv(env, stored);
+    await syncB2ConfigToKv(env, normalized);
   } catch (err) {
     console.error('[node-settings/media-storage] STATE_KV 同步失败', err);
     return {
       ok: false as const,
       error_code: 'MEDIA_STORAGE_SAVE_FAILED',
-      message: 'B2 配置已保存但未启用：Worker B 运行态同步失败，请重试',
+      message: '同步 B2 运行态配置失败，未启用，请重试',
     };
+  }
+  try {
+    await persistB2ConfigD1(env, normalized, 'ok');
+  } catch (err) {
+    console.error('[node-settings/media-storage] 写 D1 失败，回滚 STATE_KV', err);
+    try {
+      if (prevKv !== null) {
+        await env.STATE_KV.put(MEDIA_B2_CONFIG_KV_KEY, prevKv);
+      } else {
+        await clearB2ConfigFromKv(env);
+      }
+    } catch (rollbackErr) {
+      console.error('[node-settings/media-storage] B2 STATE_KV 回滚失败', rollbackErr);
+    }
+    return { ok: false as const, error_code: 'MEDIA_STORAGE_SAVE_FAILED', message: '保存 B2 配置到 D1 失败，已尝试回滚运行态配置，请重试' };
   }
   return { ok: true as const };
 }

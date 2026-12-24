@@ -194,10 +194,11 @@ export async function gcDmRetention(env: Env): Promise<DmGcResult> {
       if (activeMessageIds.has(row.message_id)) continue;
       if (!takeExternalDeleteSlot(deleteBudget, row.backend)) continue;
       try {
+        // 先删对象、成功后再扣用量并释放登记：删除失败时行保留，下一轮可重试且不会重复扣减
+        await deleteMediaObjectFromStorage(env, row.object_key, row.backend);
         if (row.size_bytes > 0) {
           await decrementUsage(env, row.backend, row.size_bytes);
         }
-        await deleteMediaObjectFromStorage(env, row.object_key, row.backend);
         await idDb
           .prepare(
             `UPDATE media_object_registry

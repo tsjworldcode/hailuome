@@ -41,7 +41,7 @@ export function parseB2ReadConfig(raw: string | null): B2ReadConfig | null {
       key_id: o.key_id.trim(),
       app_key: o.app_key.trim(),
       bucket_name: o.bucket_name.trim(),
-      endpoint: o.endpoint.trim(),
+      endpoint: o.endpoint.trim().replace(/\/+$/, ''),
     };
     if (typeof o.region === 'string' && o.region.trim()) cfg.region = o.region.trim();
     return cfg;
@@ -68,7 +68,7 @@ export async function fetchB2Object(
     service: 's3',
     region: resolveRegion(config),
   });
-  const url = `${config.endpoint}/${config.bucket_name}/${objectKey}`;
+  const url = `${config.endpoint.replace(/\/+$/, '')}/${config.bucket_name}/${objectKey}`;
   return aws.fetch(url, {
     method: 'GET',
     headers: rangeHeader ? { Range: rangeHeader } : undefined,

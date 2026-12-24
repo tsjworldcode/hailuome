@@ -54,17 +54,7 @@ export interface Env {
   R2_USAGE_BUCKET_NAME?: string;
   R2_USAGE_API_TOKEN?: string;
   FEED_QUEUE?: Queue;
-  /**
-   * M5-B2：Backblaze B2 配置（全部可选，迁移期 fallback）。
-   * 权威配置来自 D1 `media_storage_config` + Web 设置页；env 仅在 D1 无配置时使用。
-   * 不再要求 B2_PUBLIC_URL（私有读取走 Worker B 代理）。
-   */
-  B2_KEY_ID?: string;           // B2 Application Key ID（敏感，走 secret）
-  B2_APP_KEY?: string;          // B2 Application Key（敏感，走 secret）
-  B2_BUCKET_NAME?: string;      // B2 存储桶名称，如 hailuo-images
-  B2_ENDPOINT?: string;         // S3 兼容端点，如 https://s3.us-west-004.backblazeb2.com
-  B2_PUBLIC_URL?: string;       // 公开访问 URL 前缀，如 https://f004.backblazeb2.com/file/hailuo-images
-  B2_REGION?: string;           // 可选 region 覆盖（M5-C6）：自定义域名 / CDN 前置场景下 B2_ENDPOINT 不含标准域名时必填，如 us-west-004
+  // B2 凭证不再从环境变量读取：统一走设置页保存到 D1 + STATE_KV（Worker B 只读 STATE_KV）
   JWT_SECRET: string;
   /**
    * M-PWD-PEPPER-1：站主凭证校验值的 HMAC 密钥（≥32 字符）。

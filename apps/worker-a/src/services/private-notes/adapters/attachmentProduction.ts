@@ -157,7 +157,7 @@ export function createProductionServePrivateNoteAttachmentDeps(
           service: 's3',
           region: fbCfg.region ?? 'auto',
         });
-        const upstream = await aws.fetch(`${fbCfg.endpoint}/${fbCfg.bucketName}/${objectKey}`, {
+        const upstream = await aws.fetch(`${fbCfg.endpoint.replace(/\/+$/, '')}/${fbCfg.bucketName}/${objectKey}`, {
           method: 'GET',
         });
         if (!upstream.ok || !upstream.body) return null;
@@ -181,7 +181,7 @@ export function createProductionServePrivateNoteAttachmentDeps(
             b2Cfg.endpoint.match(/s3\.([^.]+)\.backblazeb2\.com/)?.[1] ??
             'us-east-1',
         });
-        const upstream = await aws.fetch(`${b2Cfg.endpoint}/${b2Cfg.bucketName}/${objectKey}`, {
+        const upstream = await aws.fetch(`${b2Cfg.endpoint.replace(/\/+$/, '')}/${b2Cfg.bucketName}/${objectKey}`, {
           method: 'GET',
         });
         if (!upstream.ok || !upstream.body) return null;
