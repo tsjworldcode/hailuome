@@ -25,6 +25,7 @@ export default {
   feedLoadMoreFailed: '加载更多失败',
   feedLoadingConfig: '正在加载节点配置…',
   feedLoadingMore: '正在加载更多…',
+  feedNewPostsBanner: '更新 {count} 条新帖子',
   feedRankingWeightsFailed: '无法读取本地推荐权重，已按原序展示',
   feedRetry: '重试',
   feedTabAria: 'Timeline 分流',

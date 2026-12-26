@@ -121,6 +121,8 @@ function writeCachedReadProtectionMode(mode: FollowerTokenMode): void {
 // - §F-02：本组件只读 PUBLIC_WORKER_B_URL + window.location.origin，不读 Worker A 地址
 
 const FEED_LIMIT = 20;
+/** FEED-NEW-POSTS-POLL-1：可见时每 45 秒检查当前 tab 顶部是否有新帖（X 风格顶部提示，不自动打断阅读） */
+const NEW_POSTS_POLL_MS = 45_000;
 
 type TabKey = 'for-you' | 'following' | 'friends';
 
@@ -145,6 +147,8 @@ interface TabBucket {
   readonly explanations: Signal<ReadonlyMap<string, Explanation>>;
   /** M7-17：for-you 增量重排 / explain memo（仅 pref=on 时使用） */
   readonly forYouRankingCache: Signal<ForYouRankingCache | null>;
+  /** FEED-NEW-POSTS-POLL-1：轮询发现、尚未合并进列表的新帖（顶部「更新 N 条新帖子」按钮） */
+  readonly pendingNewPosts: Signal<readonly FeedItem[]>;
 }
 
 /** append 翻页时复用：已重排列表 + 权重 memo，避免全量 O(N) regex */
@@ -168,6 +172,7 @@ function createBucket(): TabBucket {
     initialized: signal<boolean>(false),
     explanations: signal<ReadonlyMap<string, Explanation>>(new Map()),
     forYouRankingCache: signal<ForYouRankingCache | null>(null),
+    pendingNewPosts: signal<readonly FeedItem[]>([]),
   };
 }
 
@@ -289,11 +294,15 @@ function localPostToFeedItem(
   };
 }
 
+function feedItemKey(item: Pick<FeedItem, 'node_url' | 'post_id'>): string {
+  return `${normalizeNodeUrl(item.node_url)}::${item.post_id}`;
+}
+
 function dedupeFeedItems(items: readonly FeedItem[]): readonly FeedItem[] {
   const seen = new Set<string>();
   const out: FeedItem[] = [];
   for (const item of items) {
-    const key = `${normalizeNodeUrl(item.node_url)}::${item.post_id}`;
+    const key = feedItemKey(item);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(item);
@@ -418,6 +427,57 @@ export function Timeline(): VNode {
         ensureLoaded(activeTab.value, workerB, { soft: true });
       }
     })();
+  }, [workerB]);
+
+  // FEED-NEW-POSTS-POLL-1：页面可见时每 45 秒拉当前 tab 最新一页，只提示新帖数量，不自动插入
+  // - 切到后台（visibilitychange hidden）自然跳过，回到前台立刻检查一次
+  // - 轮询失败静默忽略，不覆盖当前 Feed 错误态
+  useEffect(() => {
+    if (!workerB || typeof document === 'undefined') return;
+    let inFlight = false;
+
+    const poll = async (): Promise<void> => {
+      if (document.visibilityState !== 'visible' || inFlight) return;
+      const tab = activeTab.value;
+      if (!isFeedTab(tab)) return;
+      const b = buckets[tab];
+      if (!b.initialized.value || b.loading.value || b.loadingMore.value) return;
+      inFlight = true;
+      try {
+        const latest = await fetchLatestFeedItemsForPoll(tab, workerB);
+        // 异步返回时用户可能已切 tab 或重新加载；仅当仍停留在同一 tab 时更新
+        if (activeTab.value !== tab) return;
+        const existing = [...b.rawPosts.value, ...b.posts.value];
+        const known = new Set(existing.map(feedItemKey));
+        let newestCreatedAt = '';
+        for (const item of existing) {
+          if (item.created_at > newestCreatedAt) newestCreatedAt = item.created_at;
+        }
+        const fresh = latest.filter((item) => {
+          if (known.has(feedItemKey(item))) return false;
+          // 只把严格晚于当前顶部最新的帖算作新帖，避免翻页空窗把旧帖误报成新帖
+          if (newestCreatedAt && item.created_at <= newestCreatedAt) return false;
+          return true;
+        });
+        b.pendingNewPosts.value = dedupeFeedItems(fresh);
+      } catch {
+        // fail-soft：轮询失败不打扰阅读，45 秒后再试
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void poll();
+    }, NEW_POSTS_POLL_MS);
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === 'visible') void poll();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, [workerB]);
 
   // M7-8：mount 从 localStorage 读 For-You 重排偏好 + 跨标签同步以及 LocalDataPanel 同页同步
@@ -584,6 +644,7 @@ function isFeedTab(tab: TabKey): tab is TabKey {
 // =====================================================================
 
 function Tabs(): VNode {
+  const pendingCount = buckets[activeTab.value].pendingNewPosts.value.length;
   return (
     <header class="sticky top-0 z-20 shrink-0 border-b border-[#eff3f4] bg-white/85 backdrop-blur-md dark:border-[#2f3336] dark:bg-black/85">
       <div class="flex items-center justify-between gap-3 px-4 pb-1 pt-3">
@@ -599,6 +660,23 @@ function Tabs(): VNode {
         <TabButton tab="following" label={t('homeTabFollowing')} />
         <TabButton tab="friends" label={t('homeTabFriends')} />
       </nav>
+      {/* FEED-NEW-POSTS-POLL-1：X 风格顶部胶囊提示；不自动插入，点击后合并到列表顶部 */}
+      {pendingCount > 0 && (
+        <div
+          class="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex translate-y-1/2 justify-center px-4"
+          aria-live="polite"
+        >
+          <button
+            type="button"
+            class="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-sky-500 px-4 py-1.5 text-sm font-semibold text-white shadow-lg shadow-sky-500/30 transition hover:bg-sky-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 dark:bg-sky-400 dark:text-zinc-950 dark:hover:bg-sky-300"
+            data-ux="feed-new-posts-banner"
+            onClick={showPendingNewPosts}
+          >
+            <span aria-hidden="true">↑</span>
+            <span>{t('feedNewPostsBanner', undefined, { count: pendingCount })}</span>
+          </button>
+        </div>
+      )}
     </header>
   );
 }
@@ -1091,6 +1169,140 @@ async function loadFollowingSourcePage(args: {
   };
 }
 
+/**
+ * FEED-NEW-POSTS-POLL-1：只拉当前 tab 最新一页（不写 bucket / 不动 cursor）。
+ * 数据源分支与 loadFeed 首屏保持一致（保护档 / owner-only / 互粉过滤）。
+ */
+async function fetchLatestFeedItemsForPoll(tab: TabKey, workerBUrl: string): Promise<readonly FeedItem[]> {
+  if (tab === 'friends') {
+    const mutual = await ensureMutualFriendUrls();
+    if (mutual.size === 0) return [];
+    const page = await loadFollowingSourcePage({ workerBUrl, cursorParam: null });
+    return remapFeedItemsIfProtected(filterFeedItemsByMutual(page.items, mutual), workerBUrl);
+  }
+  if (tab === 'following') {
+    const page = await loadFollowingSourcePage({ workerBUrl, cursorParam: null });
+    return remapFeedItemsIfProtected(page.items, workerBUrl);
+  }
+
+  const mode = readProtectionMode.value ?? 'public-read';
+  const ownerLoggedIn = Boolean(getWorkerAUrl() && getOwnerJwt());
+  const protectedMode = isProtectedFollowerTokenMode(mode);
+  const publicNodeUrl =
+    resolvePublicWorkerBBaseUrlSync(ownerProfile.value?.worker_b_url) || workerBUrl;
+  const ownerImageBaseUrl = resolveOwnerImageApiBaseUrl();
+  const useOwnerImages = protectedMode && ownerLoggedIn && Boolean(ownerImageBaseUrl);
+  const imageBaseUrl = useOwnerImages ? ownerImageBaseUrl : publicNodeUrl;
+  const mapLocalImages = useOwnerImages ? mapImageKeysToOwnerUrls : mapImageKeysToUrls;
+
+  if (mode === 'owner-only' && !ownerLoggedIn) return [];
+  if (mode === 'owner-only' && ownerLoggedIn) {
+    const localPage = await loadOwnerLocalPostsForFeed({
+      cursorParam: null,
+      publicNodeUrl,
+      imageBaseUrl,
+      mapImages: mapLocalImages,
+    });
+    return localPage.items;
+  }
+
+  const client = createWorkerBClient({
+    baseUrl: workerBUrl,
+    followerNodeUrl: getFollowerNodeUrl(),
+    followerHandle: readCachedOwnerHandle(),
+  });
+  const params = { limit: FEED_LIMIT };
+
+  if (protectedMode && ownerLoggedIn) {
+    const localPage = await loadOwnerLocalPostsForFeed({
+      cursorParam: null,
+      publicNodeUrl,
+      imageBaseUrl,
+    });
+    const postsData = await client.getPosts(params).catch(() => null);
+    const officialItems = (postsData?.items ?? [])
+      .filter((p) => p.source_type === 'official')
+      .map((p) => postToFeedItem(p, publicNodeUrl));
+    const followingData = await client.getFeed(params).catch(() => null);
+    return remapFeedItemsIfProtected(
+      mergeForYouCandidates([...localPage.items, ...officialItems], followingData?.items ?? []),
+      workerBUrl,
+    );
+  }
+
+  let data = null;
+  try {
+    data = await client.getPosts(params);
+  } catch {
+    data = null;
+  }
+  if (!data) {
+    if (!ownerLoggedIn) return [];
+    const localPage = await loadOwnerLocalPostsForFeed({
+      cursorParam: null,
+      publicNodeUrl,
+      imageBaseUrl,
+      mapImages: mapLocalImages,
+    });
+    return localPage.items;
+  }
+  const fromB = data.items.map((p) => postToFeedItem(p, publicNodeUrl));
+  const officialItems = fromB.filter((p) => p.source_type === 'official');
+  const kvLocalItems = fromB.filter((p) => p.source_type !== 'official');
+  let ownerLocalItems: readonly FeedItem[] = [];
+  if (ownerLoggedIn) {
+    try {
+      const localPage = await loadOwnerLocalPostsForFeed({
+        cursorParam: null,
+        publicNodeUrl,
+        imageBaseUrl,
+        mapImages: mapLocalImages,
+      });
+      ownerLocalItems = localPage.items;
+    } catch {
+      ownerLocalItems = [];
+    }
+  }
+  const followingData = await client.getFeed(params).catch(() => null);
+  return mergeForYouCandidates(
+    [...ownerLocalItems, ...officialItems],
+    [...kvLocalItems, ...(followingData?.items ?? [])],
+  );
+}
+
+/** FEED-NEW-POSTS-POLL-1：点击顶部提示 → 把 pending 新帖合并到当前列表顶部并回到顶端。 */
+function showPendingNewPosts(): void {
+  const tab = activeTab.value;
+  if (!isFeedTab(tab)) return;
+  const b = buckets[tab];
+  const pending = b.pendingNewPosts.value;
+  if (pending.length === 0) return;
+  b.pendingNewPosts.value = [];
+
+  const isForYouTab = tab === 'for-you';
+  if (isForYouTab) {
+    const base = b.rawPosts.value.length > 0 ? b.rawPosts.value : b.posts.value;
+    const mergedRaw = [...dedupeFeedItems([...pending, ...base])].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at),
+    );
+    b.rawPosts.value = mergedRaw;
+    // 新帖在头部会改变重排前缀，不能走 append 增量缓存，整表重排一次
+    clearForYouRankingCache(b);
+    void applyForYouRanking(b, rankingPref.value, { feedAppend: false });
+  } else {
+    b.posts.value = dedupeFeedItems([...pending, ...b.posts.value]);
+  }
+
+  if (typeof document !== 'undefined') {
+    const main = document.querySelector('main') as HTMLElement | null;
+    if (main && typeof main.scrollTo === 'function') {
+      main.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+}
+
 /** M17-4-3：拉互粉 URL 集合（会话内缓存；强制刷新可清 signal） */
 async function ensureMutualFriendUrls(opts?: { readonly force?: boolean }): Promise<ReadonlySet<string>> {
   if (!opts?.force && mutualFriendUrls.value) return mutualFriendUrls.value;
@@ -1174,6 +1386,8 @@ function setFeedLoadError(bucket: TabBucket, append: boolean, message: string): 
 async function loadFeed(args: LoadFeedArgs): Promise<void> {
   const { tab, workerBUrl, cursorParam, append, soft } = args;
   const b = buckets[tab];
+  // 非 append 重新加载会覆盖列表，清掉旧的新帖提示，避免点击后重复合并
+  if (!append) b.pendingNewPosts.value = [];
   if (append) {
     b.loadingMore.value = true;
   } else if (!(soft && b.posts.value.length > 0)) {

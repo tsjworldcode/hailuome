@@ -25,6 +25,7 @@ export default {
   feedLoadMoreFailed: 'Could not load more',
   feedLoadingConfig: 'Loading node configuration…',
   feedLoadingMore: 'Loading more…',
+  feedNewPostsBanner: 'Show {count} new posts',
   feedRankingWeightsFailed: 'Could not read local ranking weights; showing original order.',
   feedRetry: 'Retry',
   feedTabAria: 'Timeline sections',
