@@ -58,6 +58,8 @@ node scripts/generate-deploy-secrets.mjs
 
 ### 3. 运行工作流
 
+> **push 自动部署（PUSH-AUTODEPLOY-1）**：推送到 `main` 且改动命中 `apps/**`、`web/**`、`packages/**`、`scripts/**`、`.github/workflows/deploy.yml`、`package.json`、`package-lock.json` 时，本工作流会自动部署（默认 `reset_owner_credentials=false`，不修改已有站主用户名/密码）；`docs/**`、`README*`、规则与技能等纯文档改动不触发部署。下面手动 Run workflow 仍保留，用于首次部署、忘记密码重置或主动重跑。
+
 1. 打开 fork 仓库 → **Actions**
 2. 左侧选 **Deploy hailuome**
 3. **Run workflow** → 分支选 `main` → 按需勾选/不勾选 `reset_owner_credentials` → Run

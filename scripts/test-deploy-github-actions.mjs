@@ -67,6 +67,21 @@ for (const f of files) {
 const wf = readText('.github/workflows/deploy.yml');
 check('workflow 名含 Deploy hailuome', /name:\s*Deploy hailuome/.test(wf));
 check('触发 workflow_dispatch', /workflow_dispatch:/.test(wf));
+check(
+  'PUSH-AUTODEPLOY-1：push 到 main 自动触发部署',
+  /push:\s*\n\s*branches:\s*\[\s*main\s*\]/.test(wf),
+);
+check(
+  'PUSH-AUTODEPLOY-1：push 自动部署仅命中部署相关 paths（不因纯文档改动触发）',
+  /push:\s*\n\s*branches:\s*\[\s*main\s*\]\s*\n\s*paths:\s*\n(?:(?:\s*#.*)?\n)*(?:\s+-\s+['"][^'"]+['"]\s*\n?)+/.test(wf) &&
+    wf.includes("- 'apps/**'") &&
+    wf.includes("- 'web/**'") &&
+    wf.includes("- 'packages/**'") &&
+    wf.includes("- 'scripts/**'") &&
+    wf.includes("- '.github/workflows/deploy.yml'") &&
+    wf.includes("- 'package.json'") &&
+    wf.includes("- 'package-lock.json'"),
+);
 check('调用 ci-bootstrap-resources', /ci-bootstrap-resources\.mjs/.test(wf));
 check('调用 ci-put-secrets', /ci-put-secrets\.mjs/.test(wf));
 check('调用 ci-apply-migrations', /ci-apply-migrations\.mjs/.test(wf));

@@ -45,6 +45,19 @@ on:
         required: false
         default: false
         type: boolean
+  # PUSH-AUTODEPLOY-1：推送到 main 且改动部署相关路径时自动部署；
+  # docs / README / 规则 / 技能等纯文档改动不触发部署，避免无意义重跑与生产抖动。
+  # workflow_dispatch 保留，用于忘记密码重置或手动重跑。
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - 'web/**'
+      - 'packages/**'
+      - 'scripts/**'
+      - '.github/workflows/deploy.yml'
+      - 'package.json'
+      - 'package-lock.json'
 
 permissions:
   contents: read
