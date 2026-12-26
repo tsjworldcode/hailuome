@@ -2,6 +2,8 @@
 
 [简体中文](./README.md) | [English](./README.en.md)
 
+📱 **安卓客户端**：[hailuo-android](https://github.com/tsjworldcode/hailuo-android) — 官方 Android App，安装后输入节点网址即可登录使用。
+
 > **让你的个人社交节点，运行在你自己的 Cloudflare 账号里。**
 >
 > 海螺节点（Hailuome）是一套面向个人和独立社区的**去中心化社交网络**方案，也是一个无需自己维护 VPS 的**自托管社交平台**：在 Cloudflare Workers 上运行 Worker A（私密写层）+ Worker B（公开读层）+ Pages 前端，用 D1 / KV 保存你的帖子、关注、私信与群聊数据。它相当于一个由你掌控的**私有社交服务器**，也是可直接部署的 **Serverless 社交网络** 节点。

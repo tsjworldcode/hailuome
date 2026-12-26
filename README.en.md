@@ -2,6 +2,8 @@
 
 **English** | [简体中文](./README.md)
 
+📱 **Android client**: [hailuo-android](https://github.com/tsjworldcode/hailuo-android) — official Android app; enter your node URL to sign in.
+
 > **Run your own Personal Social Node inside your Cloudflare account.**
 >
 > Hailuome is a **Decentralized Social Network** and **Self-hosted Social Network** designed for individuals and independent communities. It runs as a **Serverless Social Platform** on Cloudflare Workers — Worker A (private write layer) + Worker B (public read layer) + Pages frontend — with D1 and KV storing your posts, follows, direct messages, and group chats. No VPS to maintain; it is effectively your own **private social server** on a serverless stack.
