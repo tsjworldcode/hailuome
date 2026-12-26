@@ -2,6 +2,9 @@
 
 [简体中文](./README.md) | [English](./README.en.md)
 
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](./LICENSE)
+[![Android App: hailuo-android](https://img.shields.io/badge/Android%20App-hailuo--android-brightgreen.svg)](https://github.com/tsjworldcode/hailuo-android)
+
 📱 **安卓客户端**：[hailuo-android](https://github.com/tsjworldcode/hailuo-android) — 官方 Android App，安装后输入节点网址即可登录使用。
 
 > **让你的个人社交节点，运行在你自己的 Cloudflare 账号里。**

@@ -2,6 +2,9 @@
 
 **English** | [简体中文](./README.md)
 
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](./LICENSE)
+[![Android App: hailuo-android](https://img.shields.io/badge/Android%20App-hailuo--android-brightgreen.svg)](https://github.com/tsjworldcode/hailuo-android)
+
 📱 **Android client**: [hailuo-android](https://github.com/tsjworldcode/hailuo-android) — official Android app; enter your node URL to sign in.
 
 > **Run your own Personal Social Node inside your Cloudflare account.**
