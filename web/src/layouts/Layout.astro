@@ -35,7 +35,8 @@
 //   - <1280px 时 hideRightRail 仍走 max-w-none（手机/平板小屏不显示 RightRail / 占位时 main 贴满剩余）。
 //   - 站主期望的「首页时间线左侧距离侧栏的距离」= LeftNav 200 + 70(留白) + 16/24(px) = 286/294px；所有页统一。
 //
-// UX-NAV-3：主导航改由常显 LeftNav 承担，不再贴底 MobileBottomNav
+// UX-NAV-3 → ANDROID-NARROW-1：窄屏恢复「顶栏 + 底部 Tab」布局；LeftNav 仅 md+ 显示，
+// 手机端隐藏左侧图标轨，把左栏导航分散到顶部 NavBar 与底部 MobileBottomNav，让时间线获得整屏宽度。
 //
 // M7-6：PWA 最小闭环
 //   - <head> 加 link rel=manifest + theme-color + apple-touch-icon
@@ -48,6 +49,7 @@
 //   - fixed bottom + z-50 与任何页布局互不干扰
 import NavBar from '../components/NavBar.astro';
 import LeftNav from '../components/LeftNav.astro';
+import MobileBottomNav from '../components/MobileBottomNav.astro';
 import RightRail from '../components/RightRail.astro';
 import ThemeScript from '../components/ThemeScript.astro';
 import LanguageScript from '../components/LanguageScript.astro';
@@ -89,6 +91,7 @@ const deployRegistry = (import.meta.env.PUBLIC_REGISTRY_URL ?? '').trim().replac
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="description" content={description} />
     <meta name="theme-color" content="#3b5bdb" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0c0a09" media="(prefers-color-scheme: dark)" />
@@ -152,6 +155,7 @@ const deployRegistry = (import.meta.env.PUBLIC_REGISTRY_URL ?? '').trim().replac
           <div class="hidden xl:block w-[300px] shrink-0" aria-hidden="true" />
         )}
       </div>
+      <MobileBottomNav active={navActive} />
     </SiteAuthGate>
     {/* M7-13 F-13：顶层 toast 容器；lib/toast.ts 推 toast 后本块自动重渲染 */}
     <ToastContainer client:idle />

@@ -179,6 +179,8 @@ export default {
   loginMisconfiguredTitle: '站点未配置节点地址',
   loginPassword: '密码',
   loginPasswordPlaceholder: '站主密码',
+  loginRememberHint: '仅在本机加密保存登录凭证，不保存密码',
+  loginRememberLogin: '保持登录 24 小时',
   loginRecoveryLabel: '恢复码',
   loginRecoveryPlaceholder: 'XXXX-XXXX',
   loginShowPassword: '显示密码',

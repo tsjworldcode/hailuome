@@ -19,6 +19,7 @@ import {
 } from '../lib/dmBackup';
 import { isDmLegacyIdentityPending } from '../lib/dmSession';
 import { createWorkerAClient } from '../lib/workerA';
+import { saveBlobAsFile } from '../lib/fileDownload';
 import { t } from '../lib/i18n';
 
 const dmExportOpen = signal(false);
@@ -96,14 +97,11 @@ async function handleDmExportConfirm(): Promise<void> {
     const encrypted = await encryptDmBackup(snapshot, pass, kdfParams.iterations);
     const json = JSON.stringify(encrypted, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `hailuo-dm-backup-${formatTimestampForFilename(new Date())}.hailuo-dm-backup.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 100);
+    await saveBlobAsFile(
+      `hailuo-dm-backup-${formatTimestampForFilename(new Date())}.hailuo-dm-backup.json`,
+      blob,
+      'application/json',
+    );
     resetExportDialog();
     const c = snapshot.meta.counts;
     setDmStatus(

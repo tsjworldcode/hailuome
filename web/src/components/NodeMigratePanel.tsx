@@ -15,6 +15,7 @@ import {
   parseNodeExportEncryptedFile,
 } from '@hailuo/shared-crypto';
 import { getOwnerJwt, getWorkerAUrl } from '../lib/auth';
+import { saveBlobAsFile } from '../lib/fileDownload';
 import { ApiError, getErrorMessage } from '../lib/errors';
 import {
   createWorkerAClient,
@@ -151,12 +152,11 @@ async function handleExport(): Promise<void> {
     const encrypted = await encryptNodeExportJson(plaintextJson, pass);
     const json = JSON.stringify(encrypted, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `hailuo-node-export-v2-enc-${formatTimestampForFilename(new Date())}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    await saveBlobAsFile(
+      `hailuo-node-export-v2-enc-${formatTimestampForFilename(new Date())}.json`,
+      blob,
+      'application/json',
+    );
     setPanelStatus('success', t('nodeMigrateExportSuccess'));
   } catch (err) {
     if (err instanceof NodeExportCryptoError) {

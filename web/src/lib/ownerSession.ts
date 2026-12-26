@@ -16,6 +16,7 @@ import {
   stripTrailingSlash,
   writeFollowerTokenRememberPref,
 } from './auth';
+import { appBridge } from './appBridge';
 import { ApiError } from './errors';
 import { clearAll } from './localDb';
 import { clearDmSessionSecrets, setDmKekMaterial } from './dmSession';
@@ -51,6 +52,8 @@ export interface LoginOwnerInput {
    * 导致旧私信/群密钥永久解不开；交由改密流程继续用旧材料重包外层。
    */
   readonly skipVaultBootstrap?: boolean;
+  /** App 内登录页「保持登录 24 小时」开关；只在原生支持该开关时传入 */
+  readonly rememberLogin?: boolean;
 }
 
 const OWNER_SESSION_HANDLE_KEY = 'hailuo:owner-handle';
@@ -183,16 +186,26 @@ export function saveWorkerAUrl(raw: string): { ok: true; normalized: string } | 
 /** 用现有 JWT 向 Worker A 校验会话；无效则清 JWT 并返回 null */
 export async function tryRestoreOwnerSession(): Promise<OwnerSession | null> {
   const baseUrl = await resolveWorkerAUrl();
-  const jwt = getOwnerJwt();
+  let jwt = getOwnerJwt();
+  // W2：App 内 sessionStorage 为空时，尝试从原生 Keystore 加密存储恢复站主 JWT
+  if (!jwt) {
+    const bridgedJwt = await appBridge.loadSessionJwt();
+    if (bridgedJwt) {
+      setOwnerJwt(bridgedJwt);
+      jwt = bridgedJwt;
+    }
+  }
   if (!baseUrl || !jwt) return null;
+  const activeJwt = jwt;
 
-  const client = createWorkerAClient({ baseUrl, getJwt: () => jwt });
+  const client = createWorkerAClient({ baseUrl, getJwt: () => activeJwt });
   try {
     const me = await client.getMe();
     writeCachedOwnerIdentity(me);
     return profileToSession(me);
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
+      // clearOwnerJwt 同时通知 App 清掉原生存储里的失效 JWT
       clearOwnerJwt();
     }
     return null;
@@ -219,6 +232,11 @@ export async function loginOwner(input: LoginOwnerInput): Promise<OwnerSession> 
     ...(input.recoveryCode ? { recoveryCode: input.recoveryCode } : {}),
   });
   setOwnerJwt(result.token);
+  // W2：App 内把 JWT 交给原生加密保存（是否跨进程保留由网页登录页「保持登录 24 小时」开关决定；浏览器内为空操作）
+  if (input.rememberLogin !== undefined) {
+    await appBridge.setRememberLogin(input.rememberLogin);
+  }
+  await appBridge.saveSession(result.token);
   saveLastLoginUsername(username);
   setDmKekMaterial(passwordHash);
   if (result.session_id) {

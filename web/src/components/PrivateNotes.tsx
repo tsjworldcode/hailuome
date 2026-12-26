@@ -20,6 +20,7 @@ import {
   ownerJwt,
   useOwnerCredentials,
 } from '../lib/useOwnerCredentials';
+import { saveBlobAsFile } from '../lib/fileDownload';
 import { initLanguage, language, t } from '../lib/i18n';
 
 function noteSortDesc(items: readonly PrivateNoteItem[]): readonly PrivateNoteItem[] {
@@ -63,17 +64,7 @@ async function downloadAttachment(att: PrivateNoteAttachmentItem): Promise<void>
   if (!baseUrl || !jwt) return;
   const client = createWorkerAClient({ baseUrl, getJwt: () => jwt });
   const blob = await client.fetchPrivateNoteAttachment(att.id);
-  const url = URL.createObjectURL(blob);
-  try {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = attachmentLabel(att);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+  await saveBlobAsFile(attachmentLabel(att), blob);
 }
 
 function AttachmentPreview({ attachment }: { attachment: PrivateNoteAttachmentItem }) {
@@ -393,17 +384,7 @@ export function PrivateNotes() {
     try {
       const snapshot = await client.exportPrivateNotes();
       const blob = new Blob([`${JSON.stringify(snapshot, null, 2)}\n`], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      try {
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = exportFileName();
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      } finally {
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
+      await saveBlobAsFile(exportFileName(), blob, 'application/json');
       setNotice(t('privateNotesExportNotice', undefined, { count: snapshot.meta.counts.notes }));
     } catch (err) {
       setError(err instanceof ApiError ? err.displayMessage : t('privateNotesExportFailed'));

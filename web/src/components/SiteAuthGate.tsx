@@ -8,9 +8,10 @@
  */
 import type { VNode } from 'preact';
 import type { ComponentChildren } from 'preact';
-import { signal } from '@preact/signals';
+import { effect, signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { getOwnerJwt, getLastLoginUsername, resolveWorkerAUrl } from '../lib/auth';
+import { appBridge } from '../lib/appBridge';
 import { ApiError, getErrorMessage } from '../lib/errors';
 import {
   loginOwner,
@@ -36,6 +37,10 @@ function initialGatePhase(): GatePhase {
 }
 
 const phase = signal<GatePhase>(initialGatePhase());
+/** 首次 bootstrap 开始前不把 SSR 初始 authed 暴露给原生 App（避免登录加载页提前揭开）。 */
+const authProbeReady = signal<boolean>(false);
+/** bootstrap 异步复验期间统一对外报告 checking，避免 SSR 初始 authed 误导原生加载页。 */
+const authBootstrapping = signal<boolean>(false);
 const loginPending = signal<boolean>(false);
 const passwordVisible = signal<boolean>(false);
 export const errorMsg = signal<string | null>(null);
@@ -46,8 +51,33 @@ export const totpInput = signal<string>('');
 export const recoveryInput = signal<string>('');
 export const useRecoveryCode = signal<boolean>(false);
 const sessionInfo = signal<OwnerSession | null>(null);
-export { loginPending, passwordInput, passwordVisible, usernameInput };
+/** App 登录页「保持登录 24 小时」开关（仅当新版原生桥接声明 rememberLoginChoice 时展示） */
+const rememberLoginChoiceSupported = signal<boolean>(false);
+const rememberLoginPref = signal<boolean>(true);
+export {
+  loginPending,
+  passwordInput,
+  passwordVisible,
+  usernameInput,
+  rememberLoginChoiceSupported,
+  rememberLoginPref,
+};
+
+// 暴露给 Android 原生加载页的状态标记（不包含任何凭据）：自动登录进行中保持品牌加载页，
+// 仅真正进入主页或需要用户处理 TOTP/错误时才揭示网页登录界面。
+if (typeof document !== 'undefined') {
+  effect(() => {
+    if (!authProbeReady.value) return;
+    const root = document.documentElement;
+    root.dataset.hailuoAuthPhase = authBootstrapping.value ? 'checking' : phase.value;
+    root.dataset.hailuoLoginPending = loginPending.value ? '1' : '0';
+    root.dataset.hailuoLoginStep = loginStep.value;
+    root.dataset.hailuoLoginError = errorMsg.value ? '1' : '0';
+  });
+}
 let bootstrapRunId = 0;
+/** App 首屏自动填充只尝试一次，避免登录页重渲染时重复提交（凭证错误会消耗节点失败频控次数）。 */
+let appAutoFillAttempted = false;
 
 function setStaticShellVisible(visible: boolean): void {
   if (typeof document === 'undefined') return;
@@ -68,33 +98,58 @@ async function bootstrapSession(options: { readonly silent?: boolean } = {}): Pr
   if (!silent && !hasJwt) {
     phase.value = 'checking';
   }
+  authBootstrapping.value = true;
+  authProbeReady.value = true;
   errorMsg.value = null;
 
-  const url = await resolveWorkerAUrl();
-  if (!url) {
-    if (runId === bootstrapRunId) phase.value = 'misconfigured';
-    return;
-  }
+  try {
+    const url = await resolveWorkerAUrl();
+    if (!url) {
+      if (runId === bootstrapRunId) phase.value = 'misconfigured';
+      return;
+    }
 
-  const restored = await tryRestoreOwnerSession();
-  if (runId !== bootstrapRunId) return;
-  if (restored) {
-    sessionInfo.value = restored;
-    phase.value = 'authed';
-    startOwnerUnreadPolling();
-    return;
+    const restored = await tryRestoreOwnerSession();
+    if (runId !== bootstrapRunId) return;
+    if (restored) {
+      sessionInfo.value = restored;
+      phase.value = 'authed';
+      startOwnerUnreadPolling();
+      // 已有有效会话：丢弃 App 首屏带入的登录凭据，避免多余登录请求
+      void appBridge.discardInitialLogin();
+      return;
+    }
+    sessionInfo.value = null;
+    phase.value = 'login';
+    // 预填最近一次登录 / 改名后的新用户名（改名后若仍用旧用户名会一直 AUTH_INVALID）
+    if (!usernameInput.value) {
+      const remembered = getLastLoginUsername();
+      if (remembered) usernameInput.value = remembered;
+    }
+    // W1：App 内自动领取首屏填入的用户名/密码并提交（普通浏览器 / 旧节点为空操作）
+    void tryAppAutoFillLogin();
+  } finally {
+    if (runId === bootstrapRunId) authBootstrapping.value = false;
   }
-  sessionInfo.value = null;
-  phase.value = 'login';
-  // 预填最近一次登录 / 改名后的新用户名（改名后若仍用旧用户名会一直 AUTH_INVALID）
-  if (!usernameInput.value) {
-    const remembered = getLastLoginUsername();
-    if (remembered) usernameInput.value = remembered;
-  }
+}
+
+/** W1：仅在 App 桥接可用时执行一次；凭据由原生一次性交付，不落盘、不写日志。 */
+async function tryAppAutoFillLogin(): Promise<void> {
+  if (appAutoFillAttempted) return;
+  appAutoFillAttempted = true;
+  const creds = await appBridge.consumeInitialLogin();
+  if (!creds || phase.value !== 'login') return;
+  usernameInput.value = creds.username;
+  passwordInput.value = creds.password;
+  await performSubmit();
 }
 
 async function handleSubmit(e: Event): Promise<void> {
   e.preventDefault();
+  await performSubmit();
+}
+
+async function performSubmit(): Promise<void> {
   errorMsg.value = null;
 
   if (!await resolveWorkerAUrl()) {
@@ -112,6 +167,9 @@ async function handleSubmit(e: Event): Promise<void> {
         : {}),
       ...(loginStep.value === 'totp' && useRecoveryCode.value
         ? { recoveryCode: recoveryInput.value.trim() }
+        : {}),
+      ...(rememberLoginChoiceSupported.value
+        ? { rememberLogin: rememberLoginPref.value }
         : {}),
     });
     passwordInput.value = '';
@@ -191,6 +249,12 @@ export function SiteAuthGate({ children }: Props): VNode {
 
   useEffect(() => {
     initLanguage();
+    // App 登录页保持登录开关：只有新版原生支持 rememberLoginChoice 时才展示并读取上次偏好。
+    void appBridge.getCapabilities().then((caps) => {
+      if (!caps || !caps.features.includes('rememberLoginChoice')) return;
+      rememberLoginChoiceSupported.value = true;
+      rememberLoginPref.value = caps.rememberLogin;
+    });
     void bootstrapSession({ silent: shellVisible });
 
     const handlePageLoad = (): void => {

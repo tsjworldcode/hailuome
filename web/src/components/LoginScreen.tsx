@@ -32,6 +32,8 @@ import {
   passwordInput,
   passwordVisible,
   recoveryInput,
+  rememberLoginChoiceSupported,
+  rememberLoginPref,
   totpInput,
   useRecoveryCode,
   usernameInput,
@@ -45,17 +47,17 @@ const LOGIN_PASSWORD_TOGGLE_CLASS =
 
 export function LoginScreen({ onSubmit }: { readonly onSubmit: (e: Event) => Promise<void> }): VNode {
   return (
-    <div class="relative flex min-h-[100dvh] items-center justify-center bg-gradient-to-b from-zinc-100 via-zinc-50 to-orange-50/40 px-4 py-10 font-apple antialiased dark:from-zinc-950 dark:via-zinc-950 dark:to-zinc-900">
+    <div class="relative flex min-h-[100dvh] items-center justify-center bg-gradient-to-b from-zinc-100 via-zinc-50 to-orange-50/50 px-4 py-6 font-apple antialiased dark:from-zinc-950 dark:via-zinc-950 dark:to-zinc-900 sm:py-10">
       <div
-        class="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(246,130,31,0.08),_transparent_55%)] dark:bg-[radial-gradient(ellipse_at_top,_rgba(246,130,31,0.12),_transparent_50%)]"
+        class="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(246,130,31,0.06),_transparent_55%)] dark:bg-[radial-gradient(ellipse_at_top,_rgba(246,130,31,0.10),_transparent_50%)]"
         aria-hidden="true"
       />
-      <div class="absolute right-4 top-4 z-10 sm:right-6 sm:top-6">
+      <div class="absolute right-3 top-3 z-10 sm:right-6 sm:top-6">
         <CompactLanguageToggle />
       </div>
-      <div class="relative z-[1] w-full max-w-[420px] rounded-2xl border border-zinc-200/90 bg-white/95 px-5 py-10 shadow-[0_8px_30px_rgba(15,23,42,0.08)] backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-900/95 dark:shadow-[0_8px_30px_rgba(0,0,0,0.35)] sm:px-10">
-        <div class="mb-5 flex flex-col items-center gap-3">
-          <img src="/favicon.svg" alt={t('loginBrandAlt')} width={56} height={56} class="h-14 w-14" />
+      <div class="relative z-[1] w-full max-w-[400px] rounded-2xl border border-zinc-200/80 bg-white/95 px-5 py-8 shadow-[0_12px_36px_rgba(15,23,42,0.09)] backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-900/95 dark:shadow-[0_12px_36px_rgba(0,0,0,0.4)] sm:px-9 sm:py-10">
+        <div class="mb-4 flex flex-col items-center gap-2.5">
+          <img src="/favicon.svg" alt={t('loginBrandAlt')} width={56} height={56} class="h-14 w-14 drop-shadow-sm" />
           <span class="text-[22px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">{t('loginBrand')}</span>
         </div>
 
@@ -69,10 +71,10 @@ export function LoginScreen({ onSubmit }: { readonly onSubmit: (e: Event) => Pro
           </p>
         )}
 
-        <form class="space-y-5" onSubmit={(e) => void onSubmit(e)} noValidate>
+        <form class="space-y-4" onSubmit={(e) => void onSubmit(e)} noValidate>
           {loginStep.value === 'credentials' && (
           <div>
-            <label class="mb-2 block text-sm font-medium text-zinc-900 dark:text-zinc-100" for="gate-username">
+            <label class="mb-1.5 block text-sm font-medium text-zinc-900 dark:text-zinc-100" for="gate-username">
               {t('loginUsername')}
             </label>
             <input
@@ -92,7 +94,7 @@ export function LoginScreen({ onSubmit }: { readonly onSubmit: (e: Event) => Pro
 
           {loginStep.value === 'credentials' && (
           <div>
-            <label class="mb-2 block text-sm font-medium text-zinc-900 dark:text-zinc-100" for="gate-password">
+            <label class="mb-1.5 block text-sm font-medium text-zinc-900 dark:text-zinc-100" for="gate-password">
               {t('loginPassword')}
             </label>
             <PasswordField
@@ -107,6 +109,31 @@ export function LoginScreen({ onSubmit }: { readonly onSubmit: (e: Event) => Pro
               onToggle={() => { passwordVisible.value = !passwordVisible.value; }}
             />
           </div>
+          )}
+
+          {loginStep.value === 'credentials' && rememberLoginChoiceSupported.value && (
+            <label
+              class="flex cursor-pointer items-start gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/80 px-3.5 py-3 transition-colors dark:border-zinc-700 dark:bg-zinc-900/60"
+              for="gate-remember-login"
+            >
+              <input
+                id="gate-remember-login"
+                type="checkbox"
+                checked={rememberLoginPref.value}
+                onChange={(ev) => {
+                  rememberLoginPref.value = (ev.currentTarget as HTMLInputElement).checked;
+                }}
+                class="mt-0.5 h-4 w-4 shrink-0 accent-[#f6821f]"
+              />
+              <span class="min-w-0">
+                <span class="block text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                  {t('loginRememberLogin')}
+                </span>
+                <span class="mt-0.5 block text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                  {t('loginRememberHint')}
+                </span>
+              </span>
+            </label>
           )}
 
           {loginStep.value === 'totp' && !useRecoveryCode.value && (
@@ -189,7 +216,7 @@ export function LoginScreen({ onSubmit }: { readonly onSubmit: (e: Event) => Pro
           <button
             type="submit"
             disabled={loginPending.value}
-            class="w-full rounded-xl bg-[#f6821f] py-3.5 text-base font-semibold text-white shadow-[0_4px_14px_rgba(246,130,31,0.35)] transition hover:-translate-y-px hover:bg-[#e57517] hover:shadow-[0_6px_18px_rgba(246,130,31,0.4)] disabled:cursor-not-allowed disabled:opacity-60"
+            class="w-full rounded-2xl bg-[#f6821f] py-3.5 text-base font-semibold text-white shadow-[0_4px_14px_rgba(246,130,31,0.35)] transition hover:-translate-y-px hover:bg-[#e57517] hover:shadow-[0_6px_18px_rgba(246,130,31,0.4)] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {loginPending.value
               ? t('loginSubmitting')
@@ -199,10 +226,12 @@ export function LoginScreen({ onSubmit }: { readonly onSubmit: (e: Event) => Pro
           </button>
         </form>
 
-        <p class="mt-6 whitespace-pre-line text-center text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+        <p class="mt-5 whitespace-pre-line text-center text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
           {t('loginFooter')}
         </p>
-        <LoginDeployStatus />
+        <div class="hidden sm:block">
+          <LoginDeployStatus />
+        </div>
       </div>
     </div>
   );

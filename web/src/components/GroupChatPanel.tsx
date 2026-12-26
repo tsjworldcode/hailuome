@@ -743,6 +743,8 @@ export function GroupChatPanel({
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
+                // 输入法组合态下的回车用于确认候选词，不发送消息（Safari 确认回车可能带 keyCode 229）
+                if (e.isComposing || e.keyCode === 229) return;
                 if (!inputDisabled && !sending && canSend) onSend();
               }
             }}

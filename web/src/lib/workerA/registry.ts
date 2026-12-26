@@ -12,7 +12,8 @@ function stripRegisterSecrets(body: unknown): unknown {
   if (!body || typeof body !== 'object') return body;
   let clone: unknown;
   try {
-    clone = JSON.parse(JSON.stringify(body));
+    // structuredClone 替代 JSON 深度拷贝：响应体是纯 JSON 数据，原生克隆更快且不丢 undefined
+    clone = structuredClone(body);
   } catch {
     return {};
   }

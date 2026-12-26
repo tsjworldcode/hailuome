@@ -24,6 +24,7 @@ import {
   writeRankingPref,
   type RankingPref,
 } from '../lib/forYou';
+import { saveBlobAsFile } from '../lib/fileDownload';
 import { t } from '../lib/i18n';
 import { SETTINGS_SECTION_CLASS } from '../lib/settingsSectionStyles';
 import { SettingsSectionHeader } from './settings/SettingsSectionHeader';
@@ -136,17 +137,13 @@ async function handleExport(): Promise<void> {
   try {
     const snapshot = await buildSnapshot();
     const json = serializeSnapshot(snapshot);
-    // Blob + ObjectURL + 隐式 <a download> 触发本地下载；不依赖 service worker
+    // 浏览器走 <a download>；App 内走原生桥保存到系统下载目录
     const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `hailuo-local-data-${formatTimestampForFilename(new Date())}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    // 让浏览器有机会发起下载后再回收资源；100ms 留出足量调度窗口
-    setTimeout(() => URL.revokeObjectURL(url), 100);
+    await saveBlobAsFile(
+      `hailuo-local-data-${formatTimestampForFilename(new Date())}.json`,
+      blob,
+      'application/json',
+    );
     const c = snapshot.meta.counts;
     const total = c.bookmarks + c.drafts + c.interest_weights + c.read_cache;
     setPanelStatus(

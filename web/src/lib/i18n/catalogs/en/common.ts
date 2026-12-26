@@ -179,6 +179,8 @@ export default {
   loginMisconfiguredTitle: 'Node address is not configured',
   loginPassword: 'Password',
   loginPasswordPlaceholder: 'Owner password',
+  loginRememberHint: 'Encrypted sign-in session on this device only; password is not stored',
+  loginRememberLogin: 'Stay signed in for 24 hours',
   loginRecoveryLabel: 'Recovery code',
   loginRecoveryPlaceholder: 'XXXX-XXXX',
   loginShowPassword: 'Show password',

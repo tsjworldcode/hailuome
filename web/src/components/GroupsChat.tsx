@@ -1516,7 +1516,7 @@ export function GroupsChat() {
   const showChatOnMobile = mobilePane === 'chat';
 
   return (
-    <div class="flex h-[calc(100dvh-0px)] min-h-0 w-full flex-col bg-zinc-100/80 dark:bg-zinc-950 md:h-full">
+    <div class="flex h-full min-h-0 w-full flex-col bg-zinc-100/80 dark:bg-zinc-950">
       {error && (
         <p
           class="mx-3 mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200 md:mx-4"

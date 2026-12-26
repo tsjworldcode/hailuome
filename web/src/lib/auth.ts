@@ -8,6 +8,7 @@
 // 本模块仅做"存取 + 形态校验"，不做任何 fetch；网络调用由 api.ts / workerA.ts 完成。
 
 import type { ReadMutualProof } from '@hailuo/shared-types';
+import { appBridge } from './appBridge';
 import { ApiError } from './errors';
 import { fetchReadMutualProofForTarget } from './readMutualProofClient';
 import {
@@ -115,10 +116,12 @@ export function setOwnerJwt(jwt: string): void {
   window.sessionStorage.setItem(SK.OWNER_JWT, jwt);
 }
 
-/** 清除 JWT；登出 / 401 后调用 */
+/** 清除 JWT；登出 / 401 后调用（App 内同时清除原生加密存储的保持登录会话） */
 export function clearOwnerJwt(): void {
   if (typeof window === 'undefined') return;
   window.sessionStorage.removeItem(SK.OWNER_JWT);
+  // 原生桥不可用时为空操作，不影响普通浏览器。
+  void appBridge.clearSession();
 }
 
 /**

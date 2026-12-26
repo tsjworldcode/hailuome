@@ -1084,7 +1084,7 @@ export function Messages() {
       : messages;
 
   return (
-    <div class="flex h-[calc(100dvh-0px)] min-h-0 w-full flex-col bg-gradient-to-br from-zinc-100/90 via-slate-100/70 to-sky-50/40 dark:from-zinc-950 dark:to-zinc-950 md:h-full">
+    <div class="flex h-full min-h-0 w-full flex-col bg-gradient-to-br from-zinc-100/90 via-slate-100/70 to-sky-50/40 dark:from-zinc-950 dark:to-zinc-950">
       <RtcCallOverlay />
       {(isDmLegacyIdentityPending() || inboundDecryptFailures > 0 || error) && (
         <div class="mx-3 mt-3 space-y-2 md:mx-4">
@@ -1535,6 +1535,8 @@ export function Messages() {
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault();
+                          // 输入法组合态下的回车用于确认候选词，不发送消息（Safari 确认回车可能带 keyCode 229）
+                          if (e.isComposing || e.keyCode === 229) return;
                           if (canSend) void handleSend();
                         }
                       }}

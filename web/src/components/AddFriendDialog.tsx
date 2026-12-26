@@ -105,6 +105,8 @@ export function AddFriendDialog({ open, onClose }: Props): VNode {
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
+            // 输入法组合态下的回车用于确认候选词，不触发提交（Safari 确认回车可能带 keyCode 229）
+            if (e.isComposing || e.keyCode === 229) return;
             void submit();
           }
         }}
