@@ -11,8 +11,9 @@
  *           — 但每条必须跨 CONTENT_DB 校验「posts.deleted_at IS NULL 且 image_keys 含此 key」
  *           — 仍被引用则跳过，**禁止直接删未删帖的图**（避免图裂）。
  *
- * 挂点：handlers/cronBudget.ts 的 isGroupExternalSlotMinute 槽（5/15/25/35/45）
- *      — 与 messaging-media-gc 同槽同优先级串行，**不增新 Cron Trigger**。
+ * 挂点：handlers/cronBudget.ts（R2 GC 仍走 isGroupExternalSlotMinute；orphan-kv-gc 降频到每 6 小时）
+ *      — **不增新 Cron Trigger**。
+ * D1-READ-WASTE-1：引用校验改为整轮一次加载 Set（旧逐对象 json_each 全表扫描会打满 rowsRead）。
  *
  * 失败策略：fail-soft；任何步骤级错误写到 result.errors，cron 任务不应被 GC 失败拖垮。
  *
@@ -54,6 +55,120 @@ export interface GcR2Result {
 
 function nowIso(): string {
   return new Date().toISOString();
+}
+
+/**
+ * D1-READ-WASTE-1：从 JSON 数组字符串收集媒体 key。
+ * 媒体 key 为普通字符串数组（`posts.image_keys` / `posts.video_keys`），malformed 行忽略。
+ */
+function collectMediaKeys(raw: unknown, out: Set<string>): void {
+  if (typeof raw !== 'string' || !raw.trim()) return;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return;
+    for (const item of parsed) {
+      if (typeof item === 'string' && item) out.add(item);
+    }
+  } catch {
+    // fail-soft：单行 JSON 损坏不让整批 GC 崩；损坏行不会保护其 key
+  }
+}
+
+/**
+ * D1-READ-WASTE-1：一次查询收集所有未删帖的 image_keys/video_keys 引用集合。
+ *
+ * 旧实现按对象逐条执行 posts 全表 `json_each` 展开（N+1）：
+ * IMAGE_KV 有 282 个 key 时，一轮 GC 扫 282 次 posts 表，一天打满 500 万行读额度。
+ * 返回 null 表示查询失败，调用方必须保守视为仍被引用（不删）。
+ */
+async function loadActivePostMediaKeySet(env: Env): Promise<ReadonlySet<string> | null> {
+  try {
+    const db = resolveContentDb(env);
+    const rows = await db
+      .prepare(`SELECT image_keys, video_keys FROM posts WHERE deleted_at IS NULL`)
+      .all<{ image_keys: string | null; video_keys: string | null }>();
+    const out = new Set<string>();
+    for (const row of rows.results ?? []) {
+      collectMediaKeys(row.image_keys, out);
+      collectMediaKeys(row.video_keys, out);
+    }
+    return out;
+  } catch (err) {
+    console.warn('[mediaStorageGc] loadActivePostMediaKeySet 查询失败', err);
+    return null;
+  }
+}
+
+interface KvReferenceSets {
+  readonly postKeys: ReadonlySet<string> | null;
+  readonly avatarKeys: ReadonlySet<string> | null;
+  readonly messagingKeys: ReadonlySet<string> | null;
+}
+
+/**
+ * D1-READ-WASTE-1：孤儿 KV GC 每轮只加载一次引用集合（不再逐 key 查 D1）。
+ * 返回 null 的字段表示对应查询失败，调用方保守视为仍被引用。
+ */
+async function loadKvReferenceSets(env: Env): Promise<KvReferenceSets> {
+  const postKeys = await loadActivePostMediaKeySet(env);
+
+  let avatarKeys: ReadonlySet<string> | null = null;
+  try {
+    const db = resolveIdentityDb(env);
+    const rows = await db
+      .prepare(`SELECT avatar_key FROM users WHERE avatar_key IS NOT NULL`)
+      .all<{ avatar_key: string | null }>();
+    const set = new Set<string>();
+    for (const row of rows.results ?? []) {
+      if (typeof row.avatar_key === 'string' && row.avatar_key) set.add(row.avatar_key);
+    }
+    avatarKeys = set;
+  } catch (err) {
+    console.warn('[mediaStorageGc] loadKvReferenceSets avatar 查询失败', err);
+    avatarKeys = null;
+  }
+
+  let messagingKeys: ReadonlySet<string> | null = null;
+  if (env.MESSAGING_DB) {
+    try {
+      const rows = await env.MESSAGING_DB
+        .prepare(
+          `SELECT local_storage_key, mirror_of_key
+             FROM messaging_media_local
+            WHERE storage_state NOT IN ('released', 'release_pending', 'missing')
+              AND (local_storage_key IS NOT NULL OR mirror_of_key IS NOT NULL)`,
+        )
+        .all<{ local_storage_key: string | null; mirror_of_key: string | null }>();
+      const set = new Set<string>();
+      for (const row of rows.results ?? []) {
+        if (typeof row.local_storage_key === 'string' && row.local_storage_key) {
+          set.add(row.local_storage_key);
+        }
+        if (typeof row.mirror_of_key === 'string' && row.mirror_of_key) {
+          set.add(row.mirror_of_key);
+        }
+      }
+      messagingKeys = set;
+    } catch (err) {
+      console.warn('[mediaStorageGc] loadKvReferenceSets messaging 查询失败', err);
+      messagingKeys = null;
+    }
+  }
+
+  return { postKeys, avatarKeys, messagingKeys };
+}
+
+/** D1-READ-WASTE-1：纯内存判断 KV key 是否仍被引用；查询失败字段保守返回 true。 */
+function isKvObjectReferencedWithSets(objectKey: string, refs: KvReferenceSets): boolean {
+  // M8-14-10f：messaging 媒体（msg_ 前缀）只看 MESSAGING_DB 引用集合
+  if (isMessagingMediaStorageKey(objectKey)) {
+    if (refs.messagingKeys === null) return true;
+    return refs.messagingKeys.has(objectKey);
+  }
+  if (refs.postKeys === null) return true;
+  if (refs.postKeys.has(objectKey)) return true;
+  if (refs.avatarKeys === null) return true;
+  return refs.avatarKeys.has(objectKey);
 }
 
 /** Tier 1：已逻辑释放 / 已废弃 / 已过期的 R2 对象 — 安全回收。 */
@@ -121,43 +236,6 @@ async function queryTier2R2Candidates(
   } catch (err) {
     console.error('[mediaStorageGc] queryTier2R2Candidates 失败', err);
     return [];
-  }
-}
-
-/**
- * 跨 CONTENT_DB 校验：object_key 是否仍被任何未删帖引用。
- * 用 SQLite `json_each` 展开 posts.image_keys JSON 数组，等值匹配 —
- * 较旧 LIKE '%"key"%' 实现更稳：
- *   1. 不依赖 key 前后必须有双引号的假设（schema 演进 / JSON 转义都安全）
- *   2. 子串误匹配风险为零（json_each.value 是数组元素本体）
- *   3. 借 SQLite 优化器命中 image_keys 长度过滤；LIKE 全表扫描成本随帖子数线性增长
- * 失败仍 fail-soft 返 true（保守不删）。
- */
-async function isR2ObjectReferencedByActivePost(env: Env, objectKey: string): Promise<boolean> {
-  const db = resolveContentDb(env);
-  try {
-    const row = await db
-      .prepare(
-        `SELECT 1
-           FROM (
-             SELECT je.value AS value
-               FROM posts, json_each(posts.image_keys) AS je
-              WHERE posts.deleted_at IS NULL
-             UNION ALL
-             SELECT jv.value AS value
-               FROM posts, json_each(posts.video_keys) AS jv
-              WHERE posts.deleted_at IS NULL
-           )
-          WHERE value = ?
-          LIMIT 1`,
-      )
-      .bind(objectKey)
-      .first();
-    return row != null;
-  } catch (err) {
-    console.warn('[mediaStorageGc] isR2ObjectReferencedByActivePost 查询失败', objectKey, err);
-    // 失败时保守认为仍被引用，跳过该条 — 不冒险删
-    return true;
   }
 }
 
@@ -259,14 +337,20 @@ export async function gcR2ToTargetWatermark(env: Env): Promise<GcR2Result> {
   if (freed < bytesToFree) {
     let offsetCreatedAt: string | null = null;
     let tier2Batches = 0;
+    // D1-READ-WASTE-1：Tier 2 整轮只加载一次未删帖引用集合（不再逐对象全表扫描）
+    let activePostKeys: ReadonlySet<string> | null | undefined;
     while (freed < bytesToFree && tier2Batches < GC_MAX_BATCHES) {
       tier2Batches += 1;
       const candidates = await queryTier2R2Candidates(env, GC_BATCH_LIMIT, offsetCreatedAt);
       if (candidates.length === 0) break;
+      if (activePostKeys === undefined) {
+        activePostKeys = await loadActivePostMediaKeySet(env);
+      }
       let anyDeletedInBatch = false;
       for (const c of candidates) {
         try {
-          const stillReferenced = await isR2ObjectReferencedByActivePost(env, c.object_key);
+          // 查询失败（null）时保守认为仍被引用，不冒险删
+          const stillReferenced = activePostKeys === null ? true : activePostKeys.has(c.object_key);
           if (stillReferenced) {
             // 仍被未删帖引用 — 跳过（防图裂）
             result.tier2SkippedReferenced += 1;
@@ -341,6 +425,8 @@ export async function gcOrphanKvImages(
   const identityDb = resolveIdentityDb(env);
   let cursor: string | undefined;
   const toDelete: { name: string; size: number }[] = [];
+  // D1-READ-WASTE-1：整轮 GC 只加载一次引用集合（posts 一次 + users 一次 + messaging 一次）
+  const refs = await loadKvReferenceSets(env);
 
   try {
     while (result.scanned < maxKeys) {
@@ -356,7 +442,7 @@ export async function gcOrphanKvImages(
           typeof meta?.size === 'number' && Number.isFinite(meta.size) && meta.size >= 0
             ? Math.floor(meta.size)
             : 0;
-        const referenced = await isKvObjectReferenced(env, key.name);
+        const referenced = isKvObjectReferencedWithSets(key.name, refs);
         if (referenced) {
           result.skippedReferenced += 1;
           continue;
@@ -419,82 +505,3 @@ export async function gcOrphanKvImages(
   return result;
 }
 
-/**
- * 未删帖 image_keys / 站主 avatar_key / messaging_media_local 任一仍引用则 true。
- *
- * 公开帖路径（CONTENT_DB posts + IDENTITY_DB users.avatar_key）：SPILL-2-1 用
- *   `json_each` 等值匹配 `posts.image_keys`，子串误匹配风险为零。
- *
- * Messaging 媒体路径（M8-14-10f）：messaging 媒体 storage_key 前缀为 `kv:msg_`/
- *   `r2:msg_`/`b2:msg_`/`filebase:msg_`（与公开帖 `img_` 完全互斥），不会被
- *   `posts.image_keys` 或 `users.avatar_key` 命中。按 `isMessagingMediaStorageKey`
- *   分流后跨 binding 查 MESSAGING_DB `messaging_media_local.local_storage_key`
- *   或 `mirror_of_key`（DM 双方各存一份 / 群成员镜像表）。
- *
- * 失败 fail-soft：异常一律保守返回 true（不删）。
- */
-async function isKvObjectReferenced(env: Env, objectKey: string): Promise<boolean> {
-  // M8-14-10f：messaging 媒体（msg_ 前缀）分流到 MESSAGING_DB 跨 binding 查引用
-  if (isMessagingMediaStorageKey(objectKey)) {
-    if (!env.MESSAGING_DB) {
-      // 未配置 MESSAGING_DB — 保守认为仍被引用（孤儿 GC 不冒险删 messaging 媒体）
-      return true;
-    }
-    try {
-      const row = await env.MESSAGING_DB
-        .prepare(
-          `SELECT 1 FROM messaging_media_local
-            WHERE (local_storage_key = ? OR mirror_of_key = ?)
-              AND storage_state NOT IN ('released', 'release_pending', 'missing')
-            LIMIT 1`,
-        )
-        .bind(objectKey, objectKey)
-        .first();
-      if (row) return true;
-      return false;
-    } catch (err) {
-      console.warn('[mediaStorageGc] isKvObjectReferenced messaging 查询失败', objectKey, err);
-      return true;
-    }
-  }
-
-  try {
-    const contentDb = resolveContentDb(env);
-    // SPILL-2-1：改用 json_each 等值匹配；旧 LIKE '%"key"%' 在 schema 转义/特殊字符下漏匹配
-    const postHit = await contentDb
-      .prepare(
-        `SELECT 1
-           FROM (
-             SELECT je.value AS value
-               FROM posts, json_each(posts.image_keys) AS je
-              WHERE posts.deleted_at IS NULL
-             UNION ALL
-             SELECT jv.value AS value
-               FROM posts, json_each(posts.video_keys) AS jv
-              WHERE posts.deleted_at IS NULL
-           )
-          WHERE value = ?
-          LIMIT 1`,
-      )
-      .bind(objectKey)
-      .first();
-    if (postHit) return true;
-  } catch (err) {
-    console.warn('[mediaStorageGc] isKvObjectReferenced posts 查询失败', objectKey, err);
-    return true;
-  }
-
-  try {
-    const identityDb = resolveIdentityDb(env);
-    const avatarHit = await identityDb
-      .prepare(`SELECT 1 FROM users WHERE avatar_key = ? LIMIT 1`)
-      .bind(objectKey)
-      .first();
-    if (avatarHit) return true;
-  } catch (err) {
-    console.warn('[mediaStorageGc] isKvObjectReferenced avatar 查询失败', objectKey, err);
-    return true;
-  }
-
-  return false;
-}

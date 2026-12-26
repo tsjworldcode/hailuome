@@ -742,13 +742,13 @@ export function buildCronBudgetTasks(): CronBudgetTask[] {
     },
     {
       // M8-14-10d：IMAGE_KV 孤儿图自动 GC（列举 kv: · 跳被未删帖/头像引用 · 删 bytes + 登记释放 + 末尾校准）
-      // 与 r2-gc / messaging-media-gc 同槽位 isGroupExternalSlotMinute（5/15/25/35/45），不增 Cron 槽
+      // D1-READ-WASTE-1：降频到每 6 小时一次（minute=20 偶数进块、避开群任务外部槽）+ 引用集合整轮只读一次
       // 默认 maxKeys=5000（M8-14-10d 调高，原 500 永远扫不完大桶场景）
       // 纯 binding + D1，外部 fetch 估 0；estimatedCloudflareServiceOps 保守 6
       // 站主不活跃也跑 — 容量治理是站点运维责任，不能因 dormant 停
       id: 'orphan-kv-gc',
       priority: 37,
-      minuteGate: ({ minute }) => isGroupExternalSlotMinute(minute),
+      minuteGate: ({ minute, hour }) => minute === 20 && hour % 6 === 0,
       ownerEngagementGate: 'always',
       estimatedExternalSubrequests: 0,
       estimatedCloudflareServiceOps: 6,
