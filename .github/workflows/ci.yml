@@ -45,7 +45,7 @@ jobs:
     - name: Setup Node.js
       uses: actions/setup-node@v5
       with:
-        node-version: '20'
+        node-version: '22'
 
     - name: GitHub Actions 部署契约
       run: npm run test:deploy-github-actions

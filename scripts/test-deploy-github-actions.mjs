@@ -90,7 +90,8 @@ check(
   'Redeploy 后调用 ci-verify-register-config（M-WORKFLOW-ED25519-1）',
   /ci-verify-register-config\.mjs/.test(wf),
 );
-check('调用 ci-patch-pages-bindings', /ci-patch-pages-bindings\.mjs/.test(wf));
+check('P2W-M4-3：不再调用 ci-patch-pages-bindings（仅保留回滚脚本）', !/ci-patch-pages-bindings\.mjs/.test(wf) && existsSync(join(root, 'scripts/ci-patch-pages-bindings.mjs')));
+check('调用 ci-deploy-web（Web Worker + Static Assets）', /ci-deploy-web\.mjs/.test(wf));
 check('调用 ci-prepare-cf-env（从 state 恢复 ACCOUNT_ID）', /ci-prepare-cf-env\.mjs/.test(wf));
 check('调用 ci-seed-default-owner（对齐本地 seed）', /ci-seed-default-owner\.mjs/.test(wf));
 check(
@@ -148,7 +149,7 @@ check(
       'Deploy Worker B\n',
       'Redeploy Worker A (after URL vars)\n',
       'Redeploy Worker B (after URL vars)\n',
-      'Deploy Pages\n',
+      'Deploy Web Worker\n',
     ];
     for (const m of markers) {
       const i = wf.indexOf(m);
@@ -160,8 +161,9 @@ check(
   })(),
 );
 check(
-  'Deploy Pages shell 桥接 Global Key → CLOUDFLARE_API_KEY',
-  /export CLOUDFLARE_API_KEY="\$CLOUDFLARE_GLOBAL_API_KEY"/.test(wf),
+  'Deploy Web Worker 由 ci-deploy-web 桥接 Global Key → CLOUDFLARE_API_KEY',
+  /ci-deploy-web\.mjs --skip-build/.test(wf) &&
+    /adaptWranglerAuthForGlobalKey/.test(readText('scripts/ci-deploy-web.mjs')),
 );
 
 // ── CI 门禁工作流（push / PR 自动报警，不接 Cloudflare 凭证）────────────────
@@ -266,8 +268,8 @@ check(
   /PUBLIC_REGISTRY_URL=/.test(wf) && /REGISTRY_FOR_BUILD|PUBLIC_REGISTRY_URL/.test(wf),
 );
 check(
-  'ci-deploy-all Build 注入 PUBLIC_REGISTRY_URL',
-  /PUBLIC_REGISTRY_URL\s*=\s*registryUrl/.test(readText('scripts/ci-deploy-all.mjs')),
+  'ci-deploy-web Build 注入 PUBLIC_REGISTRY_URL',
+  /PUBLIC_REGISTRY_URL:\s*registryUrl/.test(readText('scripts/ci-deploy-web.mjs')),
 );
 check(
   'env.d.ts WORKER_B_URL 注释写 upsertTomlVar（非 secret put）',
@@ -277,18 +279,20 @@ check(
 // M-WORKFLOW-PAGES-1：PATCH 必须在 pages deploy 之前（对齐本地 finalize→deploy）
 // 注意：job 名也含「Deploy Pages」，要用 step 的 `- name:` 锚点
 {
-  const patchStep = wf.indexOf('- name: Patch Pages env vars (before deploy)');
-  const deployStep = wf.indexOf('- name: Deploy Pages');
-  check('GHA Patch Pages 在 Deploy Pages 之前', patchStep >= 0 && deployStep > patchStep);
+  const webDeployStep = wf.indexOf('- name: Deploy Web Worker');
+  check(
+    'GHA 不再 PATCH Pages，Web 通过 ci-deploy-web 部署',
+    !/Patch Pages env vars/.test(wf) && webDeployStep >= 0 && /ci-deploy-web\.mjs --skip-build/.test(wf),
+  );
 }
 {
   const deployAllSrc = readText('scripts/ci-deploy-all.mjs');
-  const patchCall = deployAllSrc.indexOf('ci-patch-pages-bindings.mjs');
-  const pagesDeploy =
-    deployAllSrc.indexOf("'pages',\n      'deploy'") >= 0
-      ? deployAllSrc.indexOf("'pages',\n      'deploy'")
-      : deployAllSrc.search(/'pages'[\s\S]{0,40}'deploy'/);
-  check('deploy:ci patch Pages 在 pages deploy 之前', patchCall >= 0 && pagesDeploy > patchCall);
+  check(
+    'deploy:ci 不调用 ci-patch-pages-bindings，改由 ci-deploy-web 部署 Web Worker',
+    !/ci-patch-pages-bindings\.mjs/.test(deployAllSrc) &&
+      /ci-deploy-web\.mjs/.test(deployAllSrc) &&
+      !/'pages',\s*'deploy'/.test(deployAllSrc),
+  );
 }
 check('prepare 写 GITHUB_ENV 含 API_KEY bridge', /CLOUDFLARE_API_KEY=/.test(readText('scripts/ci-prepare-cf-env.mjs')) && /GITHUB_ENV/.test(readText('scripts/ci-prepare-cf-env.mjs')));
 
@@ -317,33 +321,32 @@ check('GHA Redeploy 在 Finalize URL vars 之后', (() => {
 })());
 
 const deployCi = readText('scripts/ci-deploy-all.mjs');
-check('ci-deploy-all 钉 wrangler@3.114.17', /wrangler@3\.114\.17/.test(deployCi));
-// M-WORKFLOW-PAGES-ACCOUNT-1：pages deploy 不认 --account-id（对齐本地 deploy-all.ps1）
+check('ci-deploy-all 钉 wrangler@4.177.0（Node 22）', /wrangler@4\.177\.0/.test(deployCi));
 check(
-  'ci-deploy-all Pages 不传 --account-id（靠 CLOUDFLARE_ACCOUNT_ID env）',
-  // 注释里可提「勿传 --account-id」；禁止作为 CLI 参数字面量
-  !/['"]--account-id['"]/.test(deployCi) &&
-    /CLOUDFLARE_ACCOUNT_ID\s*=\s*accountId/.test(deployCi) &&
-    /'pages',\s*'deploy'/.test(deployCi),
+  'ci-deploy-all 不再走 pages deploy，支持 SKIP_WEB / SKIP_PAGES 调试开关',
+  /SKIP_WEB/.test(deployCi) &&
+    /SKIP_PAGES/.test(deployCi) &&
+    !/'pages',\s*'deploy'/.test(deployCi) &&
+    !/['"]--account-id['"]/.test(deployCi),
 );
 check(
-  'GHA Deploy Pages 不传 --account-id',
-  /pages deploy dist/.test(wf) &&
+  'GHA Deploy Web Worker 不传 --account-id 且使用 ci-deploy-web',
+  /ci-deploy-web\.mjs --skip-build/.test(wf) &&
     !/--account-id\s+"\$ACCOUNT_ID"/.test(wf) &&
-    /export CLOUDFLARE_ACCOUNT_ID=/.test(wf),
-);
-// M-WORKFLOW-PAGES-FUNC-1：必须 cwd=web/ 再 deploy dist（根目录 deploy web/dist 会漏 Functions）
-check(
-  'GHA Deploy Pages 在 web/ 目录（cd web + deploy dist）',
-  /cd web/.test(wf) &&
-    /pages deploy dist/.test(wf) &&
-    !/pages deploy web\/dist/.test(wf),
+    !/pages deploy dist/.test(wf) &&
+    !/['"]--account-id['"]/.test(readText('scripts/ci-deploy-web.mjs')),
 );
 check(
-  'ci-deploy-all Pages deploy 传 cwd=web/',
-  /path\.join\(repoRoot,\s*'web'\)/.test(deployCi) &&
-    /'pages',\s*'deploy'/.test(deployCi) &&
-    /function runWrangler\(args,\s*cwd/.test(deployCi),
+  'GHA Deploy Web Worker 通过 web/wrangler.toml 部署 Static Assets',
+  /web\/wrangler\.toml/.test(readText('scripts/ci-deploy-web.mjs')) &&
+    /wrangler@4\.177\.0/.test(readText('scripts/ci-deploy-web.mjs')) &&
+    /secret',\s*'put',\s*'INTERNAL_FORWARD_SECRET'/.test(readText('scripts/ci-deploy-web.mjs')),
+);
+check(
+  'ci-deploy-all Web 部署走 ci-deploy-web（不再依赖 ci-patch-pages）',
+  /runNode\('scripts\/ci-deploy-web\.mjs'\)/.test(deployCi) &&
+    /SKIP_WEB/.test(deployCi) &&
+    /SKIP_PAGES/.test(deployCi),
 );
 // M-WORKFLOW-SUMMARY-1：摘要用纯 Node，禁止 bash 内嵌反引号 node -e
 check(
@@ -622,11 +625,12 @@ if (existsSync(join(root, 'scripts/test-deploy-workers-builds.mjs'))) {
 }
 // 部署前资源清单：README（私仓与公开仓模板）必须写清账号占用与共享配额，避免用户把节点塞进已有项目的账号
 check(
-  'README 部署前含账号资源清单（6 D1 / 3 KV / 2 Worker / 1 Pages / 1 Cron）',
+  'README 部署前含账号资源清单（6 D1 / 3 KV / 3 Worker（含 Web Worker）/ 0 Pages 新部署 / 1 Cron）',
   /账号资源清单与准备/.test(readme) &&
     /6 个/.test(readme) &&
     /3 个/.test(readme) &&
-    /2 个/.test(readme) &&
+    /3 个\*\*（Worker A/.test(readme) &&
+    /新部署不创建/.test(readme) &&
     /1 条/.test(readme) &&
     readme.includes('6/10') &&
     readme.includes('1/5'),

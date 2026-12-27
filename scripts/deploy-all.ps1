@@ -1,12 +1,12 @@
 ﻿<#
 .SYNOPSIS
-  海螺节点本地一键部署：Bootstrap → Worker A/B → finalize → 构建 Web → 部署 Pages（Owner Gateway）。
+  海螺节点本地一键部署：Bootstrap → Worker A/B → finalize → 构建 Web → 部署 Web Worker（Static Assets + Owner Gateway）。
 
 .DESCRIPTION
-  **本地唯一推荐入口**：`.\scripts\deploy-all.ps1`（覆盖 Worker + Pages/Web，不可跳过 Pages）。
+  **本地唯一推荐入口**：`.\scripts\deploy-all.ps1`（覆盖 Worker A/B + Web Worker）。
   与 GitHub Actions / `npm run deploy:ci` 同序同脚本族；本脚本供 Windows 本机。
   读取 scripts/cloudflare-api-token.json（勿提交 git）。
-  M9-23/M9-24 生产路径要求必须部署 Pages（含 Owner Gateway）；不支持跳过 Pages 或 PAGES_DEPLOY=false。
+  P2W 迁移：站主写层改走 Web Worker（Service Binding + HMAC v3）；旧 Pages 项目仅保留作回滚，不再由本脚本创建/部署。
   DEPLOY-SB-10143：Phase 2 内经 deploy-hailuo-workers 先 bootstrap-worker-b-peer，再 A→seed→B。
 
 .PARAMETER TokenFile
@@ -29,7 +29,7 @@
 
 .PARAMETER New
   基于当前 TokenFile 重新生成一个全新的海螺节点；保留 Cloudflare/注册中心等公共配置，
-  清空节点身份、Worker/Pages/D1/KV 名称与 ID、URL、节点密钥后重新创建资源。
+  清空节点身份、Worker/Web/D1/KV 名称与 ID、URL、节点密钥后重新创建资源。
 
 .EXAMPLE
   Copy-Item scripts\cloudflare-api-token.example.json scripts\cloudflare-api-token.json
@@ -111,9 +111,11 @@ function Reset-NodeSpecificDeployConfig($config, [string]$Path) {
     "WORKER_A_RESOURCE_ID",
     "WORKER_B_RESOURCE_ID",
     "PAGES_RESOURCE_ID",
+    "WEB_WORKER_RESOURCE_ID",
     "DEPLOY_RESOURCE_ID",
     "WORKER_A_NAME",
     "WORKER_B_NAME",
+    "WEB_WORKER_NAME",
     "PAGES_PROJECT_NAME",
     "OWNER_LOGIN_USERNAME",
     "OWNER_LOGIN_PASSWORD",
@@ -129,6 +131,8 @@ function Reset-NodeSpecificDeployConfig($config, [string]$Path) {
     "WORKER_B_HOST",
     "WORKER_B_URL",
     "PAGES_URL",
+    "WEB_URL",
+    "WEB_WORKER_HOST",
     "WORKER_A_ORIGIN",
     # M7-40-b（2026-10-21）：legacy 库已删，D1_DATABASE_NAME/ID 不再保留（勿再当权威库查）
     "MESSAGING_D1_DATABASE_NAME",
@@ -162,27 +166,18 @@ function Reset-NodeSpecificDeployConfig($config, [string]$Path) {
   return $config
 }
 
-function Ensure-PagesProject([string]$TokenPath, [string]$Branch) {
-  $ensureScript = Join-Path $ScriptsDir "ensure-pages-project.mjs"
-  if (-not (Test-Path $ensureScript)) {
-    throw "未找到 ensure-pages-project.mjs"
-  }
-  $code = Invoke-NpmCapture { & node $ensureScript --token-file $TokenPath --branch $Branch }
-  if ($code -ne 0) {
-    throw "Pages 项目准备失败（Cloudflare API）；可在控制台手动创建后重跑 deploy-all.ps1"
+function Assert-WebProductionRequired($config) {
+  # P2W-M3-2：迁移分支 Web 入口为 Worker Web Gateway；WEB_WORKER_NAME 缺失时兼容回退旧 PAGES_PROJECT_NAME。
+  $workerName = Get-ConfigValue $config @("WEB_WORKER_NAME", "PAGES_PROJECT_NAME")
+  if ([string]::IsNullOrWhiteSpace($workerName)) {
+    throw "未配置 WEB_WORKER_NAME / PAGES_PROJECT_NAME：无法确定 Web Worker 名称"
   }
 }
 
-function Assert-M9PagesProductionRequired($config) {
-  # M9-23：站主写层经 Pages Owner Gateway；旧 token 若仍写 PAGES_DEPLOY=false 则直接失败。
-  $pagesDeployRaw = Get-ConfigValue $config @("PAGES_DEPLOY")
-  if (-not [string]::IsNullOrWhiteSpace($pagesDeployRaw) -and -not (To-BoolConfig $pagesDeployRaw $true)) {
-    throw "PAGES_DEPLOY=false 已废止（M9-23 要求必须部署 Pages Owner Gateway）。请从 token 文件删除 PAGES_DEPLOY 字段后重试"
-  }
-  $project = Get-ConfigValue $config @("PAGES_PROJECT_NAME")
-  if ([string]::IsNullOrWhiteSpace($project)) {
-    throw "未配置 PAGES_PROJECT_NAME：M9-23 生产路径要求部署 Pages（含 Owner Gateway）"
-  }
+function Ensure-PagesProject([string]$TokenPath, [string]$Branch) {
+  # P2W-M3-5：迁移分支不再需要创建/校验 Pages 项目；仅保留函数名供旧回滚脚本调用。
+  Warn "Ensure-PagesProject 在迁移分支已跳过（旧 Pages 项目仅保留回滚）"
+  return $true
 }
 
 function Assert-DeployConfigConsistency([string]$Root) {
@@ -199,26 +194,18 @@ function Assert-DeployConfigConsistency([string]$Root) {
   }
 }
 
-function Deploy-Pages($config) {
-  Assert-M9PagesProductionRequired $config
-  $project = Get-ConfigValue $config @("PAGES_PROJECT_NAME")
-  $branch = Get-ConfigValue $config @("PAGES_BRANCH") "main"
+function Deploy-Web($config) {
+  Assert-WebProductionRequired $config
+  $workerName = Get-ConfigValue $config @("WEB_WORKER_NAME", "PAGES_PROJECT_NAME")
   $workerB = (Get-ConfigValue $config @("WORKER_B_HOST", "WORKER_B_URL")).TrimEnd("/")
+  $registry = (Get-ConfigValue $config @("REGISTRY_URL")).TrimEnd("/")
 
   Push-Location $RepoRoot
   try {
-    Step "Pages：构建 web"
+    Step "Web：构建并部署 Web Worker（Static Assets + Owner Gateway）"
     Invoke-InstallDependencies $RepoRoot
     if ($workerB) { $env:PUBLIC_WORKER_B_URL = $workerB }
-    $registry = (Get-ConfigValue $config @("REGISTRY_URL")).TrimEnd("/")
     if ($registry) { $env:PUBLIC_REGISTRY_URL = $registry }
-    $buildCode = Invoke-NpmCapture { & npm run build --workspace=web }
-    if ($buildCode -ne 0) { throw "web build failed" }
-    Ok "web/dist built"
-
-    $dist = Join-Path $RepoRoot "web\dist"
-    if (-not (Test-Path $dist)) { throw "web/dist not found" }
-
     if ([string]::IsNullOrWhiteSpace($env:CLOUDFLARE_API_TOKEN)) {
       $env:CLOUDFLARE_API_TOKEN = Get-ConfigValue $config @("CLOUDFLARE_API_TOKEN")
     }
@@ -228,24 +215,9 @@ function Deploy-Pages($config) {
     Sync-NodeProxyFromWindows -ConfigProxy (Get-ConfigValue $config @("HTTP_PROXY")) | Out-Null
     $env:CI = "true"
 
-    Ensure-PagesProject $TokenFile $branch
-    Ok "Pages project ready: $project"
-
-    $deployExit = Invoke-WranglerWithRetry -WranglerArgs @(
-      'pages', 'deploy', $dist,
-      '--project-name', $project,
-      '--branch', $branch,
-      '--commit-dirty=true',
-      '--commit-message', 'deploy-all.ps1'
-    ) -WorkingDirectory (Join-Path $RepoRoot "web") -Label "pages deploy $project" -MaxAttempts 3
-    if ($deployExit -ne 0) { throw "wrangler pages deploy failed" }
-    Ok "Pages deployed: $project"
-    if ($workerB) {
-      Ok "injected PUBLIC_WORKER_B_URL=$workerB (build env + deploy-env.json)"
-    }
-    if ($registry) {
-      Ok "injected PUBLIC_REGISTRY_URL=$registry (register page Turnstile iframe)"
-    }
+    # P2W-M3-2：deploy-web-only.mjs 负责构建、patch web/wrangler.toml、wrangler deploy + secret put
+    Invoke-SubScriptCapture -Command { & node (Join-Path $ScriptsDir "deploy-web-only.mjs") --token-file $TokenFile } -Label "Web Worker deploy"
+    Ok "Web Worker deployed: $workerName"
     return $true
   } finally {
     Pop-Location
@@ -278,7 +250,7 @@ try {
 
   if ($DryRun) {
     & (Join-Path $ScriptsDir "deploy-hailuo-workers.ps1") -TokenFile $TokenFile -DryRun
-    Warn "DryRun 完成（未 Bootstrap / 未 Pages）"
+    Warn "DryRun 完成（未 Bootstrap / 未 Web）"
     exit 0
   }
 
@@ -289,7 +261,7 @@ try {
   # Migrations 在 bootstrap 内 patch TOML 后立即执行；wrangler deploy 的 git checkout 不影响已完成步骤。
   Invoke-SubScriptCapture -Command { & (Join-Path $ScriptsDir "bootstrap-hailuo-cloudflare.ps1") @bootArgs } -Label "Bootstrap"
   $config = Get-Content $TokenFile -Raw -Encoding UTF8 | ConvertFrom-Json
-  # bootstrap 可能刚写回探测到的 Account ID — 刷新本进程 env，供后续 Pages / wrangler
+  # bootstrap 可能刚写回探测到的 Account ID — 刷新本进程 env，供后续 Web Worker / wrangler
   $env:CLOUDFLARE_ACCOUNT_ID = Get-ConfigValue $config @("CLOUDFLARE_ACCOUNT_ID")
   $env:CLOUDFLARE_API_TOKEN = Get-ConfigValue $config @("CLOUDFLARE_API_TOKEN")
   $deployGroupCode = Get-ConfigValue $config @("DEPLOY_GROUP_CODE")
@@ -369,20 +341,17 @@ try {
   if ($ResetOwnerCredentials) { $workersArgs.ResetOwnerCredentials = $true }
   Invoke-SubScriptCapture -Command { & (Join-Path $ScriptsDir "deploy-hailuo-workers.ps1") @workersArgs } -Label "Workers deploy"
 
-  Step "Phase 3：M8-8 收尾（自动 URL + Pages Production 绑定）"
-  Assert-M9PagesProductionRequired $config
-  $branch = Get-ConfigValue $config @("PAGES_BRANCH") "main"
-  # finalize 会写 Pages Production 环境变量；首次部署需先保证项目已存在。
-  Ensure-PagesProject $TokenFile $branch
-  Ok "Pages project ready before finalize"
+  Step "Phase 3：M8-8 收尾（自动 URL + Web Worker config patch）"
+  Assert-WebProductionRequired $config
+  # P2W-M3-4：finalize 写 Worker A/B 的 WEB URL、patch web/wrangler.toml；默认不再 PATCH Pages。
   Invoke-SubScriptCapture -Command { & (Join-Path $ScriptsDir "finalize-hailuo-deploy.ps1") -TokenFile $TokenFile -SkipLoginCard } -Label "finalize-hailuo-deploy"
   $config = Get-Content $TokenFile -Raw -Encoding UTF8 | ConvertFrom-Json
 
   Step "Phase 3.5：部署配置一致性门禁（SDH-3）"
   Assert-DeployConfigConsistency $RepoRoot
 
-  Step "Phase 4：Deploy Pages（Owner Gateway，M9-23 必选）"
-  Deploy-Pages $config | Out-Null
+  Step "Phase 4：Deploy Web Worker（Static Assets + Owner Gateway）"
+  Deploy-Web $config | Out-Null
 
   Step "Phase 5：首次拉取官方公告（best-effort）"
   $pullCode = Invoke-NpmCapture { & node (Join-Path $ScriptsDir "pull-official-feed-once.mjs") --token-file $TokenFile }
@@ -399,7 +368,7 @@ try {
   if ($restoreCode -ne 0) {
     Warn "自动还原占位失败（exit=$restoreCode）。Cloudflare 侧已部署成功；请立刻手动：npm run restore:wrangler-placeholders"
   } else {
-    Ok "wrangler.toml 已还原占位；真值在 apps/worker-a|b/wrangler.toml.bak（gitignore）"
+    Ok "wrangler.toml 已还原占位；真值在 apps/worker-a|b/wrangler.toml.bak、web/wrangler.toml.bak（gitignore）"
   }
 
   $dur = (Get-Date) - $start

@@ -132,7 +132,7 @@ function mainCli() {
 
   if (probeOnly) {
     try {
-      console.log(probePasswordProofPepper({ env, wranglerPkg: 'wrangler@3.114.17' }));
+      console.log(probePasswordProofPepper({ env, wranglerPkg: 'wrangler@4.177.0' }));
       process.exit(0);
     } catch (err) {
       console.error(`[ensure-password-proof-pepper] probe 失败：${err?.message || err}`);
@@ -141,7 +141,7 @@ function mainCli() {
   }
 
   try {
-    ensurePasswordProofPepper({ preferredValue: preferred, env, wranglerPkg: 'wrangler@3.114.17' });
+    ensurePasswordProofPepper({ preferredValue: preferred, env, wranglerPkg: 'wrangler@4.177.0' });
     process.exit(0);
   } catch (err) {
     console.error(`[ensure-password-proof-pepper] ${err?.message || err}`);

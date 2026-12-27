@@ -2,12 +2,14 @@
  * M8-12/13 · CI / Workers Builds 一键部署 · 资源创建 + wrangler.toml 回填
  *
  * 在 CI 中：
- * 1. 解析稳定部署身份（同账号同槽位 → 同组码 / Worker / Pages 名；避免重复建库）
+ * 1. 解析稳定部署身份（同账号同槽位 → 同组码 / Worker A/B / Web Worker 名；避免重复建库）
  * 2. 生成密钥（或读 WORKER_SECRETS_JSON；升级且 Worker 已存在则跳过覆盖）
  * 3. 幂等创建 6 个 D1 + 3 个 KV
- * 4. 回填 A/B wrangler.toml 的 [env.production]（name / database_id / id / service / vars）
+ * 4. 回填 A/B wrangler.toml 与 web/wrangler.toml 的 [env.production]（Web Worker + Static Assets）
  * 4b. 可选 R2：探测/创建 hailuo-node-media-* 并临时绑 HAILUO_IMAGE_R2；失败只记 state.r2，不中断
  * 5. 写出 .ci-deploy-state.json（供后续步骤读；含密钥，勿入库）
+ *
+ * P2W-M4-1：不再创建 Cloudflare Pages 项目；Web 入口部署到 Web Worker（Static Assets）。
  *
  * 前置环境变量：
  *   CLOUDFLARE_API_TOKEN
@@ -27,6 +29,7 @@ import { ensureCloudflareCredentials, adaptWranglerAuthForGlobalKey } from './ci
 import { r2DeployState, safeEnsureOptionalR2 } from './ci-optional-r2.mjs';
 import { resolveCiIdentity } from './ci-stable-identity.mjs';
 import { stripEnvAnalyticsEngineDatasets } from './patch-wrangler-toml.mjs';
+import { patchWebWorkerTomlText } from './patch-web-worker-toml.mjs';
 import { assertEd25519KeyPairConsistent } from './lib/ed25519-key-consistency.mjs';
 import { ensureTurnKey } from './lib/ensure-turn-key.mjs';
 
@@ -59,11 +62,9 @@ function runNode(scriptRel) {
 
 function runWrangler(args, { cwd = repoRoot } = {}) {
   const bin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-  // 关键：必须显式锁 wrangler@3.114.17 —— wrangler 4.x 要求 Node.js >= 22，
-  // CI runner 是 Node 20（actions/setup-node@v5 node-version:'20'），
-  // 装 wrangler@latest（4.x）会直接报 "Wrangler requires at least Node.js v22.0.0"
-  // 并把任何 API 调用降级为 7003 "Could not route to /accounts//pages/projects"。
-  const r = spawnSync(bin, ['--yes', 'wrangler@3.114.17', ...args], {
+  // P2W-M4-4：统一钉 wrangler@4.177.0 + CI Node 22（Wrangler 4 要求 Node >=22.19），
+  // 支持 Workers Static Assets 的 run_worker_first 数组与新版部署行为。
+  const r = spawnSync(bin, ['--yes', 'wrangler@4.177.0', ...args], {
     cwd,
     encoding: 'utf8',
     env: { ...process.env, CI: 'true' },
@@ -354,247 +355,7 @@ function findOrCreateKv(title, aliases = []) {
   return id;
 }
 
-/**
- * 列 Pages projects：用 Cloudflare API v4 直查（同 listKvSync 风格，跨 wrangler 版本稳定）
- * 返回 [{id, name, ...}] 形态，find 时按 .name 比对。
- */
-function listPagesProjects() {
-  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-  const apiToken = process.env.CLOUDFLARE_API_TOKEN;
-  const apiKey = process.env.CLOUDFLARE_GLOBAL_API_KEY;
-  const email = process.env.CLOUDFLARE_EMAIL;
-  if (!accountId) return [];
-  const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/pages/projects?per_page=100`;
-  let headerArgs = [];
-  if (apiToken) {
-    headerArgs = ['-H', `Authorization: Bearer ${apiToken}`];
-  } else if (apiKey && email) {
-    headerArgs = ['-H', `X-Auth-Email: ${email}`, '-H', `X-Auth-Key: ${apiKey}`];
-  } else {
-    return [];
-  }
-  const curlArgs = ['-sS', '-w', '\n%{http_code}', '-H', 'Content-Type: application/json', ...headerArgs, url];
-  const r = spawnSync('curl', curlArgs, {
-    encoding: 'utf8',
-    shell: process.platform === 'win32',
-  });
-  // 关键：spawnSync 无 .out 字段，必须显式合并 stdout + stderr
-  const out = `${r.stdout || ''}${r.stderr || ''}`;
-  if (r.status !== 0) return [];
-  const lastNewline = out.lastIndexOf('\n');
-  const body = lastNewline > 0 ? out.slice(0, lastNewline) : out;
-  try {
-    const parsed = JSON.parse(body);
-    if (!parsed.success || !Array.isArray(parsed.result)) return [];
-    return parsed.result;
-  } catch {
-    return [];
-  }
-}
-
-/**
- * 创建 Pages project：直接走 Cloudflare REST API（绕过 wrangler CLI）。
- * 原因：wrangler `pages project create` 在 Global Key 鉴权模式下，
- *       CI runner 上会因 ~/.wrangler/config/default.toml 无 account_id
- *       而报 code 7003 "/accounts//pages/projects"。改用 curl 直走 API
- *       后，与 listKv/listPages 同一鉴权路径，跨 wrangler 版本稳定。
- *
- * 返回值：
- *   { ok: true, existed: boolean, id?: string }
- *   { ok: false, error: string } —— 不 throw，让 findOrCreatePagesProject 走回捞
- */
-function createPagesProjectByApi(name, productionBranch) {
-  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-  const apiToken = process.env.CLOUDFLARE_API_TOKEN;
-  const apiKey = process.env.CLOUDFLARE_GLOBAL_API_KEY;
-  const email = process.env.CLOUDFLARE_EMAIL;
-  if (!accountId) return { ok: false, error: 'CLOUDFLARE_ACCOUNT_ID 未设置' };
-
-  let headerArgs = [];
-  if (apiToken) {
-    headerArgs = ['-H', `Authorization: Bearer ${apiToken}`];
-  } else if (apiKey && email) {
-    headerArgs = ['-H', `X-Auth-Email: ${email}`, '-H', `X-Auth-Key: ${apiKey}`];
-  } else {
-    return { ok: false, error: '无鉴权凭证' };
-  }
-  const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/pages/projects`;
-  const body = JSON.stringify({ name, production_branch: productionBranch });
-  const curlArgs = [
-    '-sS', '-w', '\n%{http_code}',
-    '-X', 'POST',
-    '-H', 'Content-Type: application/json',
-    ...headerArgs,
-    '-d', body,
-    url,
-  ];
-  console.log(`  [createPagesApi] POST ${url.replace(accountId, '***')} name=${name}`);
-  const r = spawnSync('curl', curlArgs, {
-    encoding: 'utf8',
-    shell: process.platform === 'win32',
-  });
-  const out = `${r.stdout || ''}${r.stderr || ''}`;
-  if (r.status !== 0) {
-    return { ok: false, error: `curl exit ${r.status}: ${(r.stderr || '').slice(0, 300)}` };
-  }
-  const lastNewline = out.lastIndexOf('\n');
-  const respBody = lastNewline > 0 ? out.slice(0, lastNewline) : out;
-  const httpStatus = (lastNewline > 0 ? out.slice(lastNewline + 1) : '').trim();
-  console.log(`  [createPagesApi] HTTP ${httpStatus} body_len=${respBody.length}`);
-  let parsed;
-  try {
-    parsed = JSON.parse(respBody);
-  } catch (e) {
-    return { ok: false, error: `响应非 JSON：${respBody.slice(0, 300)}` };
-  }
-  if (parsed.success) {
-    return { ok: true, existed: false, id: parsed.result?.id };
-  }
-  const firstErr = parsed.errors?.[0] ?? {};
-  const code = firstErr.code;
-  const msg = firstErr.message ?? 'unknown';
-  // 已知"项目已存在"：Cloudflare 返回 8000021 / "Project already exists" 类
-  // 注意：409 duplicate 响应里 parsed.result 可能是 null，所以 id 取空
-  // findOrCreatePagesProject 会在 existed=true 时直接 GET /pages/projects/{name} 捞 id
-  const isDuplicate = code === 8000021 || /already\s*exists|already\s*created/i.test(msg);
-  if (isDuplicate) {
-    return { ok: true, existed: true, id: null };
-  }
-  return { ok: false, error: `API ${httpStatus} code ${code}: ${msg}` };
-}
-
-/**
- * 直接按 name GET 单个 Pages project（不走 list + filter 兜底）。
- * 当 create 返回 409 duplicate 时调这个，绕 listPagesProjects 的权限/pagination 问题。
- */
-function getPagesProjectByName(name) {
-  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-  const apiToken = process.env.CLOUDFLARE_API_TOKEN;
-  const apiKey = process.env.CLOUDFLARE_GLOBAL_API_KEY;
-  const email = process.env.CLOUDFLARE_EMAIL;
-  if (!accountId) return null;
-  let headerArgs = [];
-  if (apiToken) {
-    headerArgs = ['-H', `Authorization: Bearer ${apiToken}`];
-  } else if (apiKey && email) {
-    headerArgs = ['-H', `X-Auth-Email: ${email}`, '-H', `X-Auth-Key: ${apiKey}`];
-  } else {
-    return null;
-  }
-  const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/pages/projects/${name}`;
-  const curlArgs = ['-sS', '-w', '\n%{http_code}', ...headerArgs, url];
-  const r = spawnSync('curl', curlArgs, { encoding: 'utf8', shell: process.platform === 'win32' });
-  const out = `${r.stdout || ''}${r.stderr || ''}`;
-  if (r.status !== 0) return null;
-  const lastNewline = out.lastIndexOf('\n');
-  const body = lastNewline > 0 ? out.slice(0, lastNewline) : out;
-  try {
-    const p = JSON.parse(body);
-    if (p.success && p.result) return p.result;
-  } catch {}
-  return null;
-}
-
-/**
- * 查找或创建 Pages project。
- * 顺序：
- *  1. listPagesProjects() 精确命中 → 复用
- *  2. createPagesProjectByApi()（直走 CF REST）→ 成功 / 已存在 → 走 ID 回捞
- *  3. 兜底 wrangler `pages project create`（兼容老 wrangler 版本无 API 路径时的回退）
- *  4. 三路解析 ID
- *  5. 全部失败 → 回退 name 字符串
- */
-function findOrCreatePagesProject(name, productionBranch = 'main') {
-  // 步骤 1：先查一次（避免重复创建 + 兼容"项目已存在"分支）
-  const existing = listPagesProjects().find((p) => p.name === name);
-  if (existing?.id) {
-    console.log(`  reuse Pages ${name} → ${existing.id}`);
-    return existing.id;
-  }
-  if (process.env.SKIP_CREATE === '1') {
-    die(`Pages project ${name} 不存在且 SKIP_CREATE=1`);
-  }
-
-  // 步骤 2：直接调 Cloudflare REST API 创建（首选，鉴权路径稳定）
-  console.log(`  create Pages ${name} …`);
-  const apiResult = createPagesProjectByApi(name, productionBranch);
-  if (apiResult.ok) {
-    if (apiResult.id) {
-      console.log(`  ✓ Pages  ${name} → ${apiResult.id}（API 返回 id）`);
-      return apiResult.id;
-    }
-    if (apiResult.existed) {
-      // 409 duplicate → 直接按 name GET 绕 list 权限问题
-      const proj = getPagesProjectByName(name);
-      if (proj?.id) {
-        console.log(`  ✓ Pages  ${name} → ${proj.id}（duplicate 响应后直接 GET 命中）`);
-        return proj.id;
-      }
-      console.log(`  Pages ${name} 已存在，GET 未命中，继续回捞 …`);
-    } else {
-      console.log(`  Pages ${name} 创建成功，尝试捞 ID …`);
-    }
-  } else {
-    console.warn(`  ⚠ REST API create Pages 失败：${apiResult.error} → 兜底 wrangler CLI`);
-    // 步骤 3：兜底 wrangler CLI（老 wrangler 版本或 API 缺权限时走这条）
-    const r = runWrangler(['pages', 'project', 'create', name, '--production-branch', productionBranch]);
-    const rawOut = `${r.stdout || ''}${r.stderr || ''}`;
-    if (r.status === 0) {
-      console.log(`  Pages ${name} 创建响应：${rawOut.slice(0, 200).replace(/\n/g, ' ')}`);
-    } else {
-      const isAlreadyExists = /8000021|10014|already\s*exists|already\s*created|conflict/i.test(rawOut) || r.status === 2;
-      if (isAlreadyExists) {
-        console.log(`  Pages ${name} wrangler 已存在分支，尝试捞 ID …`);
-      } else {
-        console.warn(`  ⚠ wrangler exit ${r.status}，原始输出：${rawOut.slice(0, 500)}`);
-      }
-    }
-  }
-
-  // 步骤 3：三路解析 ID（全部失败 → 回退 name string，deploy 用 --project-name 不依赖 ID）
-  // 3a：先查一次 API
-  {
-    const apiHit = listPagesProjects().find((p) => p.name === name);
-    if (apiHit?.id) {
-      console.log(`  ✓ Pages  ${name} → ${apiHit.id}（API 查到）`);
-      return apiHit.id;
-    }
-  }
-  // 3b：wrangler pages project list（CLI 走不同 API 路径，可能绕过缓存）
-  //     注：兜底用，可能同样撞 7003；listPagesProjects 已足够，但保留以防 list API 偶发缓存
-  {
-    const wrList = runWrangler(['pages', 'project', 'list']);
-    const wrMatch = wrList.out.match(
-      new RegExp(
-        `\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b[\\s\\S]{0,300}?id\\s*[:=]\\s*["']?([a-f0-9]{32})`,
-        'i',
-      ),
-    );
-    if (wrMatch?.[1]) {
-      console.log(`  ✓ Pages  ${name} → ${wrMatch[1]}（wrangler list 查到）`);
-      return wrMatch[1];
-    }
-  }
-  // 3c：等待 3 次重试（每次 2s）
-  for (let retry = 1; retry <= 3; retry++) {
-    const after = listPagesProjects().find((p) => p.name === name);
-    if (after?.id) {
-      console.log(`  ✓ Pages  ${name} → ${after.id}（重试 ${retry}/3 后 API 查到）`);
-      return after.id;
-    }
-    console.log(`  [重试 ${retry}/3] 仍查不到 ID，等 2s …`);
-    if (retry < 3) {
-      const until = Date.now() + 2000;
-      while (Date.now() < until) {} // busy wait
-    }
-  }
-
-  // 步骤 4：所有方式都失败——wrangler 已说 created 或 already exists，项目确实存在
-  // 回退：返回 name 字符串而非 ID。下游 ci-patch-pages-bindings.mjs / deploy-pages 用
-  // --project-name "$PAGES_NAME" 不依赖 ID；wrangler deploy 内部会按名称查找已有 project。
-  console.log(`  ⚠ Pages  ${name} 已存在但无法取 ID → 回退 name（deploy 用 --project-name 兜底）`);
-  return name;
-}
+// P2W-M4-1：旧 Pages 项目创建函数已移除（Web 入口改 Web Worker + Static Assets；旧 Pages 回滚工具保留在独立脚本）
 
 /** 回填 [env.production] 段内简单键（name / vars 下的 BOOTSTRAP_HANDLE 等） */
 function patchSimpleKey(tomlPath, sectionKey, key, value) {
@@ -671,7 +432,7 @@ console.log(`  slot   = ${identity.HAILUO_NODE_SLOT || process.env.HAILUO_NODE_S
 console.log(`  group  = ${identity.DEPLOY_GROUP_CODE}`);
 console.log(`  A name = ${identity.WORKER_A_NAME}`);
 console.log(`  B name = ${identity.WORKER_B_NAME}`);
-console.log(`  Pages  = ${identity.PAGES_PROJECT_NAME}`);
+console.log(`  Web    = ${identity.WEB_WORKER_NAME || identity.PAGES_PROJECT_NAME}`);
 console.log(`  handle = ${identity.BOOTSTRAP_HANDLE}`);
 
 /** CF API 鉴权头：Scoped Token 或 Global Key（与 ci-patch-pages 同口径） */
@@ -1072,11 +833,8 @@ for (const [binding, title] of Object.entries(kvTitles)) {
   kvIds[binding] = findOrCreateKv(title, kvAliases[binding] || []);
 }
 
-// Pages project：wrangler 4.0 不再在 deploy 时自动建，必须先显式 create
-console.log('\n════ CI Bootstrap：创建 Pages project ════\n');
-const pagesProjectId = findOrCreatePagesProject(identity.PAGES_PROJECT_NAME, 'main');
-
-console.log('\n════ CI Bootstrap：回填 wrangler.toml ════\n');
+// P2W-M4-1：Web 入口已迁到 Web Worker + Static Assets，不再创建 Pages 项目（旧 Pages 仅作回滚）
+console.log('\n════ CI Bootstrap：回填 wrangler.toml（A/B + Web Worker）════\n');
 const tomlA = path.join(repoRoot, 'apps', 'worker-a', 'wrangler.toml');
 const tomlB = path.join(repoRoot, 'apps', 'worker-b', 'wrangler.toml');
 
@@ -1118,6 +876,27 @@ for (const [binding, id] of Object.entries(kvIds)) {
 }
 patchBinding('apps/worker-a/wrangler.toml', 'WORKER_B', identity.WORKER_B_NAME, { service: true });
 patchBinding('apps/worker-b/wrangler.toml', 'WORKER_A', identity.WORKER_A_NAME, { service: true });
+
+// P2W-M4-1：回填 web/wrangler.toml（Worker 名 / Service Binding / STATE_KV）；PUBLIC_WORKER_B_URL 由 finalize 写真实子域
+const webTomlPath = path.join(repoRoot, 'web', 'wrangler.toml');
+if (fs.existsSync(webTomlPath)) {
+  const webRegistryUrl = (process.env.REGISTRY_URL || 'https://hailuo-registry.allovo.eu.org')
+    .trim()
+    .replace(/\/+$/, '');
+  const webWorkerName = identity.WEB_WORKER_NAME || identity.PAGES_PROJECT_NAME;
+  const patchedWebToml = patchWebWorkerTomlText(fs.readFileSync(webTomlPath, 'utf8'), {
+    workerName: webWorkerName,
+    workerAName: identity.WORKER_A_NAME,
+    workerBName: identity.WORKER_B_NAME,
+    stateKvId: kvIds.STATE_KV,
+    workerBUrl: `https://${identity.WORKER_B_NAME}.workers.dev`,
+    registryUrl: webRegistryUrl,
+  });
+  fs.writeFileSync(webTomlPath, patchedWebToml, 'utf8');
+  console.log(`  ✓ web/wrangler.toml patched（Worker=${webWorkerName}、WORKER_A/B、STATE_KV）`);
+} else {
+  console.warn('  ⚠ 未找到 web/wrangler.toml，跳过 Web Worker 配置回填');
+}
 
 // 可选 R2：放在其它 toml 回填之后，避免后续 patch 冲掉刚插入的 r2_buckets。
 // 失败不阻断（C1）：safeEnsureOptionalR2 内部吞异常；这里也不 die。
@@ -1229,7 +1008,8 @@ const state = {
   d1_names: d1Names,
   kv: kvIds,
   kv_titles: kvTitles,
-  pages_project_id: pagesProjectId,
+  // P2W-M4-1：state 明确记录 Web Worker 名称；旧 PAGES_PROJECT_NAME 仍保留作回滚别名
+  web_worker_name: identity.WEB_WORKER_NAME || identity.PAGES_PROJECT_NAME,
   analytics: analyticsMeta,
   r2,
   created_at: new Date().toISOString(),
@@ -1245,6 +1025,7 @@ if (process.env.GITHUB_OUTPUT) {
     `group_code=${identity.DEPLOY_GROUP_CODE}`,
     `worker_a_name=${identity.WORKER_A_NAME}`,
     `worker_b_name=${identity.WORKER_B_NAME}`,
+    `web_worker_name=${identity.WEB_WORKER_NAME || identity.PAGES_PROJECT_NAME}`,
     `pages_project_name=${identity.PAGES_PROJECT_NAME}`,
     `bootstrap_handle=${identity.BOOTSTRAP_HANDLE}`,
     `state_kv_id=${kvIds.STATE_KV}`,
@@ -1256,7 +1037,7 @@ if (process.env.GITHUB_OUTPUT) {
   fs.appendFileSync(process.env.GITHUB_OUTPUT, lines.join('\n') + '\n', 'utf8');
 }
 
-// 同 job 后续 step（Ensure Pages）需要 Account ID；Secrets 省略时从探测结果写回
+// 同 job 后续 step（Web Worker / Worker 部署）需要 Account ID；Secrets 省略时从探测结果写回
 if (process.env.GITHUB_ENV && process.env.CLOUDFLARE_ACCOUNT_ID) {
   try {
     fs.appendFileSync(

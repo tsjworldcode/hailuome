@@ -21,6 +21,7 @@ const checkOnly = process.argv.includes('--check');
 const targets = [
   'apps/worker-a/wrangler.toml',
   'apps/worker-b/wrangler.toml',
+  'web/wrangler.toml',
 ];
 
 /**
@@ -29,7 +30,9 @@ const targets = [
  */
 const REAL_VALUE_HINTS = [
   /name\s*=\s*"hailuo-worker-[ab]-[0-9a-f]{6}-[0-9a-f]+"/i,
+  /name\s*=\s*"hailuo-web-[0-9a-f]{6}-[0-9a-f]{28}"/i,
   /service\s*=\s*"hailuo-worker-[ab]-[0-9a-f]{6}-[0-9a-f]+"/i,
+  /PUBLIC_WORKER_B_URL\s*=\s*"https:\/\/hailuo-worker-b-[0-9a-f]{6}-/i,
   /BOOTSTRAP_HANDLE\s*=\s*"hailuo_[a-z0-9]+"/i,
   /ED25519_PUBLIC_KEY\s*=\s*"[0-9a-f]{64}"/i,
   /WORKER_[AB]_ORIGIN\s*=\s*"https:\/\/hailuo-web-[0-9a-f]{6}-/i,

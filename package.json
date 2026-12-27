@@ -32,6 +32,9 @@
         "test:deploy-config-consistency": "node scripts/test-deploy-config-consistency.mjs",
         "test:deploy-config-consistency:post-patch": "node scripts/test-deploy-config-consistency.mjs --mode=post-patch",
         "test:ed25519-key-consistency": "node scripts/test-ed25519-key-consistency.mjs",
+        "test:web-worker-entry": "node scripts/test-web-worker-entry.mjs",
+        "test:web-worker-routing": "node scripts/test-web-worker-routing.mjs",
+        "test:web-worker-ci": "node scripts/test-web-worker-ci.mjs",
         "audit:deploy-shell-hazards": "node scripts/audit-deploy-shell-hazards.mjs",
         "test:migration-coverage": "node scripts/check-migration-coverage.mjs",
         "version:bump": "node scripts/bump-version.mjs"

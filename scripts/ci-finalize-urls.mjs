@@ -21,6 +21,7 @@ import {
   resolveDeployUrlsFromConfig,
   workerUrl,
 } from './resolve-deploy-urls.mjs';
+import { patchWebWorkerTomlText } from './patch-web-worker-toml.mjs';
 import { prepareCfEnvForWrangler } from './ci-prepare-cf-env.mjs';
 import { ensureSelfWorkerBUrl } from './lib/ensure-d1-self-worker-b-url.mjs';
 
@@ -30,7 +31,7 @@ const statePath =
   process.env.CI_DEPLOY_STATE_PATH ||
   path.join(repoRoot, 'scripts', '.ci-deploy-state.json');
 
-const WRANGLER_PKG = 'wrangler@3.114.17';
+const WRANGLER_PKG = 'wrangler@4.177.0';
 
 function die(msg) {
   console.error(`错误：${msg}`);
@@ -92,7 +93,9 @@ async function resolveUrls(state) {
     CLOUDFLARE_API_TOKEN: apiToken,
     WORKER_A_NAME: state.WORKER_A_NAME,
     WORKER_B_NAME: state.WORKER_B_NAME,
-    PAGES_PROJECT_NAME: state.PAGES_PROJECT_NAME,
+    // P2W-M4-4：Web Worker 名优先；旧 state 只有 PAGES_PROJECT_NAME 时自动兼容
+    WEB_WORKER_NAME: state.WEB_WORKER_NAME || state.PAGES_PROJECT_NAME,
+    PAGES_PROJECT_NAME: state.PAGES_PROJECT_NAME || state.WEB_WORKER_NAME,
   };
 
   if (config.CLOUDFLARE_API_TOKEN && config.CLOUDFLARE_ACCOUNT_ID) {
@@ -124,14 +127,22 @@ async function resolveUrls(state) {
     : tryUrlFromDeployments(state.WORKER_A_NAME, 'apps/worker-a') ||
       bUrl.replace(state.WORKER_B_NAME, state.WORKER_A_NAME);
 
-  const pagesUrl = defaultPagesUrl(state.PAGES_PROJECT_NAME);
+  const webWorkerName = state.WEB_WORKER_NAME || state.PAGES_PROJECT_NAME || '';
+  const pagesUrl = defaultPagesUrl(state.PAGES_PROJECT_NAME || webWorkerName);
+  const webUrl = webWorkerName
+    ? sub
+      ? workerUrl(webWorkerName, sub)
+      : bUrl.replace(state.WORKER_B_NAME, webWorkerName)
+    : pagesUrl;
   return {
     workerAUrl: aUrl,
     workerBUrl: bUrl,
+    webUrl,
     pagesUrl,
     workerAName: state.WORKER_A_NAME,
     workerBName: state.WORKER_B_NAME,
-    pagesProject: state.PAGES_PROJECT_NAME,
+    pagesProject: state.PAGES_PROJECT_NAME || webWorkerName,
+    webWorkerName,
   };
 }
 
@@ -159,14 +170,18 @@ async function main() {
     die(err?.message || String(err));
   }
   console.log(`  Worker B = ${urls.workerBUrl}`);
-  console.log(`  Pages    = ${urls.pagesUrl}`);
+  console.log(`  Web      = ${urls.webUrl}（Worker ${urls.webWorkerName}）`);
   console.log('  Worker A = （已解析，仅写入状态文件，不公开打印）');
 
+  state.WEB_WORKER_NAME = urls.webWorkerName;
   state.urls = {
     worker_b_url: urls.workerBUrl,
+    web_url: urls.webUrl,
+    web_worker_name: urls.webWorkerName,
+    // PAGES_URL 保留作旧 Pages 回滚别名
     pages_url: urls.pagesUrl,
     worker_a_url: urls.workerAUrl,
-    worker_a_origin: urls.pagesUrl,
+    worker_a_origin: urls.webUrl,
   };
   try {
     fs.writeFileSync(statePath, JSON.stringify(state, null, 2), 'utf8');
@@ -202,18 +217,41 @@ async function main() {
   const tomlB = path.join(repoRoot, 'apps', 'worker-b', 'wrangler.toml');
   try {
     for (const key of ['WORKER_B_URL', 'WORKER_A_ORIGIN']) {
-      const val = key === 'WORKER_B_URL' ? urls.workerBUrl : urls.pagesUrl;
+      // P2W：WORKER_A_ORIGIN 指向 Web Worker；旧 PAGES_URL 仍写入 state 供回滚
+      const val = key === 'WORKER_B_URL' ? urls.workerBUrl : urls.webUrl;
       if (upsertTomlVar(tomlA, key, val)) {
         console.log(`  ✓ apps/worker-a  ${key}`);
       } else {
         die(`apps/worker-a/wrangler.toml 未找到 ${key}=... 行（无法回填）`);
       }
     }
-    if (upsertTomlVar(tomlB, 'WORKER_A_ORIGIN', urls.pagesUrl)) {
+    if (upsertTomlVar(tomlB, 'WORKER_A_ORIGIN', urls.webUrl)) {
       console.log('  ✓ apps/worker-b  WORKER_A_ORIGIN');
     } else {
       die('apps/worker-b/wrangler.toml 未找到 WORKER_A_ORIGIN=... 行（无法回填）');
     }
+    // P2W-M4-1：回填 web/wrangler.toml（与本地 finalize 同口径），供 deploy-web job 直接部署
+    const webToml = path.join(repoRoot, 'web', 'wrangler.toml');
+    if (!fs.existsSync(webToml)) die('web/wrangler.toml 不存在（无法回填 Web Worker 配置）');
+    const stateKvId = state.kv?.STATE_KV || '';
+    if (!stateKvId) die('state.kv.STATE_KV 为空，无法回填 web/wrangler.toml STATE_KV');
+    const registryUrl = (
+      process.env.REGISTRY_URL ||
+      state.REGISTRY_URL ||
+      'https://hailuo-registry.allovo.eu.org'
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    const patchedWebToml = patchWebWorkerTomlText(fs.readFileSync(webToml, 'utf8'), {
+      workerName: urls.webWorkerName,
+      workerAName: state.WORKER_A_NAME,
+      workerBName: state.WORKER_B_NAME,
+      stateKvId,
+      workerBUrl: urls.workerBUrl,
+      registryUrl,
+    });
+    fs.writeFileSync(webToml, patchedWebToml, 'utf8');
+    console.log(`  ✓ web/wrangler.toml（Worker=${urls.webWorkerName}、PUBLIC_WORKER_B_URL）`);
   } catch (err) {
     die(err?.message || String(err));
   }
@@ -221,7 +259,12 @@ async function main() {
   if (process.env.GITHUB_OUTPUT) {
     fs.appendFileSync(
       process.env.GITHUB_OUTPUT,
-      [`worker_b_url=${urls.workerBUrl}`, `pages_url=${urls.pagesUrl}`].join('\n') + '\n',
+      [
+        `worker_b_url=${urls.workerBUrl}`,
+        `web_url=${urls.webUrl}`,
+        `web_worker_name=${urls.webWorkerName}`,
+        `pages_url=${urls.pagesUrl}`,
+      ].join('\n') + '\n',
       'utf8',
     );
   }

@@ -1,6 +1,9 @@
 /**
  * 确保 Cloudflare Pages 项目存在（REST API，比 wrangler create 更稳）。
  *
+ * P2W-M3-5：Web 入口已迁到 Web Worker + Static Assets；本脚本仅作旧 Pages 回滚/备份工具保留，
+ * 新部署链路（deploy-all.ps1）不再调用。计划 M8 确认无回滚依赖后删除。
+ *
  * 用法：node scripts/ensure-pages-project.mjs --token-file scripts/cloudflare-api-token.json
  */
 

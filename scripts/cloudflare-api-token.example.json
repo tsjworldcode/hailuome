@@ -14,7 +14,10 @@
   "DEPLOY_RESOURCE_ID": "",
   "WORKER_A_NAME": "",
   "WORKER_B_NAME": "",
+  "WEB_WORKER_RESOURCE_ID": "",
+  "WEB_WORKER_NAME": "",
   "PAGES_PROJECT_NAME": "",
+  "_comment_web_worker_alias": "P2W：Web 入口迁到 Worker + Static Assets；WEB_WORKER_NAME 复用 Pages 项目名。旧 token 可只填 PAGES_PROJECT_NAME/PAGES_RESOURCE_ID，部署脚本自动补齐别名；PAGES_* 保留用于回滚",
   "OWNER_LOGIN_USERNAME": "",
   "OWNER_LOGIN_PASSWORD": "",
 
@@ -41,9 +44,11 @@
   "_comment_hosts": "首次可留空；部署完成后 finalize 写回真实 URL（形态见 docs/部署指南.md §1.4）",
   "WORKER_B_HOST": "",
   "WORKER_A_HOST": "",
+  "WEB_URL": "",
+  "WEB_WORKER_HOST": "",
   "PAGES_URL": "",
 
-  "_comment_pages": "M9-23 起 deploy-all.ps1 始终部署 Pages（Owner Gateway）；无需 PAGES_DEPLOY 开关",
+  "_comment_pages": "P2W：Web 入口默认部署 Web Worker + Static Assets（WEB_WORKER_NAME/WEB_URL）；PAGES_URL/PAGES_PROJECT_NAME 保留作旧 Pages 回滚别名；无需 PAGES_DEPLOY 开关",
   "PAGES_BRANCH": "main",
 
   "REGISTRY_URL": "https://hailuo-registry.allovo.eu.org",

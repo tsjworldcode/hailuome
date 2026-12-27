@@ -34,7 +34,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
 
       - name: Install (npm ci)
@@ -62,17 +62,17 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          cat "$RUNNER_TEMP/ed25519-private.txt" | npm exec -- wrangler@3.114.17 secret put ED25519_PRIVATE_KEY --env production --config apps/worker-a/wrangler.toml
+          cat "$RUNNER_TEMP/ed25519-private.txt" | npm exec -- wrangler@4.177.0 secret put ED25519_PRIVATE_KEY --env production --config apps/worker-a/wrangler.toml
 
       - name: Deploy Worker A with new public key
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: npm exec -- wrangler@3.114.17 deploy --env production --config apps/worker-a/wrangler.toml
+        run: npm exec -- wrangler@4.177.0 deploy --env production --config apps/worker-a/wrangler.toml
 
       - name: Deploy Worker B with new public key
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: npm exec -- wrangler@3.114.17 deploy --env production --config apps/worker-b/wrangler.toml
+        run: npm exec -- wrangler@4.177.0 deploy --env production --config apps/worker-b/wrangler.toml
 
       - name: Update D1 users.pubkey
         env:
@@ -81,13 +81,13 @@ jobs:
         run: |
           PUB=$(cat "$RUNNER_TEMP/ed25519-public-hex.txt")
           # handle 走环境变量，避免把真实节点 handle 写进公开仓库
-          npm exec -- wrangler@3.114.17 d1 execute IDENTITY_DB --remote --env production --config apps/worker-a/wrangler.toml --command "UPDATE users SET pubkey = '$PUB' WHERE handle = '$NODE_HANDLE'"
+          npm exec -- wrangler@4.177.0 d1 execute IDENTITY_DB --remote --env production --config apps/worker-a/wrangler.toml --command "UPDATE users SET pubkey = '$PUB' WHERE handle = '$NODE_HANDLE'"
 
       - name: Verify D1 users.pubkey
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          npm exec -- wrangler@3.114.17 d1 execute IDENTITY_DB --remote --env production --config apps/worker-a/wrangler.toml --json --command "SELECT handle, pubkey FROM users LIMIT 1"
+          npm exec -- wrangler@4.177.0 d1 execute IDENTITY_DB --remote --env production --config apps/worker-a/wrangler.toml --json --command "SELECT handle, pubkey FROM users LIMIT 1"
 
       - name: Sync STATE_KV public:profile pubkey
         env:

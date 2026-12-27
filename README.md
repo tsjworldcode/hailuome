@@ -4,14 +4,14 @@
 
 > **让你的个人社交节点，运行在你自己的 Cloudflare 账号里。**
 >
-> 海螺节点（Hailuome）是一套面向个人和独立社区的**去中心化社交网络**方案，也是一个无需自己维护 VPS 的**自托管社交平台**：在 Cloudflare Workers 上运行 Worker A（私密写层）+ Worker B（公开读层）+ Pages 前端，用 D1 / KV 保存你的帖子、关注、私信与群聊数据。它相当于一个由你掌控的**私有社交服务器**，也是可直接部署的 **Serverless 社交网络** 节点。
+> 海螺节点（Hailuome）是一套面向个人和独立社区的**去中心化社交网络**方案，也是一个无需自己维护 VPS 的**自托管社交平台**：在 Cloudflare Workers 上运行 Worker A（私密写层）+ Worker B（公开读层）+ Web Worker（Static Assets 静态前端 + Owner Gateway），用 D1 / KV 保存你的帖子、关注、私信与群聊数据。它相当于一个由你掌控的**私有社交服务器**，也是可直接部署的 **Serverless 社交网络** 节点。
 >
 > 所有数据都在你自己的 Cloudflare 账号里，项目创建者无法访问。
 
 - **数据自主**：帖子、关注、私信、群聊等数据存在你的 Cloudflare D1 / KV 中。
 - **私信与群聊端到端加密**：私信和群聊消息内容在浏览器端加密，服务端只做转发与存储密文。
 - **读写分离**：Worker A 处理本人写入与鉴权，公网地址永不暴露；Worker B 是粉丝和其他节点唯一的公开读入口。
-- **低运维门槛**：基于 Cloudflare Workers + D1 + KV + Pages 的 Serverless 架构，不需要自己维护 Linux 服务器（需要配置 GitHub 与 Cloudflare）。
+- **低运维门槛**：基于 Cloudflare Workers + D1 + KV 的 Serverless 架构（Web 前端由 Web Worker Static Assets 托管，旧 Pages 仅作回滚），不需要自己维护 Linux 服务器（需要配置 GitHub 与 Cloudflare）。
 - **开源可扩展**：AGPL-3.0-only 开源，欢迎参与测试、部署与改进。
 
 ---
@@ -71,7 +71,7 @@ flowchart LR
   OtherNode[其他节点] --> B
 ```
 
-- **Worker A 是私密写层**：只处理站主本人的登录、发帖、关注、Token 签发、黑名单等写操作，地址不写入公开文档、CORS 或注册中心；站主 Web 写请求经 Pages Functions（Owner Gateway）+ Service Binding + HMAC 回到 Worker A。
+- **Worker A 是私密写层**：只处理站主本人的登录、发帖、关注、Token 签发、黑名单等写操作，地址不写入公开文档、CORS 或注册中心；站主 Web 写请求经 Web Worker Owner Gateway + Service Binding + HMAC v3 回到 Worker A。
 - **Worker B 是唯一公开入口**：粉丝和其他节点只访问 Worker B 读取帖子、图片和状态；Worker B 不绑定 D1。
 - **注册中心是外部依赖**：负责节点目录、注册、lookup、官方内容下发等，不保存节点帖子的权威副本；节点之间读取内容直连对方 Worker B。
 - **不是 ActivityPub**：当前不是 ActivityPub / AT Protocol 实现，默认不与 Mastodon、Bluesky 互通。
@@ -81,7 +81,7 @@ flowchart LR
 
 ## 快速部署（GitHub Actions）
 
-首次部署请使用 **GitHub Actions**：它会自动创建 D1 / KV / Pages，并部署 Worker A、Worker B 和前端。按钮式一键部署不会创建这些资源，首次部署会失败。
+首次部署请使用 **GitHub Actions**：它会自动创建 D1 / KV，并部署 Worker A、Worker B 和 Web Worker（Static Assets + Owner Gateway；不再创建 Pages 项目）。按钮式一键部署不会创建这些资源，首次部署会失败。
 
 ### 账号资源清单与准备（部署前必读）
 
@@ -92,14 +92,14 @@ flowchart LR
 | D1 物理库 | **6 个**（`IDENTITY_DB` / `GOVERNANCE_DB` / `CONTENT_DB` / `DB_IMPORT` / `MESSAGING_DB` / `MESSAGING_SHARD_1`） | 10 个/账号 | 节点占 **6/10**，只剩 4 个库位 |
 | KV namespace | **3 个**（`POSTS_CACHE_KV` / `IMAGE_KV` / `STATE_KV`） | — | 存放帖子缓存、图片（默认）与节点状态 |
 | R2 媒体桶（可选） | **1 个**（`hailuo-node-media-{组码}`） | 约 10 GB/月存储 | 部署时自动探测：有 **Workers R2 Storage Edit** 权限就创建/复用桶并绑定 `HAILUO_IMAGE_R2`；无权限或建桶失败自动跳过，图片继续走 `IMAGE_KV`（`SKIP_R2=1` 可显式跳过） |
-| Worker | **2 个**（Worker A 私密写层 + Worker B 公开读层） | — | 账号尚无 `workers.dev` 子域时会自动注册一个 |
-| Pages | **1 个项目**（Web 前端） | — | 前端静态托管 |
+| Worker | **3 个**（Worker A 私密写层 + Worker B 公开读层 + Web Worker 静态资源与 Owner Gateway） | — | 账号尚无 `workers.dev` 子域时会自动注册一个；旧 Pages 项目仅作回滚 |
+| Pages | **0 个**（新部署不创建；旧节点回滚项目保留） | — | Web 静态资源已由 Web Worker Static Assets 托管 |
 | Cron 触发器 | **1 条**（Worker A：`* * * * *`） | 5 条/账号 | 节点占 **1/5**，只剩 4 条槽位 |
 
 > ⚠️ 以下是**账号级共享**配额，账号里已有的其它 Worker / D1 / KV / R2 / Pages / Cron 都会和本节点一起消耗：
 > - **D1 物理库 10 个/账号**：节点占 6 个，剩 **4 个**；
 > - **Cron 槽位 5 条/账号**：节点占 1 条，剩 **4 条**；
-> - **Workers 请求 100,000 次/天**（Worker A + Worker B + Pages Functions 合计）；
+> - **Workers 请求 100,000 次/天**（Worker A + Worker B + Web Worker 合计）；
 > - **D1 行写 100,000 行/天、行读 5,000,000 行/天**（账号内全部 D1 合计）；
 > - **KV 写入 1,000 次/天**（账号内全部 KV 合计，是核心约束）；
 > - **R2 存储约 10 GB/月**（可选；使用 R2 媒体桶时计入，超出按量计费）。
@@ -110,7 +110,7 @@ flowchart LR
 
 - 一个 **GitHub 账号**（Fork 本仓库）
 - 一个 **Cloudflare 账号**（Free Tier 即可；**建议使用不含其它项目的新账号，或确认剩余 D1 库位 ≥4、Cron 槽位 ≥4、KV 写入未被其它项目占用**；且必须与官方注册中心账号分开，避免共享免费额度与权限边界）
-- 一个 Cloudflare API Token：权限至少包含 **Edit Cloudflare Workers**、**D1 Edit**、**Workers KV Storage Edit**、**Cloudflare Pages Edit**、**Account Settings Read**；如需自动创建 TURN Key，再加 **Realtime Admin**；可选再加 **Workers R2 Storage Edit**——有权限时部署脚本会自动创建并绑定 `hailuo-node-media-*` 媒体桶，没有权限也会正常部署（自动跳过建桶，图片继续走 KV）
+- 一个 Cloudflare API Token：权限至少包含 **Edit Cloudflare Workers**、**D1 Edit**、**Workers KV Storage Edit**、**Account Settings Read**（旧 Pages 回滚才需 **Cloudflare Pages Edit**）；如需自动创建 TURN Key，再加 **Realtime Admin**；可选再加 **Workers R2 Storage Edit**——有权限时部署脚本会自动创建并绑定 `hailuo-node-media-*` 媒体桶，没有权限也会正常部署（自动跳过建桶，图片继续走 KV）
 
 ### 五步部署
 
@@ -135,12 +135,12 @@ flowchart LR
    | `GH_SECRETS_TOKEN` | 可选 | 用于把自动创建的 TURN Key 写回仓库 Secrets |
 
 3. 打开 fork 仓库的 **Actions → Deploy hailuome → Run workflow**，运行 `main` 分支。`reset_owner_credentials` 默认不勾选（重新部署不会改已有密码）；仅在忘记密码时按上面的方法更新 `OWNER_SEED_PASSWORD` Secret 后勾选重置（沿用现有用户名，仅默认 `admin` 强制改名；换 salt，旧保险箱/私信身份需重建）。
-4. 等待约 10–20 分钟（首次创建资源较慢）；完成后在本次 run 底部的 **Summary** 中查看 Worker B 公开地址、Pages 地址与占位 handle。
-5. 打开 Pages 地址，用你配置的 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 登录，然后按提示修改用户名与密码，并在设置页登记注册中心。
+4. 等待约 10–20 分钟（首次创建资源较慢）；完成后在本次 run 底部的 **Summary** 中查看 Worker B 公开地址、Web Worker 地址与占位 handle。
+5. 打开 Web Worker 地址，用你配置的 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 登录，然后按提示修改用户名与密码，并在设置页登记注册中心。
 
-> **Worker A 地址不会显示在 Summary、日志或公开文档中**（私密写层，站主写请求走 Pages Owner Gateway）。
+> **Worker A 地址不会显示在 Summary、日志或公开文档中**（私密写层，站主写请求走 Web Worker Owner Gateway → Service Binding + HMAC v3）。
 >
-> 首次部署完成后重复运行工作流是幂等的：已有 D1 / KV / Pages、站主凭证与线上 Secrets 不会被删除或重置（只有显式勾选 `reset_owner_credentials` 的那次会重置站主密码）。
+> 首次部署完成后重复运行工作流是幂等的：已有 D1 / KV / Worker、站主凭证与线上 Secrets 不会被删除或重置（只有显式勾选 `reset_owner_credentials` 的那次会重置站主密码）。旧 `*.pages.dev` 项目保留作回滚。
 
 完整说明与排障见 **[docs/deploy-github-actions.md](./docs/deploy-github-actions.md)**（中文）。本地 PowerShell 部署见 **[docs/部署指南.md](./docs/部署指南.md)**，技术附录见 **[docs/deploy.md](./docs/deploy.md)**。
 
@@ -155,7 +155,7 @@ flowchart LR
 | Workers | 约 100,000 次请求/天；CPU 时间有限制 |
 | D1 | 约 5,000,000 行读取/天、100,000 行写入/天；总存储约 5 GB（账号级） |
 | KV | 约 100,000 次读取/天、1,000 次写入/天；总存储约 1 GB（账号级） |
-| Pages | 静态请求与带宽免费额度；构建次数有限 |
+| Pages（旧回滚） | 静态请求与带宽免费额度；新部署不再使用（Web 由 Web Worker Static Assets 托管） |
 | R2 | 可选媒体对象存储：约 10 GB/月存储；部署脚本自动探测建桶（失败则跳过、图片走 KV）；超出免费额度按量计费 |
 | TURN | 可选语音通话中继（Cloudflare Realtime TURN）：仅 1:1 语音通话双方无法直连时转发语音；部署时 Token 带 **Realtime Admin** 会自动开通，否则自动跳过并回退 STUN/host；与 SFU 共享每月约 **1,000 GB** 免费出站流量，超出约 **$0.05/GB**（2026-12 核对，以[官方定价页](https://developers.cloudflare.com/realtime/pricing/)为准） |
 
@@ -166,12 +166,12 @@ flowchart LR
 | D1 物理库 | **6 个** | 10 个/账号，剩 4 个库位 |
 | KV namespace | **3 个** | — |
 | R2 媒体桶（可选） | **1 个**（自动探测创建） | 约 10 GB/月存储，超出可能计费；无权限/失败时自动跳过、图片走 KV |
-| Worker | **2 个**（Worker A + Worker B） | — |
-| Pages 项目 | **1 个** | — |
+| Worker | **3 个**（Worker A + Worker B + Web Worker） | — |
+| Pages 项目（旧回滚） | **0 个**（新部署不创建） | — |
 | Cron 触发器 | **1 条**（Worker A） | 5 条/账号，剩 4 条槽位 |
 
 - 本项目按 Free Tier 设计：计数、限流、会话等**每次请求写入**的数据一律走 D1，避免消耗 KV 的 1,000 次/天写入额度。
-- 节点部署后会占用 **6 个 D1 物理库**（占免费上限 10 个中的 6 个）、**3 个 KV 命名空间**、**1 个 R2 媒体桶（可选，自动探测创建）**、**2 个 Worker**、**1 个 Pages 项目**和 **1 条 Cron**（占 5 条槽位中的 1 条）；**建议使用不含其它项目的 Cloudflare 账号部署**。
+- 节点部署后会占用 **6 个 D1 物理库**（占免费上限 10 个中的 6 个）、**3 个 KV 命名空间**、**1 个 R2 媒体桶（可选，自动探测创建）**、**3 个 Worker**（A / B / Web）和 **1 条 Cron**（占 5 条槽位中的 1 条）；新部署不再创建 Pages 项目。**建议使用不含其它项目的 Cloudflare 账号部署**。
 - 不要将本项目理解为“永久免费、无限量”；实际成本取决于节点活跃度、是否启用可选能力。
 
 ---
@@ -193,7 +193,7 @@ flowchart LR
 ## 常见问题（FAQ）
 
 **Q：海螺节点和 Mastodon / GoToSocial 有什么区别？**  
-A：海螺节点运行在 Cloudflare Workers / D1 / KV / Pages 上，不需要维护 VPS；采用私密写入层与公开读取层分离的架构。它不是 ActivityPub 实现，默认不与 Mastodon / Bluesky 互通。
+A：海螺节点运行在 Cloudflare Workers / D1 / KV 上（Web 前端由 Web Worker Static Assets 托管，旧 Pages 仅作回滚），不需要维护 VPS；采用私密写入层与公开读取层分离的架构。它不是 ActivityPub 实现，默认不与 Mastodon / Bluesky 互通。
 
 **Q：注册中心挂了会怎样？**  
 A：节点自己的数据仍保存在你的 Cloudflare 账号中，已关注节点之间的内容拉取可继续直连对方 Worker B；但新节点注册、handle lookup、官方内容与推荐等依赖注册中心的能力会受影响。自建注册中心不在本仓库范围内。

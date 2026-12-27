@@ -323,7 +323,7 @@ function Test-LegacyDeployResourceNames([psobject]$Config) {
   $groupCode = Get-ConfigValue $Config @('DEPLOY_GROUP_CODE')
   if (-not [string]::IsNullOrWhiteSpace($groupCode) -and $groupCode -notmatch '^[a-fA-F0-9]{6}$') { return $true }
 
-  foreach ($key in @('WORKER_A_NAME', 'WORKER_B_NAME', 'PAGES_PROJECT_NAME')) {
+  foreach ($key in @('WORKER_A_NAME', 'WORKER_B_NAME', 'WEB_WORKER_NAME', 'PAGES_PROJECT_NAME')) {
     $v = Get-ConfigValue $Config @($key)
     if ([string]::IsNullOrWhiteSpace($v)) { continue }
     if ($v -match '^hailuo-node-worker-[ab]-' -or $v -match '^hailuo-node-web-') { return $true }
@@ -363,6 +363,12 @@ function Repair-TooLongDeployResourceNames([psobject]$Config) {
   if (Set-ShortName "WORKER_A_NAME" "WORKER_A_RESOURCE_ID" "hailuo-worker-a") { $changed = $true }
   if (Set-ShortName "WORKER_B_NAME" "WORKER_B_RESOURCE_ID" "hailuo-worker-b") { $changed = $true }
   if (Set-ShortName "PAGES_PROJECT_NAME" "PAGES_RESOURCE_ID" "hailuo-web") { $changed = $true }
+  # P2W-M3-4：Web Worker 复用 Pages 项目名，修复后同步别名，避免两个字段漂移
+  $webAlias = Get-ConfigValue $Config @('PAGES_PROJECT_NAME')
+  if (-not [string]::IsNullOrWhiteSpace($webAlias) -and (Get-ConfigValue $Config @('WEB_WORKER_NAME')) -ne $webAlias) {
+    $Config | Add-Member -NotePropertyName WEB_WORKER_NAME -NotePropertyValue $webAlias -Force
+    $changed = $true
+  }
 
   if ($changed) { Clear-StaleDeployUrls $Config }
   return $changed
@@ -371,7 +377,7 @@ function Repair-TooLongDeployResourceNames([psobject]$Config) {
 function Clear-StaleDeployUrls([psobject]$Config) {
   foreach ($k in @(
       'WORKER_A_HOST', 'WORKER_A_URL', 'WORKER_B_HOST', 'WORKER_B_URL',
-      'PAGES_URL', 'WORKER_A_ORIGIN', 'DEPLOY_RESOURCE_ID'
+      'WEB_URL', 'WEB_WORKER_HOST', 'PAGES_URL', 'WORKER_A_ORIGIN', 'DEPLOY_RESOURCE_ID'
     )) {
     $Config | Add-Member -NotePropertyName $k -NotePropertyValue '' -Force
   }
@@ -416,20 +422,53 @@ function Get-BootstrapHandle($config) {
   return Get-ConfigValue $config @("BOOTSTRAP_HANDLE", "OWNER_HANDLE")
 }
 
+function Sync-WebWorkerAliasFields([psobject]$Config) {
+  # P2W-M3-6：旧 token 只含 PAGES_* 时补齐 WEB_WORKER_*；新 token 只含 WEB_WORKER_* 时反向补 PAGES_* 别名
+  $changed = $false
+  $webName = Get-ConfigValue $Config @('WEB_WORKER_NAME')
+  $pagesName = Get-ConfigValue $Config @('PAGES_PROJECT_NAME')
+  if ([string]::IsNullOrWhiteSpace($webName) -and -not [string]::IsNullOrWhiteSpace($pagesName)) {
+    $Config | Add-Member -NotePropertyName WEB_WORKER_NAME -NotePropertyValue $pagesName -Force
+    $webName = $pagesName
+    $changed = $true
+  }
+  if ([string]::IsNullOrWhiteSpace($pagesName) -and -not [string]::IsNullOrWhiteSpace($webName)) {
+    $Config | Add-Member -NotePropertyName PAGES_PROJECT_NAME -NotePropertyValue $webName -Force
+    $changed = $true
+  }
+  $webId = Get-ConfigValue $Config @('WEB_WORKER_RESOURCE_ID')
+  $pagesId = Get-ConfigValue $Config @('PAGES_RESOURCE_ID')
+  if ([string]::IsNullOrWhiteSpace($webId) -and -not [string]::IsNullOrWhiteSpace($pagesId)) {
+    $Config | Add-Member -NotePropertyName WEB_WORKER_RESOURCE_ID -NotePropertyValue $pagesId -Force
+    $changed = $true
+  }
+  if ([string]::IsNullOrWhiteSpace($pagesId) -and -not [string]::IsNullOrWhiteSpace($webId)) {
+    $Config | Add-Member -NotePropertyName PAGES_RESOURCE_ID -NotePropertyValue $webId -Force
+    $changed = $true
+  }
+  return $changed
+}
+
 function Ensure-DeployIdentity([psobject]$Config, [string]$TokenPath) {
   $needHandle = Test-SecretMissing (Get-BootstrapHandle $Config)
   $needLogin = Test-SecretMissing (Get-ConfigValue $Config @("OWNER_LOGIN_USERNAME")) `
     -or Test-SecretMissing (Get-ConfigValue $Config @("OWNER_LOGIN_PASSWORD"))
   $repairedResource = Repair-TooLongDeployResourceNames $Config
+  $aliasSynced = Sync-WebWorkerAliasFields $Config
   $needResource = Test-SecretMissing (Get-ConfigValue $Config @("WORKER_A_NAME")) `
     -or Test-SecretMissing (Get-ConfigValue $Config @("WORKER_B_NAME")) `
-    -or Test-SecretMissing (Get-ConfigValue $Config @("PAGES_PROJECT_NAME"))
+    -or Test-SecretMissing (Get-ConfigValue $Config @("WEB_WORKER_NAME"))
   $legacyResource = Test-LegacyDeployResourceNames $Config
   if ($legacyResource) { $needResource = $true }
   if (-not $needHandle -and -not $needLogin -and -not $needResource) {
-    if ($repairedResource) {
+    if ($repairedResource -or $aliasSynced) {
       Write-JsonUtf8NoBom $Config $TokenPath
-      Ok "已修复过长 Worker/Pages 资源名（保留同组码与资源 ID，勿提交 git）"
+      if ($repairedResource) {
+        Ok "已修复过长 Worker/Web 资源名（保留同组码与资源 ID，勿提交 git）"
+      }
+      if ($aliasSynced) {
+        Ok "已补齐 WEB_WORKER_* / PAGES_* 兼容字段（勿提交 git）"
+      }
     }
     return $Config
   }
@@ -454,19 +493,21 @@ function Ensure-DeployIdentity([psobject]$Config, [string]$TokenPath) {
     $Config | Add-Member -NotePropertyName OWNER_LOGIN_PASSWORD -NotePropertyValue ([string]$id.OWNER_LOGIN_PASSWORD) -Force
   }
   if ($needResource) {
-    # 新部署或从 hailuo-node-* 升级：A/B/Pages 各用独立 32 位 hex，名称里 UUID 前带 6 位同组码。
+    # 新部署或从 hailuo-node-* 升级：A/B/Web 各用独立 32 位 hex，名称里 UUID 前带 6 位同组码。
     $Config | Add-Member -NotePropertyName DEPLOY_GROUP_CODE -NotePropertyValue ([string]$id.DEPLOY_GROUP_CODE) -Force
     $Config | Add-Member -NotePropertyName WORKER_A_RESOURCE_ID -NotePropertyValue ([string]$id.WORKER_A_RESOURCE_ID) -Force
     $Config | Add-Member -NotePropertyName WORKER_B_RESOURCE_ID -NotePropertyValue ([string]$id.WORKER_B_RESOURCE_ID) -Force
     $Config | Add-Member -NotePropertyName PAGES_RESOURCE_ID -NotePropertyValue ([string]$id.PAGES_RESOURCE_ID) -Force
+    $Config | Add-Member -NotePropertyName WEB_WORKER_RESOURCE_ID -NotePropertyValue ([string]$id.WEB_WORKER_RESOURCE_ID) -Force
     $Config | Add-Member -NotePropertyName WORKER_A_NAME -NotePropertyValue ([string]$id.WORKER_A_NAME) -Force
     $Config | Add-Member -NotePropertyName WORKER_B_NAME -NotePropertyValue ([string]$id.WORKER_B_NAME) -Force
+    $Config | Add-Member -NotePropertyName WEB_WORKER_NAME -NotePropertyValue ([string]$id.WEB_WORKER_NAME) -Force
     $Config | Add-Member -NotePropertyName PAGES_PROJECT_NAME -NotePropertyValue ([string]$id.PAGES_PROJECT_NAME) -Force
   }
 
   $jsonText = $Config | ConvertTo-Json -Depth 5
   [System.IO.File]::WriteAllText($TokenPath, $jsonText + "`n", [System.Text.UTF8Encoding]::new($false))
-  Ok "已生成 handle / 随机初始站主强密码（见部署卡片与 token 文件） / Worker A·B·Pages 独立资源名（名称内含 6 位同组码，勿提交 git）"
+  Ok "已生成 handle / 随机初始站主强密码（见部署卡片与 token 文件） / Worker A·B·Web 独立资源名（名称内含 6 位同组码，勿提交 git）"
   return $Config
 }
 
@@ -1190,14 +1231,15 @@ $resolveWorkerUrlsScript = Join-Path $ScriptsDir "resolve-deploy-worker-urls.mjs
 if (Test-Path $resolveWorkerUrlsScript) {
   Invoke-SubScriptCapture { & node $resolveWorkerUrlsScript --token-file $TokenFile --force } -Label "resolve-deploy-worker-urls.mjs"
   $config = Get-Content $TokenFile -Raw -Encoding UTF8 | ConvertFrom-Json
-  Ok "Worker/Pages URLs resolved for current node"
+  Ok "Worker/Web URLs resolved for current node"
 }
 
 # ── production vars（非 Secret）──────────────────────────────────────────
 $pubKey = Get-ConfigValue $config @("ED25519_PUBLIC_KEY")
 $ownerHandle = Get-BootstrapHandle $config
 $workerB = (Get-ConfigValue $config @("WORKER_B_HOST", "WORKER_B_URL")).TrimEnd("/")
-$pagesUrl = (Get-ConfigValue $config @("PAGES_URL", "WORKER_A_ORIGIN")).TrimEnd("/")
+# P2W-M3-4：Worker A/B 的 WORKER_A_ORIGIN 指向新的 Web Worker 入口；旧 PAGES_URL 仅作回滚兜底
+$webUrl = (Get-ConfigValue $config @("WEB_URL", "WORKER_A_ORIGIN", "PAGES_URL")).TrimEnd("/")
 $registryUrl = Get-ConfigValue $config @("REGISTRY_URL") "https://hailuo-registry.allovo.eu.org"
 
 if ($ownerHandle) {
@@ -1211,9 +1253,9 @@ if ($pubKey -and $pubKey -notmatch "deploy-after|PLACEHOLDER") {
 if ($workerB) {
   Set-TomlProductionVar $TomlA "WORKER_B_URL" $workerB
 }
-if ($pagesUrl) {
-  Set-TomlProductionVar $TomlA "WORKER_A_ORIGIN" $pagesUrl
-  Set-TomlProductionVar $TomlB "WORKER_A_ORIGIN" $pagesUrl
+if ($webUrl) {
+  Set-TomlProductionVar $TomlA "WORKER_A_ORIGIN" $webUrl
+  Set-TomlProductionVar $TomlB "WORKER_A_ORIGIN" $webUrl
 }
 
 # ALL-AUDIT-Y-16 / M-WORKFLOW-AE-1：未开通 Analytics Engine 时，toml 带 ANALYTICS 会在 deploy 报 10089

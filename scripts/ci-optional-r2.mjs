@@ -24,7 +24,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
 
 /** 与 GHA / ci-deploy-all / ci-bootstrap 同钉；勿裸 `wrangler`——npx 会拉 4.x，Node 20 CI 直接崩 */
-const WRANGLER_PKG = 'wrangler@3.114.17';
+const WRANGLER_PKG = 'wrangler@4.177.0';
 
 export const R2_BINDING = 'HAILUO_IMAGE_R2';
 

@@ -47,14 +47,18 @@ export function buildStableIdentity(accountId, slot = '1') {
   const workerAResourceId = hexHash(`${base}:worker-a`, 32);
   const workerBResourceId = hexHash(`${base}:worker-b`, 32);
   const pagesResourceId = hexHash(`${base}:pages`, 32);
+  const pagesProjectName = `hailuo-web-${deployGroupCode}-${resourceNameId(pagesResourceId)}`;
   return {
     DEPLOY_GROUP_CODE: deployGroupCode,
     WORKER_A_RESOURCE_ID: workerAResourceId,
     WORKER_B_RESOURCE_ID: workerBResourceId,
     PAGES_RESOURCE_ID: pagesResourceId,
+    // P2W-M0-4：Web Worker 复用 Pages 项目名 + 资源 ID（迁移期旧 PAGES_* 继续保留作回滚别名）
+    WEB_WORKER_RESOURCE_ID: pagesResourceId,
+    WEB_WORKER_NAME: pagesProjectName,
     WORKER_A_NAME: `hailuo-worker-a-${deployGroupCode}-${resourceNameId(workerAResourceId)}`,
     WORKER_B_NAME: `hailuo-worker-b-${deployGroupCode}-${resourceNameId(workerBResourceId)}`,
-    PAGES_PROJECT_NAME: `hailuo-web-${deployGroupCode}-${resourceNameId(pagesResourceId)}`,
+    PAGES_PROJECT_NAME: pagesProjectName,
     // 与本地 generate-deploy-identity 同长：hailuo_ + 10 hex（总长 17，够区分且不冗长）；
     // 同一账号 + 槽位仍确定性不变（换账号或 HAILUO_NODE_SLOT 才会变）
     BOOTSTRAP_HANDLE: `${HANDLE_PREFIX}${hexHash(`${base}:handle`, 10)}`,
@@ -69,12 +73,22 @@ export function buildStableIdentity(accountId, slot = '1') {
 export function resolveCiIdentity({ accountId, slot, identityJson } = {}) {
   if (identityJson) {
     const raw = typeof identityJson === 'string' ? JSON.parse(identityJson) : identityJson;
-    if (!raw.WORKER_A_NAME || !raw.WORKER_B_NAME || !raw.PAGES_PROJECT_NAME || !raw.DEPLOY_GROUP_CODE) {
+    if (
+      !raw.WORKER_A_NAME ||
+      !raw.WORKER_B_NAME ||
+      !(raw.WEB_WORKER_NAME || raw.PAGES_PROJECT_NAME) ||
+      !raw.DEPLOY_GROUP_CODE
+    ) {
       throw new Error('CI_DEPLOY_IDENTITY_JSON 缺少 WORKER_*_NAME / PAGES_PROJECT_NAME / DEPLOY_GROUP_CODE');
     }
+    const legacyPagesName = raw.PAGES_PROJECT_NAME || raw.WEB_WORKER_NAME;
     return {
       OWNER_LOGIN_USERNAME: DEFAULT_OWNER_LOGIN_USERNAME,
       ...raw,
+      // P2W-M3-4：旧身份 JSON 自动补 WEB_WORKER_NAME / 旧字段反向补全
+      PAGES_PROJECT_NAME: legacyPagesName,
+      WEB_WORKER_NAME: raw.WEB_WORKER_NAME || legacyPagesName,
+      WEB_WORKER_RESOURCE_ID: raw.WEB_WORKER_RESOURCE_ID || raw.PAGES_RESOURCE_ID || '',
       // JSON 未提供密码时生成随机强密码（不保留空值）
       OWNER_LOGIN_PASSWORD:
         typeof raw.OWNER_LOGIN_PASSWORD === 'string' && raw.OWNER_LOGIN_PASSWORD.trim()

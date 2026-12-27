@@ -1,6 +1,6 @@
 # 部署手册 — 海螺节点（hailuo-node-cf）
 
-> **站主请优先阅读**：[`deploy-github-actions.md`](./deploy-github-actions.md)（**推荐**：GitHub Actions 自动创建 D1/KV/Pages）→ [`部署指南.md`](./部署指南.md)  
+> **站主请优先阅读**：[`deploy-github-actions.md`](./deploy-github-actions.md)（**推荐**：GitHub Actions 自动创建 D1/KV，并部署 Worker A/B + Web Worker）→ [`部署指南.md`](./部署指南.md)  
 > Workers Builds / Deploy 按钮**不会**自动创建资源，首次部署会失败，仅作参考：[`deploy-workers-builds.md`](./deploy-workers-builds.md)  
 > 本文件为**技术附录**：Workers Builds 字段、手动 wrangler 命令、curl 冒烟清单。
 
@@ -26,7 +26,7 @@
 4. **`*.workers.dev` / `*.pages.dev` 三组件差异**（R-AUDIT-CF-DEPLOY P1-1 撤销后定稿，2026-09-16）  
    - **Worker A**（私密写层）：保持 `workers_dev = false`（已在 wrangler.toml 顶层写死）；禁止暴露公网入口。  
    - **Worker B**（公开读层）：**默认开** `*.workers.dev`（wrangler.toml 不写 `workers_dev` 字段，走 Cloudflare 默认 `true`）；部署者配好自定义域后，可选在 Cloudflare 控制台 Settings → Triggers → Compatibility flags 取消「workers.dev URL」启用即可关停兜底。  
-   - **Pages**（Web 前端）：`*.pages.dev` 与 `workers_dev` 是独立开关；Pages 默认开 Pages 预览子域，部署者配自定义域后可关闭。  
+   - **Web Worker**（Web 前端 + 静态资源 + Owner Gateway）：`workers_dev = true`（迁移期默认开 `*.workers.dev`）、`preview_urls = false`；旧 Pages 项目与 `*.pages.dev` 仅作回滚保留，不再参与新部署。  
    - **禁止**：为求"统一基线"硬把 `workers_dev = false` 套到 Worker B —— 会卡死未配自定义域的部署者；Service Binding 内部转发走 worker-to-worker 通道，不经过 `*.workers.dev` 域名解析，"防 WAF 旁路"理由不成立。
 
 ---
@@ -37,7 +37,7 @@
 |---|---|---|
 | Worker A | `wrangler deploy --env production --config apps/worker-a/wrangler.toml` | Cloudflare Workers |
 | Worker B | `wrangler deploy --env production --config apps/worker-b/wrangler.toml` | Cloudflare Workers |
-| Web 前端 | `wrangler pages deploy web/dist --project-name hailuo-web` | Cloudflare Pages |
+| Web 前端 | `wrangler deploy --env production --config web/wrangler.toml`（或 `node scripts/deploy-web-only.mjs`） | Cloudflare Workers Static Assets + Owner Gateway |
 
 ---
 
@@ -59,7 +59,7 @@
 | Build command | 留空或 `echo skip` |
 | Deploy command | `npm run deploy:ci` |
 
-Builds API Token 须含 **D1 Edit + Pages Edit**（默认往往没有）；若希望语音通话自动走 TURN，再补 **Realtime Admin**（不补也能部署，只是通话回退 STUN/host）。**不必**再写 Build Secret `CLOUDFLARE_API_TOKEN`（失败时排障再补）。
+Builds API Token 须含 **D1 Edit**（默认往往没有；旧 Pages 回滚才需要 Pages Edit）；若希望语音通话自动走 TURN，再补 **Realtime Admin**（不补也能部署，只是通话回退 STUN/host）。**不必**再写 Build Secret `CLOUDFLARE_API_TOKEN`（失败时排障再补）。流水线使用 Node 22 + `wrangler@4.177.0`。
 详见 [`deploy-workers-builds.md`](./deploy-workers-builds.md)。  
 下列表格仅用于「资源已就绪、只分别部署 A/B 代码」的进阶拆分：
 
@@ -82,7 +82,7 @@ Deploy 按钮 URL（整仓 fork，子目录仅指定 Worker 入口）：
 
 ## Deploy 按钮与 `cloudflare.bindings`（M8-5）
 
-> **推荐**：GitHub Actions，自动创建 D1/KV/Pages，见 [`deploy-github-actions.md`](./deploy-github-actions.md)。  
+> **推荐**：GitHub Actions，自动创建 D1/KV 并部署 Worker A/B + Web Worker，见 [`deploy-github-actions.md`](./deploy-github-actions.md)。  
 > **参考**：Workers Builds + `npm run deploy:ci`，见 [`deploy-workers-builds.md`](./deploy-workers-builds.md)（**不会**自动建资源，首次部署会失败）。  
 > 官方 Deploy 按钮**不能**自动创建 D1/KV，仅适合资源已就绪或 legacy 对照。
 
@@ -117,10 +117,10 @@ Deploy 向导展示的中文说明来自各 Worker 的 `package.json`：
 | A | `ED25519_PRIVATE_KEY` | Secret | `npm run keys:generate` 私钥 |
 | A | `INTERNAL_FORWARD_SECRET` | Secret | 与 B **相同**；B→A Service Binding 头 |
 | A | `WORKER_B_URL` | Secret（P0-2：禁止硬编码，改为 secret 注入） | B 部署后 `wrangler secret put` |
-| A | `WORKER_A_ORIGIN` | Secret（P0-2：禁止硬编码，改为 secret 注入） | Pages 域名，CORS |
+| A | `WORKER_A_ORIGIN` | Secret（P0-2：禁止硬编码，改为 secret 注入） | Web Worker 域名（旧 Pages 地址仅回滚兼容），CORS |
 | A | `BOOTSTRAP_HANDLE` | 变量 | **安全占位**（≠ 真 handle）；见下节「BOOTSTRAP_HANDLE 是什么」 |
 | B | `INTERNAL_FORWARD_SECRET` | Secret | 与 A **相同** |
-| B | `WORKER_A_ORIGIN` | Secret（P0-2：禁止硬编码，改为 secret 注入） | Pages 域名，供 B→A Service Binding |
+| B | `WORKER_A_ORIGIN` | Secret（P0-2：禁止硬编码，改为 secret 注入） | Web Worker 域名，供 B→A Service Binding |
 | B | `BOOTSTRAP_HANDLE` / `ED25519_PUBLIC_KEY` | 变量 | 与 A 一致（同为占位语义） |
 | B | `FOLLOWER_TOKEN_MODE` | 可选 vars | **SEC-AUDIT-ENFORCED-FORCE-2**：未配置默认 `token-required`；有 D1/KV 以节点 Settings 为准。站主可改档（含 `public-read`）。可选 env 仅作无 D1 时回落。媒体票据随保护档自动开（须 `MEDIA_TICKET_SECRET`）。 |
 | B | `MEDIA_TICKET_SECRET` | Secret（**部署自动**） | SEC-6-SECRET + SEC-6-AUTO：媒体票据 HMAC；**必须独立于**其它密钥；**仅 Worker B**。`generate-deploy-secrets` / bootstrap / `deploy:ci` / 本机一键会生成并 **幂等 put**（`wrangler secret list` 已有则跳过，不覆盖）。站主不必手填；强制轮换设 `FORCE_MEDIA_TICKET_SECRET=1` |
@@ -152,9 +152,9 @@ Deploy 向导展示的中文说明来自各 Worker 的 `package.json`：
 - ❌ 看到 production 上的 `hailuo_<随机>` 就当成「已在注册中心登记的正式身份」去 lookup / 宣传 / 再登记一遍；
 - ✅ A 与 B 必须同值；改占位要两端一起改（deploy 脚本会同源覆盖）。
 
-### INTERNAL_FORWARD_SECRET 同步（A = B = Pages）
+### INTERNAL_FORWARD_SECRET 同步（A = B = Web Worker）
 
-> **F-05 / P2-2**：Worker B → Worker A（及 Pages Owner Gateway → Worker A）的 Service Binding 请求头带 HMAC（`X-Internal-Forward: hmac-v2` + `X-Timestamp` / `X-Nonce` / `X-Signature`）。**三端必须是同一字节串**；任一端漏配或值不一致，站主写层 / 粉丝 Token 签发会立刻失败。
+> **F-05 / P2-2**：Worker B → Worker A（及 Web Worker Owner Gateway → Worker A）的 Service Binding 请求头带 HMAC（保留 HMAC v3 兼容：`X-Internal-Forward` + `X-Timestamp` / `X-Nonce` / `X-Signature`）。**三端必须是同一字节串**；任一端漏配或值不一致，站主写层 / 粉丝 Token 签发会立刻失败。
 
 **推荐路径（自动双端同值）**
 
@@ -162,8 +162,8 @@ Deploy 向导展示的中文说明来自各 Worker 的 `package.json`：
 2. `node scripts/put-worker-secrets.mjs`：脚本会把**同一值**依次 `secret put` 到 Worker A 与 Worker B（见脚本内对 `INTERNAL_FORWARD_SECRET` 的双端循环）。
    - **瞬时网络失败自动重试**：`wrangler secret put` 走代理时可能只回 `TypeError: fetch failed`（`PUT /workers/scripts/<name>/secrets` 无响应）。脚本对 `fetch failed` / `ETIMEDOUT` / `ECONNRESET` / `75xx` 等瞬时错误重试 3 次（间隔 3s）。
    - **写后以 `wrangler secret list` 校验**：PUT 报错不代表没落盘、PUT 报成功也不代表线上一定有；脚本按线上名单只补写真缺的键。
-   - **只有核心键缺失才 exit 1**（`JWT_SECRET` / `INTERNAL_FORWARD_SECRET` / `ED25519_PRIVATE_KEY` / `REGISTRY_URL`）；`TOTP_WRAP_SECRET` / `NODE_API_TOKEN_WRAP_SECRET` / `GROUP_OWNER_KEY_WRAP_SECRET` / `MEDIA_TICKET_SECRET` 缺失只告警（对应能力各自 fail-closed），不再让一把可选密钥把后续 Pages 部署整段中断。
-3. `finalize-hailuo-deploy` / `deploy:ci` Phase 3：把**同一值** PATCH 进 Pages Production（Owner Gateway 与 A 对齐）。
+   - **只有核心键缺失才 exit 1**（`JWT_SECRET` / `INTERNAL_FORWARD_SECRET` / `ED25519_PRIVATE_KEY` / `REGISTRY_URL`）；`TOTP_WRAP_SECRET` / `NODE_API_TOKEN_WRAP_SECRET` / `GROUP_OWNER_KEY_WRAP_SECRET` / `MEDIA_TICKET_SECRET` 缺失只告警（对应能力各自 fail-closed），不再让一把可选密钥把后续 Web Worker 部署整段中断。
+3. `deploy-web-only.mjs` / `ci-deploy-web.mjs`：先在 Web Worker 存在后把**同一值** `wrangler secret put INTERNAL_FORWARD_SECRET --env production --config web/wrangler.toml` 并再次 deploy 验证（Owner Gateway 与 A 对齐；不再 PATCH Pages）。
 
 **手工路径（一次生成，两端各 put 一次）**
 
@@ -188,13 +188,13 @@ npm exec -- wrangler secret put INTERNAL_FORWARD_SECRET --env production --confi
 npm exec -- wrangler secret put INTERNAL_FORWARD_SECRET --env production --config apps/worker-b/wrangler.toml
 ```
 
-**本地开发**：`apps/worker-a/.dev.vars` 与 `apps/worker-b/.dev.vars`（以及 Pages dev 网关）填**完全相同**的示例值；样板见各目录 `.dev.vars.example`。
+**本地开发**：`apps/worker-a/.dev.vars` 与 `apps/worker-b/.dev.vars`（以及 Web Worker dev 网关）填**完全相同**的示例值；样板见各目录 `.dev.vars.example`。
 
 **不一致时的症状**
 
 - Worker A 返 `INTERNAL_FORWARD_REJECTED`（401/403，视路由而定），中文 message 多为「内部转发头验证失败」。
 - Worker B 缺 secret 时公开转发可能先返 503 `INTERNAL_FORWARD_SECRET_MISSING`。
-- 修复：用上面任一路经把 A、B（及 Pages）重新写成**同一值**即可，无需改代码。
+- 修复：用上面任一路经把 A、B（及 Web Worker）重新写成**同一值**即可，无需改代码。
 
 **冒烟（部署后）**
 
@@ -206,31 +206,32 @@ curl.exe -sS -X POST "https://<worker-b-host>/api/follower-tokens" `
 # 若见 INTERNAL_FORWARD_REJECTED → 立即按本节重 put 同值
 ```
 
-### Pages（无 Deploy 按钮）
+### Web Worker（Static Assets + Owner Gateway；旧 Pages 仅回滚）
 
-| 字段 | 值 |
+Web 前端入口为原生 Worker（`web/worker/index.js`）+ Static Assets（`web/wrangler.toml`），绑定与变量在 `web/wrangler.toml` 的 `[env.production]`：
+
+| 字段 / 绑定 | 值 |
 |------|-----|
-| Framework preset | None |
-| Root directory | `/`（仓库根） |
-| Build command | `npm ci && npm run build --workspace=web` |
-| Build output directory | `web/dist` |
-| `PUBLIC_WORKER_B_URL` | Production 环境变量 = Worker B https 地址（公开读/外部协议入口）；`finalize-hailuo-deploy` 会自动 PATCH；**M7-30g-2 起**仅为构建期/未绑 KV 时回落，运行时代理优先读 STATE_KV |
-| `PUBLIC_HAILUO_ENDPOINT` | 可选旧部署 / 本地调试回退；生产默认不再填写 |
-| `WORKER_A` | Pages Functions Service Binding，绑定同节点 Worker A；`finalize-hailuo-deploy` 会自动 PATCH |
-| `STATE_KV` | Pages Functions KV Binding，**与 Worker A/B 同 namespace id**；读 `public:canonical_worker_b_url`（换域后公开代理免 redeploy）；`finalize-hailuo-deploy` 用 token `STATE_KV_ID` 自动 PATCH |
-| `INTERNAL_FORWARD_SECRET` | Pages Production 环境变量/secret，与 Worker A 的 `INTERNAL_FORWARD_SECRET` 同值；`finalize-hailuo-deploy` 会自动 PATCH |
+| `main` / `[assets]` | `worker/index.js`；`directory = "./dist"`、`binding = "ASSETS"`、`run_worker_first` 数组（仅网关与 public 前缀先入 Worker）、`not_found_handling = "single-page-application"` |
+| `PUBLIC_WORKER_B_URL` | 构建期变量 = Worker B https 地址（公开读/外部协议入口）；`bootstrap` / `finalize` / `deploy-web-only` 回填；**M7-30g-2 起**运行时代理优先读 `STATE_KV` |
+| `PUBLIC_REGISTRY_URL` | 构建期变量 = 注册中心地址（Turnstile / deploy-env.json） |
+| `WORKER_A` | Service Binding，绑定同节点 Worker A；`deploy-web-only.mjs` / `ci-deploy-web.mjs` 通过配置部署 |
+| `WORKER_B` | Service Binding，绑定同节点 Worker B（公开读代理优先 Service Binding） |
+| `STATE_KV` | KV Binding，**与 Worker A/B 同 namespace id**；读 `public:canonical_worker_b_url`（换域后公开代理免 redeploy） |
+| `INTERNAL_FORWARD_SECRET` | Secret（不是普通变量），与 Worker A/B 同值；`deploy-web-only.mjs` / `ci-deploy-web.mjs` 在 Worker 存在后 `wrangler secret put --env production --config web/wrangler.toml` 并再次 deploy 验证 |
 
-**M9-AUDIT-3（Pages 空配置 fail-closed）**：
+**P2W-M1/M3/M4（Static Assets 空配置 fail-closed）**：
 
-- Cloudflare Pages 构建（`CF_PAGES=1`）或 `HAILUO_DEPLOY_STRICT=1` 时，`write-deploy-env.mjs` **缺少 `PUBLIC_WORKER_B_URL` 直接失败**，禁止产出空 `_worker-b-config.js` 当生产产物。
-- `web/functions/_worker-b-config.js`、`public/site-version.json`、`public/deploy-env.json` 均为**构建生成**（已 gitignore）；形状见 `_worker-b-config.example.js`。
-- 运行时公开读解析顺序：`STATE_KV` canonical → 构建期 config → `PUBLIC_WORKER_B_URL`；三者皆空返回 `PAGES_PROXY_NOT_CONFIGURED`。
-- **生产必须**：Pages 绑定 `STATE_KV`（与 A/B 同 id）+ 构建变量含非空 `PUBLIC_WORKER_B_URL`（bootstrap 回落）。
+- 严格部署构建识别 `WORKERS_CI=1` / `HAILUO_DEPLOY_STRICT=1`（兼容旧 `CF_PAGES=1`）：`write-deploy-env.mjs` **缺少 `PUBLIC_WORKER_B_URL` 直接失败**，禁止产出空 `_worker-b-config.js` 当生产产物。
+- `web/worker/_worker-b-config.js`、`web/public/site-version.json`、`web/public/deploy-env.json` 均为**构建生成**（已 gitignore；迁移回滚期镜像旧 functions 路径）；形状见 `web/worker/_worker-b-config.example.js`（或旧 `functions/_worker-b-config.example.js`）。
+- 运行时公开读解析顺序：`STATE_KV` canonical → 构建期 config → `PUBLIC_WORKER_B_URL`；三者皆空返回 `NOT_CONFIGURED` 类 JSON 错误（旧 Pages 路径错误码 `PAGES_PROXY_NOT_CONFIGURED` 保留兼容）。
+- **生产必须**：Web Worker 绑定 `STATE_KV`（与 A/B 同 id）+ 构建变量含非空 `PUBLIC_WORKER_B_URL`（bootstrap/finalize 回落）。
 - 本地故意空配置：`HAILUO_ALLOW_EMPTY_WORKER_B_CONFIG=1`。
+- **旧 Pages 回滚**：`scripts/deploy-pages-only.mjs`、`scripts/ci-patch-pages-bindings.mjs`、`scripts/ensure-pages-project.mjs` 保留作回滚工具；M8 确认无依赖后清理。
 
 本地开发复制 `web/.env.example` → `web/.env.local`，通常只填写 `PUBLIC_WORKER_B_URL`。
 
-> **M9-23 已落地部署自动化**：生产 Web 的同源网关拆成两条通道：`/posts`、`/feed`、`/img/*`、`/users/*`、`/api/follower-tokens`、`/interactions/*` 继续转发到 Worker B；站主写层白名单经 **M9-24 SSOT**（`packages/shared-utils/owner-gateway-allowlist.json`）维护，由 Pages Owner Gateway 通过 `WORKER_A` Service Binding + `INTERNAL_FORWARD_SECRET` HMAC 直达 Worker A。缺少绑定或 secret 时返回 503，不回退公开 Worker A URL。旧的 `PUBLIC_HAILUO_ENDPOINT` 只保留本地调试或兼容迁移用途，并会被 finalize 从 Pages Production 环境删除。**M13-6**：同一 isolate 内 HMAC 签名密钥 `CryptoKey` 模块级缓存，避免每条站主写请求重复 `importKey`。
+> **M9-23 / P2W 已落地部署自动化**：生产 Web 的同源网关拆成两条通道：`/posts`、`/feed`、`/img/*`、`/users/*`、`/api/follower-tokens`、`/interactions/*` 继续转发到 Worker B；站主写层白名单经 **M9-24 SSOT**（`packages/shared-utils/owner-gateway-allowlist.json`）维护，由 Web Worker Owner Gateway（`web/worker/index.js`）通过 `WORKER_A` Service Binding + `INTERNAL_FORWARD_SECRET` HMAC 直达 Worker A。缺少绑定或 secret 时返回 503，不回退公开 Worker A URL。旧的 `PUBLIC_HAILUO_ENDPOINT` 只保留本地调试或兼容迁移用途。**M13-6**：同一 isolate 内 HMAC 签名密钥 `CryptoKey` 模块级缓存，避免每条站主写请求重复 `importKey`。
 >
 > **M12-1 注意**：站主 TOTP 管理接口已落地，`/auth/totp/*` 已进入 Owner Gateway SSOT 白名单；Worker A 须配置每节点独立的 `TOTP_WRAP_SECRET`。缺少该 secret 时 TOTP setup/enable/disable/rotate fail-closed，未启用 TOTP 的既有登录不受影响。本地开发在 `apps/worker-a/.dev.vars` 填随机 ≥16 字节 secret；生产由 `generate-deploy-secrets.mjs` / `put-worker-secrets.mjs` 注入。
 >
@@ -238,18 +239,19 @@ curl.exe -sS -X POST "https://<worker-b-host>/api/follower-tokens" `
 >
 > **OWNER-KEY 注意**：群主节点持钥表 `group_owner_epoch_keys.key_material` 须经 `GROUP_OWNER_KEY_WRAP_SECRET`（≥32）AES-GCM 包裹；**仅 Worker A**；禁止与 JWT / HMAC / INTERNAL_FORWARD / TOTP / `NODE_API_TOKEN_WRAP_SECRET` 复用。缺 secret 时 OWNER-KEY-2+ 写持钥表应 fail-closed。本地填 `apps/worker-a/.dev.vars`；生产由 `generate-deploy-secrets.mjs` / bootstrap `Ensure-GroupOwnerKeyWrapSecret` / `put-worker-secrets.mjs` 注入。
 
-Pages 绑定检查：
-1. `.\scripts\deploy-all.ps1` **始终**部署 Pages（M9-23 起废止 `-SkipPages` / `PAGES_DEPLOY=false`）；Phase 3 调用 `finalize-hailuo-deploy`，自动 PATCH Pages Production：`PUBLIC_WORKER_B_URL`、`PUBLIC_REGISTRY_URL`、`INTERNAL_FORWARD_SECRET`、`WORKER_A` Service Binding、**`STATE_KV`（M7-30g-2，需 token 含 `STATE_KV_ID`）**，并删除旧 `PUBLIC_HAILUO_ENDPOINT`。
-2. 如果 Cloudflare API PATCH 失败，控制台手工确认 Pages 项目 Production 环境存在 `PUBLIC_WORKER_B_URL`，值为 Worker B 公网地址。
-3. 如果 Cloudflare API PATCH 失败，控制台手工确认 Pages Functions 绑定 `WORKER_A` 指向同节点 Worker A。
-4. 如果 Cloudflare API PATCH 失败，控制台手工确认 Pages Production 环境存在 `INTERNAL_FORWARD_SECRET`，值与 Worker A/Worker B 同节点 secret 完全一致。
-5. **M7-30g-2**：控制台确认 Pages Functions 已绑定 `STATE_KV`，namespace id 与 Worker A/B `wrangler.toml` 中 STATE_KV **完全一致**（一次性基建；换域后不再为代理目标 redeploy Web）。
-6. 冒烟时登录、发帖、关注等站主请求命中 Pages 同源 `/auth/*` / `/api/*`，浏览器 Network 不应出现 Worker A 公网 URL。
-7. 冒烟公开读：换域 confirm 后，无需改 `PUBLIC_WORKER_B_URL` / redeploy，Pages `/posts` 应在约 60s 内代理到新 Worker B 基址（依赖 STATE_KV 镜像已写入）。
+Web Worker 绑定检查：
+1. `.\scripts\deploy-all.ps1` **始终**部署 Web Worker（`deploy-web-only.mjs`）：`finalize-hailuo-deploy` 写 `WORKER_A_ORIGIN` 并回填 `web/wrangler.toml`（`WEB_WORKER_NAME`、`WORKER_A` / `WORKER_B` Service Binding、`STATE_KV`、`PUBLIC_WORKER_B_URL`、`PUBLIC_REGISTRY_URL`）→ `deploy-web-only` 构建、`wrangler deploy --env production --config web/wrangler.toml`、`wrangler secret put INTERNAL_FORWARD_SECRET` 并再次 deploy 验证；默认不再 PATCH/部署 Pages。
+2. 如果 `web/wrangler.toml` 回填失败，检查 token 是否包含 `WEB_WORKER_NAME`（或旧 `PAGES_PROJECT_NAME`）、`WORKER_A_NAME`、`WORKER_B_NAME`、`STATE_KV_ID`、`WORKER_B_URL`。
+3. 确认 Web Worker 的 `WORKER_A` Service Binding 指向同节点 Worker A（`service = "hailuo-worker-a-..."`）。
+4. 确认 Web Worker 已通过 `wrangler secret put INTERNAL_FORWARD_SECRET --env production --config web/wrangler.toml` 注入密钥，与 Worker A/Worker B 同节点 secret 完全一致。
+5. **M7-30g-2**：确认 Web Worker 已绑定 `STATE_KV`，namespace id 与 Worker A/B `wrangler.toml` 中 STATE_KV **完全一致**（一次性基建；换域后不再为代理目标 redeploy Web）。
+6. 冒烟时登录、发帖、关注等站主请求命中 Web Worker 同源 `/auth/*` / `/api/*`，浏览器 Network 不应出现 Worker A 公网 URL。
+7. 冒烟公开读：换域 confirm 后，无需改 `PUBLIC_WORKER_B_URL` / redeploy，Web Worker `/posts` 应在约 60s 内代理到新 Worker B 基址（依赖 STATE_KV 镜像已写入）。
+8. 旧 Pages 回滚路径若需临时启用：`HAILUO_LEGACY_PAGES_PATCH=true` 才由 finalize PATCH Pages，回滚部署仍用 `deploy-pages-only.mjs`（仅回滚，不参与新部署）。
 
 Worker B 兼容开关：`OWNER_PROXY_MODE` 默认应保持 `"disabled"` 或未设置；只有旧 Web 尚未切到 Pages Owner Gateway 的迁移窗口，才临时设为 `"compat"`。迁移完成后改回默认值并重新部署 Worker B。
 
-详见 [`部署指南.md` §3 步骤 3](./部署指南.md#步骤-3web-前端cloudflare-pages)。
+详见 [`部署指南.md` §3 步骤 3](./部署指南.md#步骤-3web-前端web-worker--static-assets--owner-gateway)。
 
 契约自检：`npm run test:m8-5`、`npm run test:m9-23`、`npm run test:m9-24`。
 
@@ -689,9 +691,8 @@ npm exec -- wrangler deploy --env production --config apps/worker-a/wrangler.tom
 # 再 Worker B（读层）
 npm exec -- wrangler deploy --env production --config apps/worker-b/wrangler.toml
 
-# 最后 Web 前端（构建后部署）
-npm run build --workspace=web
-npm exec -- wrangler pages deploy web/dist --project-name hailuo-web
+# 最后 Web 前端（Web Worker + Static Assets；构建 + patch + deploy + secret put）
+node scripts/deploy-web-only.mjs
 ```
 
 ---
@@ -922,12 +923,12 @@ npm run smoke:remote
 - [ ] Settings precheck → proof 端点返回正确 body
 - [ ] Settings confirm 成功（D1 + STATE_KV canonical 已写）
 - [ ] **不必**改 `apps/worker-a/wrangler.toml` 的 `WORKER_B_URL`，**不必** redeploy Worker A / Web（M7-30g）
-- [ ] Pages Functions 已绑 `STATE_KV`（与 A/B 同 id；未绑则一次性补绑，属例外）
+- [ ] Web Worker 已绑 `STATE_KV`（与 A/B 同 id；未绑则一次性补绑，属例外）
 - [ ] 注册中心 lookup `node_url` = 新地址
 - [ ] Settings 登记信息「节点公开地址」= 新地址
 - [ ] `/users/<handle>` 的 `worker_b_url` = 新地址
 - [ ] **M7-30g-op**：新发带图帖 / `GET /posts` 的 `image_urls` host = 新域（不必改 env）
-- [ ] **M7-30g-op**：Pages `GET /posts`（未 redeploy）代理到新域
+- [ ] **M7-30g-op**：Web Worker `GET /posts`（未 redeploy）代理到新域
 - [ ] 备用 registry 若存在，Settings 已提示「URL 未同步」
 - [ ] `npm run smoke:remote` 或上方 curl 最小集通过
 - [ ] （可选，下次升级）token / wrangler bootstrap `WORKER_B_URL` 对齐新址
@@ -1051,11 +1052,11 @@ npm run test:m9-7
 npm run dev:worker-a
 npm run dev:worker-b
 
-# Terminal 3：Pages Owner Gateway（默认 http://localhost:8789）
+# Terminal 3：本地 Owner Gateway（兼容入口 dev:pages；默认 http://localhost:8789）
 npm run dev:pages
 ```
 
-浏览器打开 Pages dev URL 登录/发帖/设置；站主 API 走同源 Owner Gateway → Service Binding → Worker A，与生产 Pages Functions 路径一致。`INTERNAL_FORWARD_SECRET` 默认与 `apps/worker-a/.dev.vars.example` 示例值对齐，本地需在 Pages dev 与 Worker A/B secret 保持一致。
+浏览器打开本地网关 URL 登录/发帖/设置；站主 API 走同源 Owner Gateway → Service Binding → Worker A，与生产 Web Worker 网关路径一致（生产入口为 Web Worker + Static Assets）。`INTERNAL_FORWARD_SECRET` 默认与 `apps/worker-a/.dev.vars.example` 示例值对齐，本地需在网关与 Worker A/B secret 保持一致。
 
 **仅 UI 样式调试（不含 Owner Gateway）**：
 

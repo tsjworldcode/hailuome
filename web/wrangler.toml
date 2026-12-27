@@ -1,7 +1,44 @@
-name = "hailuo-web-pages"
+# P2W-M1-4：海螺节点 Web 原生 Worker + Static Assets 配置模板
+# name / service / KV id / vars 真值由 bootstrap / finalize patch；git 只保留占位符。
+# 旧 Pages 配置保留在迁移回滚分支，M3/M4 更新部署脚本后不再使用 web/wrangler.toml 部署 Pages。
+name = "hailuo-web-prod-placeholder"
+main = "worker/index.js"
 compatibility_date = "2026-08-09"
+workers_dev = true
+preview_urls = false
 
-# Pages 项目配置（无需构建命令，静态上传 + Functions）
-# project_name 必须是占位：CI / deploy-pages-only / deploy:ci 一律用 --project-name 覆盖真名。
-# 裸跑 `wrangler pages deploy` 若读到仓库真名会串号到他人/旧节点项目；禁止把 hailuo-web-{6hex}-… 真值入库。
-pages = { project_name = "hailuo-web-prod-placeholder" }
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+# P2W-M4-4：Wrangler 4（Node 22）支持 run_worker_first 数组；仅网关与 SSOT public 前缀优先入 Worker，
+# 其余静态页面/资源由 ASSETS 直接返回。/api/* 已覆盖 /api/follower-tokens 与 /api/media/tickets，
+# Wrangler 4 会把重复规则判为 invalid routes，故不再重复列出。
+# 注意不能包含裸 "/groups"（静态页），"/groups/*" 才代理 Worker B。
+run_worker_first = [
+  "/api", "/api/*", "/auth", "/auth/*",
+  "/posts", "/posts/*", "/feed", "/feed/*", "/repost-origin", "/repost-origin/*",
+  "/img/*", "/users/*", "/health", "/health/*", "/.well-known/*",
+  "/interactions/*", "/dm/*", "/groups/*",
+]
+# M0 基线：Pages 未知路径返回 index.html 200；迁移默认保持 SPA fallback 行为
+not_found_handling = "single-page-application"
+
+# ── production 环境（占位符由 deploy/bootstrap patch 为真值）──────────────
+[env.production]
+name = "hailuo-web-prod-placeholder"
+
+[[env.production.services]]
+binding = "WORKER_A"
+service = "hailuo-worker-a-prod-placeholder"
+
+[[env.production.services]]
+binding = "WORKER_B"
+service = "hailuo-worker-b-prod-placeholder"
+
+[[env.production.kv_namespaces]]
+binding = "STATE_KV"
+id = "STATE_KV-prod-placeholder"
+
+[env.production.vars]
+PUBLIC_WORKER_B_URL = "https://hailuo-worker-b-prod-placeholder.workers.dev"
+PUBLIC_REGISTRY_URL = "https://hailuo-registry.allovo.eu.org"

@@ -180,18 +180,72 @@ for (const binding of ['POSTS_CACHE_KV', 'IMAGE_KV', 'STATE_KV']) {
 check('A production LOGIN_DIAG is false or unset', !/LOGIN_DIAG\s*=\s*"true"/.test(workerA));
 check('A production has no LOGIN_DIAG_EXPECT_* vars', !workerA.includes('LOGIN_DIAG_EXPECT_'));
 
-// Pages project_name：仓库洁净态必须占位；post-patch 通常仍占位（真名走 --project-name）
+// P2W-M3：web/wrangler.toml 已改为 Web Worker + Static Assets 模板；
+// 洁净仓必须保持占位，post-patch（finalize 后）必须已 patch 且与 Worker A/B 对齐。
 const webToml = readText('web/wrangler.toml');
-const pagesNameMatch = webToml.match(/project_name\s*=\s*"([^"]+)"/);
-const pagesProjectName = pagesNameMatch ? pagesNameMatch[1] : null;
+const webTopName = pickTomlString(webToml, 'name');
+const webProdName = pickTomlString(webToml, 'name', 'env.production');
+const webWorkerAService = pickProductionServiceName(webToml, 'WORKER_A');
+const webWorkerBService = pickProductionServiceName(webToml, 'WORKER_B');
+const webStateKvId = pickProductionKvId(webToml, 'STATE_KV');
+const webWorkerBUrl = pickTomlString(webToml, 'PUBLIC_WORKER_B_URL', 'env.production.vars');
+const aStateKvId = pickProductionKvId(workerA, 'STATE_KV');
+
+check('web worker toml main is worker/index.js', /^main\s*=\s*"worker\/index\.js"/m.test(webToml));
 check(
-  'web Pages project_name has no real hailuo-web-{6hex}-… token',
-  !/hailuo-web-[a-f0-9]{6}-[a-f0-9]{20,}/i.test(webToml),
+  'web worker toml assets directory=./dist binding=ASSETS',
+  /\[assets\][\s\S]*?directory\s*=\s*"\.\/dist"/.test(webToml) &&
+    /\[assets\][\s\S]*?binding\s*=\s*"ASSETS"/.test(webToml),
+);
+check(
+  'web worker toml keeps SPA fallback (M0 baseline)',
+  /not_found_handling\s*=\s*"single-page-application"/.test(webToml),
+);
+check(
+  'web worker toml clean snapshot has no real hailuo-web-{6hex}-… token',
+  mode === 'post-patch' || !/hailuo-web-[a-f0-9]{6}-[a-f0-9]{20,}/i.test(webToml),
 );
 if (mode === 'clean') {
   check(
-    'web Pages project_name is hailuo-web-prod-placeholder',
-    pagesProjectName === 'hailuo-web-prod-placeholder',
+    'web worker name (top/prod) is hailuo-web-prod-placeholder',
+    webTopName === 'hailuo-web-prod-placeholder' && webProdName === 'hailuo-web-prod-placeholder',
+  );
+  check(
+    'web worker service bindings are *-prod-placeholder',
+    webWorkerAService === 'hailuo-worker-a-prod-placeholder' &&
+      webWorkerBService === 'hailuo-worker-b-prod-placeholder',
+  );
+  check('web worker STATE_KV id is state-kv placeholder', /prod-placeholder/i.test(webStateKvId ?? ''));
+  check(
+    'web worker PUBLIC_WORKER_B_URL is placeholder',
+    (webWorkerBUrl ?? '').includes('prod-placeholder'),
+  );
+} else {
+  check(
+    'web worker name is patched and shares Worker A/B group code',
+    /^hailuo-web-[a-f0-9]{6}-[a-f0-9]{28}$/i.test(webProdName ?? '') &&
+      webTopName === webProdName &&
+      (aGroup === null || extractGroupCodeFromUrl(webProdName ?? '') === aGroup),
+  );
+  check(
+    'web worker WORKER_A service binding matches Worker A production name',
+    webWorkerAService === aProdName,
+  );
+  check(
+    'web worker WORKER_B service binding matches Worker B production name',
+    webWorkerBService === bProdName,
+  );
+  check(
+    'web worker STATE_KV id matches Worker A production STATE_KV',
+    !!webStateKvId && webStateKvId === aStateKvId && !/prod-placeholder/i.test(webStateKvId),
+  );
+  check(
+    'web worker PUBLIC_WORKER_B_URL points to Worker B production worker',
+    !!bProdName && (webWorkerBUrl ?? '').includes(bProdName),
+  );
+  check(
+    'web worker toml has no residual prod-placeholder in production block',
+    !/hailuo-web-prod-placeholder|hailuo-worker-[ab]-prod-placeholder|STATE_KV-prod-placeholder/.test(webToml),
   );
 }
 

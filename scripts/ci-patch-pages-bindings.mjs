@@ -1,5 +1,10 @@
 /**
  * M8-12 · PATCH Pages Production 绑定（硬失败 + 结构化排障日志）
+ *
+ * P2W-M4-3：Web 入口已迁到 Web Worker + Static Assets（绑定写在 web/wrangler.toml，
+ * secret 由 ci-deploy-web.mjs 注入）。本脚本仅作旧 Pages 回滚工具保留，新部署链路不再调用；
+ * 计划 M8 确认无回滚依赖后删除。
+ *
  * 对齐本地 finalize-hailuo-deploy.mjs：
  *   PUBLIC_WORKER_B_URL / PUBLIC_REGISTRY_URL / INTERNAL_FORWARD_SECRET
  *   WORKER_A + WORKER_B Service Binding / STATE_KV
@@ -28,7 +33,7 @@ const statePath =
   path.join(repoRoot, 'scripts', '.ci-deploy-state.json');
 
 /** 与 GHA / ci-put-secrets 同钉 */
-const WRANGLER_PKG = 'wrangler@3.114.17';
+const WRANGLER_PKG = 'wrangler@4.177.0';
 
 function sha8(value) {
   if (!value) return '(empty)';

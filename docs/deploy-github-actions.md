@@ -1,6 +1,6 @@
 # GitHub Actions 一键部署（推荐）
 
-> **首次部署推荐本路径**：GitHub Actions 会自动创建 D1 / KV / Pages，再部署 Worker A/B 与前端。  
+> **首次部署推荐本路径**：GitHub Actions 会自动创建 D1 / KV，再部署 Worker A/B 与 Web Worker（Static Assets + Owner Gateway）。  
 > Cloudflare Workers Builds / Deploy 按钮**不会**自动创建这些资源，首次部署会失败；仅作背景参考 → [`deploy-workers-builds.md`](./deploy-workers-builds.md)  
 > 本地 PowerShell 一键（无需 GitHub）见 [`部署指南.md`](./部署指南.md) §8  
 > 官方裸 Deploy 按钮（不能自动建 D1/KV）见 [`deploy.md`](./deploy.md) §Deploy 按钮
@@ -21,7 +21,7 @@
 |---|---|
 | GitHub 账号 | fork [`tsjworldcode/hailuome`](https://github.com/tsjworldcode/hailuome) 到你名下 |
 | Cloudflare 账号 | Free Tier 即可；**必须与官方注册中心账号分开**（见 [`deploy.md` 硬约束](./deploy.md#硬约束部署前必读--r-audit-sep-a2)） |
-| API Token | 权限至少：Edit Cloudflare Workers、D1、Workers KV Storage、Cloudflare Pages、Account Settings:Read |
+| API Token | 权限至少：Edit Cloudflare Workers、D1、Workers KV Storage、Account Settings:Read（旧 Pages 回滚才需要 Cloudflare Pages 权限；新部署不创建/不 PATCH Pages） |
 | Account ID | Cloudflare Dashboard 右侧 Account ID（必填，部署前配置到 Secrets） |
 
 ## 三步操作
@@ -68,10 +68,12 @@ node scripts/generate-deploy-secrets.mjs
    - **勾选了 `reset_owner_credentials` 但未配置 `OWNER_SEED_PASSWORD` Secret**：不会更新密码，也不会让工作流失败；自动跳过重置并按正常部署（`--if-empty`）继续，已有站主用户名/密码保持不变（首次部署空表仍必须配置强密码）。此时运行日志与 Actions 运行页会输出醒目的 `⚠️ 跳过密码重置` 告警注解，并在步骤摘要（Step Summary）里显示本次未修改密码及后续重置方法。
    - 命令行等价：`gh workflow run deploy.yml -R <owner>/<repo> --ref main`；需要重置时追加 `-f reset_owner_credentials=true`（同样要先更新 `OWNER_SEED_PASSWORD` Secret）。
 4. 等待约 10～20 分钟（首次创建资源较慢）
-5. 打开本次 run 底部的 **Summary**：可见 Worker B 公开地址、Pages 地址、占位 handle
-6. 打开 Pages 地址，用你配置的 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 登录（首次登录后强制改用户名与密码；若重置时沿用现有非 admin 用户名，则直接使用新密码登录）
+5. 打开本次 run 底部的 **Summary**：可见 Worker B 公开地址、**Web Worker 地址**、占位 handle
+6. 打开 Web Worker 地址，用你配置的 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 登录（首次登录后强制改用户名与密码；若重置时沿用现有非 admin 用户名，则直接使用新密码登录）
 
-> **不会**在 Summary 里显示 Worker A 地址（私密写层；站主写请求走 Pages Owner Gateway）。
+> **不会**在 Summary 里显示 Worker A 地址（私密写层；站主写请求走 Web Worker Owner Gateway → Service Binding + HMAC v3）。
+>
+> **旧 Pages 回滚**：迁移期不再创建或部署任何 `*.pages.dev`；已有旧 Pages 项目保留作回滚，不参与新部署。
 
 > **这些名字不是每次随机**：组码（如 `04c0c5`）与占位 handle（`hailuo_` + 10 位）都由 `CLOUDFLARE_ACCOUNT_ID` + `HAILUO_NODE_SLOT` 确定性派生（sha256），同账号同槽位重复部署复用同一套资源。派生细节见 [`deploy-workers-builds.md`](./deploy-workers-builds.md#部署身份怎么来的组码--占位-handle--资源名)。Summary 里新增「身份派生」一行，换账号或槽位时先看这行解释。
 
@@ -79,17 +81,17 @@ node scripts/generate-deploy-secrets.mjs
 
 | 阶段 | 动作 |
 |---|---|
-| Bootstrap | **稳定身份**（同账号同槽位）+ 创建 6 D1 + 3 KV；回填 `wrangler.toml`；上传 artifact `ci-deploy-bootstrap`（state + patched toml；**必须** `include-hidden-files: true`） |
+| Bootstrap | **稳定身份**（同账号同槽位）+ 创建 6 D1 + 3 KV；回填 `apps/worker-a|b/wrangler.toml` 与 `web/wrangler.toml`；上传 artifact `ci-deploy-bootstrap`（state + patched toml；**必须** `include-hidden-files: true`） |
 | 可选 R2 | 与 Workers Builds 相同：尝试建 `hailuo-node-media-{组码}` 并临时绑 `HAILUO_IMAGE_R2`；失败不阻断。**勿删**。`SKIP_R2=1` 可跳过 |
-| Deploy Workers | 下载 bootstrap → **`ci-prepare-cf-env`** → migrations → deploy A → **seed 默认站主** → deploy B → put secrets（含 `REGISTRY_URL`）→ finalize → redeploy → 上传 `ci-deploy-final` |
-| Pages | 下载 **final** → prepare-cf-env → build → **先 PATCH**（`WORKER_A`/`WORKER_B`/`STATE_KV`/`PUBLIC_*`；缺 `INTERNAL_FORWARD_SECRET` 时自愈同步 A/B/Pages）→ 再 **`cd web` + `pages deploy dist`**（禁止仓库根 `pages deploy web/dist`，否则漏 Functions） |
+| Deploy Workers | 下载 bootstrap → **`ci-prepare-cf-env`** → migrations → deploy A → **seed 默认站主** → deploy B → put secrets（含 `REGISTRY_URL`）→ finalize（写 `WORKER_A_ORIGIN=Web Worker URL` 并回填 `web/wrangler.toml`）→ redeploy → 上传 `ci-deploy-final`（含 `web/wrangler.toml`） |
+| Deploy Web | 下载 **final** → prepare-cf-env → build → `ci-deploy-web.mjs --skip-build`：`wrangler deploy --env production --config web/wrangler.toml` → `wrangler secret put INTERNAL_FORWARD_SECRET` → 再次 deploy 验证；不调用 Pages API、不 PATCH Pages |
 | Summary | checkout → 写 `GITHUB_STEP_SUMMARY` + 落盘 `scripts/ci-deploy-summary.md` → artifact **`hailuo-deploy-summary`**（站主可反复下载） |
 
 > **为何 migrations / deploy 曾 10000**：Secrets 省略 `CLOUDFLARE_ACCOUNT_ID` 时，job2 若不从 state 恢复，wrangler 会调 `GET /memberships`；Account-scoped Token 常在此鉴权失败。Bootstrap 能建库是因为同 job 内已探测到 Account ID。**另**：Prepare 已把探测值写入 `$GITHUB_ENV` 后，后续 step 若再写 `CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}` 且 secret 未配，空串会盖掉已探测值（M-WORKFLOW-ENV-1）。
 >
-> **与本地 `deploy-all.ps1` 对齐要点**：seed 站主（首次必须 `OWNER_SEED_PASSWORD` 强密码）、`REGISTRY_URL`、Pages `WORKER_B` Service Binding、`PUBLIC_REGISTRY_URL`；可选 Secret `REGISTRY_URL` 覆盖默认注册中心。
+> **与本地 `deploy-all.ps1` 对齐要点**：seed 站主（首次必须 `OWNER_SEED_PASSWORD` 强密码）、`REGISTRY_URL`、Web Worker 的 `WORKER_A` / `WORKER_B` Service Binding 与 `STATE_KV`、`PUBLIC_REGISTRY_URL`；可选 Secret `REGISTRY_URL` 覆盖默认注册中心。
 >
-> **可选 R2**：`ci-optional-r2` 钉 `wrangler@3.114.17`（与 deploy 同钉）；勿裸 `npx wrangler`——Node 20 CI 会拉 4.x 并静默 skipped 退 KV。
+> **工具链统一**：Workflow 使用 **Node 22 + `wrangler@4.177.0`**（`web/wrangler.toml` 已启用 `run_worker_first` 数组；`/api/*` 覆盖 `/api/follower-tokens` 与 `/api/media/tickets`，不再写冗余规则）。`ci-optional-r2` 同钉 `wrangler@4.177.0`；勿裸 `npx wrangler` 以免版本漂移。
 >
 > **Analytics Engine / 10089**：默认 **不**开 OTEL。Bootstrap 会从 production toml **剥离** `ANALYTICS` 绑定——账号未开通 Workers Analytics Engine 时，即便 `OTEL_ENABLED=false`，带绑定的 `wrangler deploy` 仍会报 `10089`。需要指标时：先 Dashboard 开通 AE，再设 Variable/Secret `OTEL_ENABLED=true`。
 
@@ -97,13 +99,14 @@ node scripts/generate-deploy-secrets.mjs
 
 | 脚本 | 用途 |
 |---|---|
-| `scripts/ci-deploy-all.mjs` | 本地/ Builds 统一入口（`npm run deploy:ci`） |
-| `scripts/ci-bootstrap-resources.mjs` | 身份 + 资源 + patch toml |
-| `scripts/patch-wrangler-toml.mjs` | 幂等回填 database_id / KV id / service |
-| `scripts/ci-put-secrets.mjs` | Secret 注入 |
+| `scripts/ci-deploy-all.mjs` | 本地/ Builds 统一入口（`npm run deploy:ci`）；`SKIP_WEB=1`（兼容 `SKIP_PAGES=1`）可调试跳过 Web |
+| `scripts/ci-bootstrap-resources.mjs` | 身份 + 资源 + patch A/B 与 `web/wrangler.toml`（不创建 Pages） |
+| `scripts/patch-wrangler-toml.mjs` / `scripts/patch-web-worker-toml.mjs` | 幂等回填 database_id / KV id / service / Web Worker 配置 |
+| `scripts/ci-put-secrets.mjs` | Secret 注入（A/B） |
 | `scripts/ci-apply-migrations.mjs` | 六库 migration |
-| `scripts/ci-finalize-urls.mjs` | URL 写回 toml production vars（对齐本地 finalize；勿 secret put） |
-| `scripts/ci-patch-pages-bindings.mjs` | Pages Production 绑定 |
+| `scripts/ci-finalize-urls.mjs` | URL 写回 toml production vars 与 `web/wrangler.toml`（`WORKER_A_ORIGIN` 指向 Web Worker；勿 secret put） |
+| `scripts/ci-deploy-web.mjs` | 构建/部署 Web Worker（Static Assets + Owner Gateway），注入 `INTERNAL_FORWARD_SECRET` |
+| `scripts/ci-patch-pages-bindings.mjs` | 仅旧 Pages 回滚保留（新部署不调用；M8 清理） |
 
 状态文件：`scripts/.ci-deploy-state.json`（含密钥，**已 gitignore**，仅 CI 临时使用）。
 
@@ -111,12 +114,12 @@ node scripts/generate-deploy-secrets.mjs
 
 同一个仓库可以反复跑部署，每次都是「先复用、缺了才建」：
 
-- **D1 / KV / Pages**：按名字先列举；已有就复用原 ID，不重建、不删除。列举失败时直接**停止部署**，绝不「猜没有」然后建一个空库/空 KV 把节点指过去。
+- **D1 / KV / Worker A/B / Web Worker**：按名字先列举/复用；已有就复用原 ID 或原 Worker，不重建、不删除。列举失败时直接**停止部署**，绝不「猜没有」然后建一个空库/空 KV 把节点指过去。新部署不再创建 Pages 项目。
 - **Migrations**：只 apply 还没应用的记录。若库里有业务表却没有 `d1_migrations` 记录，直接拒跑——防止重放 `DROP TABLE` / `DELETE FROM` 清掉现有数据。
 - **站主凭证**：默认始终 `--if-empty`，已有站主（含你在站点里改过的用户名/密码）不会被覆盖；首次部署必须提供 `OWNER_SEED_PASSWORD` 强密码，不再使用固定默认口令。忘记密码可用 `reset_owner_credentials` 显式重置密码（默认关闭、仅本次生效；沿用现有用户名，仅默认 `admin` 强制改用户名；若勾选但未配置 `OWNER_SEED_PASSWORD` 则自动跳过重置、按正常部署继续），或手动运行 `scripts/reset-owner-login.ps1`；两者都会换 salt，旧保险箱需重建、旧私信身份需重新生成。
 - **PASSWORD_PROOF_PEPPER**：线上已有值永不覆盖（缺则补、有则留）；只有本次真正注入新值时才写回 GitHub Secret。
 - **Secrets**：线上已有就保留，不会重新生成覆盖。
-- 唯一会变的是代码版本、URL 变量和 Pages 部署产物，不涉及业务数据。
+- 唯一会变的是代码版本、URL 变量和 Web Worker 静态资源部署产物，不涉及业务数据。
 
 ## 云端部署需要本机装 wrangler 吗？
 
@@ -124,7 +127,7 @@ node scripts/generate-deploy-secrets.mjs
 
 ## 部署后 / 升级 / FAQ
 
-部署后步骤、升级幂等、D1 配额、Pages 503 等与推荐路径相同，见：
+部署后步骤、升级幂等、D1 配额、Web Worker 回滚与 Pages 回滚等与推荐路径相同，见：
 
 → [`deploy-workers-builds.md`](./deploy-workers-builds.md)「部署后」「升级」「常见问题」
 
@@ -144,9 +147,9 @@ Secret 必须配在**你的 fork**（不是上游仓）。名称必须完全一�
 
 处理方式：**直接重跑一次 Deploy 工作流**即可。若连续在同一处被信号杀，再查 runner 日志与 Cloudflare 状态。
 
-### Q：日志里全是 `create D1` / 新的 Pages 项目名，是正常的吗？
+### Q：日志里全是 `create D1` / 新的 Worker 名称，是正常的吗？
 
-**正常。** 本仓是公开的：谁填上自己账号的 `CLOUDFLARE_API_TOKEN`，就在谁自己的账号里从零部署。`bootstrap` 只按 Token 所在账号操作——找不到同名 D1/KV/Worker/Pages 就新建一整套（空库）并生成节点密钥；全新账号第一次部署必然走这条路径。
+**正常。** 本仓是公开的：谁填上自己账号的 `CLOUDFLARE_API_TOKEN`，就在谁自己的账号里从零部署。`bootstrap` 只按 Token 所在账号操作——找不到同名 D1/KV/Worker 就新建一整套（空库）并生成节点密钥；全新账号第一次部署必然走这条路径。新部署不再创建 Pages 项目。
 
 只有一种情况需要核对：你**以为在升级某个已有节点**，日志却是全新建库——那说明 Token 属于另一个账号（工作流不会跨账号找旧资源），换 Token 即可。
 
@@ -175,7 +178,7 @@ wrangler 在账号还没有 `workers.dev` 子域时会直接拒绝部署（CI �
 
 随后 `Deploy Workers` 阶段应出现 `put TURN_KEY_ID` 与 `put TURN_KEY_SECRET`。
 
-2. **用站主账号登录 Pages 站点，点一次电话**，在浏览器开发者工具 Network 里应看到：
+2. **用站主账号登录 Web Worker 站点，点一次电话**，在浏览器开发者工具 Network 里应看到：
 
 ```text
 GET /api/local/rtc/turn-credentials → 200
@@ -214,4 +217,4 @@ npm run audit:deploy-shell-hazards
 
 ---
 
-*M8-12 引入 Actions；首次部署以 GitHub Actions 为准。*
+*M8-12 引入 Actions；P2W-M4 起 Web 入口迁移到 Web Worker（Static Assets + Owner Gateway），首次部署以 GitHub Actions 为准。*

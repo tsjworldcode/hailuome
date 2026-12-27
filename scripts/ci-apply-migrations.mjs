@@ -24,7 +24,7 @@ const repoRoot = path.resolve(__dirname, '..');
 const workerA = path.join(repoRoot, 'apps', 'worker-a');
 
 /** 与 deploy.yml / ci-bootstrap 锁同版本，避免 npx 拉到 wrangler 4（需 Node 22） */
-const WRANGLER_PKG = 'wrangler@3.114.17';
+const WRANGLER_PKG = 'wrangler@4.177.0';
 /** 本地已安装的 wrangler CLI 入口（仓库依赖由 CI 的 npm ci 安装；与使用者本机是否装 wrangler 无关） */
 const WRANGLER_JS = path.join(repoRoot, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
 

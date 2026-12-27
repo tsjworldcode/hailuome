@@ -19,7 +19,7 @@ const statePath =
   process.env.CI_DEPLOY_STATE_PATH ||
   path.join(repoRoot, 'scripts', '.ci-deploy-state.json');
 
-const WRANGLER_PKG = 'wrangler@3.114.17';
+const WRANGLER_PKG = 'wrangler@4.177.0';
 
 function die(msg) {
   console.error(`错误：${msg}`);

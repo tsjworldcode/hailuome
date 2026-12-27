@@ -9,7 +9,7 @@
     "build": "node scripts/write-deploy-env.mjs && astro build",
     "preview": "astro preview --port 4322",
     "typecheck": "astro check && tsc --noEmit",
-    "deploy": "echo '部署留作 Cloudflare Pages 运维步骤；M7-0 仅落脚手架，先 npm run build 产出 dist/ 再用 Pages 静态托管'"
+    "deploy": "node ../scripts/deploy-web-only.mjs"
   },
   "dependencies": {
     "@astrojs/preact": "^3.4.0",

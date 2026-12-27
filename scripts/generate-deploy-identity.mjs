@@ -59,8 +59,10 @@ if (accountId) {
     WORKER_A_RESOURCE_ID: workerAResourceId,
     WORKER_B_RESOURCE_ID: workerBResourceId,
     PAGES_RESOURCE_ID: pagesResourceId,
+    WEB_WORKER_RESOURCE_ID: pagesResourceId,
     WORKER_A_NAME: `hailuo-worker-a-${deployGroupCode}-${resourceNameId(workerAResourceId)}`,
     WORKER_B_NAME: `hailuo-worker-b-${deployGroupCode}-${resourceNameId(workerBResourceId)}`,
+    WEB_WORKER_NAME: `hailuo-web-${deployGroupCode}-${resourceNameId(pagesResourceId)}`,
     PAGES_PROJECT_NAME: `hailuo-web-${deployGroupCode}-${resourceNameId(pagesResourceId)}`,
     // 后缀 10：总长 hailuo_ + 10 = 17 字节，仍在 handle 5–32 字节上限内，也比 16 位更好读
     BOOTSTRAP_HANDLE: `${HANDLE_PREFIX}${randomSuffix(10)}`,

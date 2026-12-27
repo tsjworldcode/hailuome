@@ -32,7 +32,7 @@ export function generateMediaTicketSecret() {
  * @param {object} opts
  * @param {string} opts.workerDir 相对仓库根或绝对路径（默认 apps/worker-b）
  * @param {string} [opts.envName=production]
- * @param {string} [opts.wranglerPkg] 例 wrangler@3.114.17；缺省用 npx wrangler
+ * @param {string} [opts.wranglerPkg] 例 wrangler@4.177.0；缺省用 npx wrangler
  * @param {NodeJS.ProcessEnv} [opts.env]
  * @returns {string[]}
  */

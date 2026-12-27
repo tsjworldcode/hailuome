@@ -74,7 +74,7 @@ async function workerExists(accountId, apiToken, workerName) {
 function runWranglerDeploy() {
   const r = spawnSync(
     'npm',
-    ['exec', '--', 'wrangler@3.114.17', 'deploy', '--env', 'production', '--config', 'apps/worker-b/wrangler.toml'],
+    ['exec', '--', 'wrangler@4.177.0', 'deploy', '--env', 'production', '--config', 'apps/worker-b/wrangler.toml'],
     {
       cwd: repoRoot,
       env: process.env,

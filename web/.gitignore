@@ -20,3 +20,4 @@ public/deploy-env.json
 public/site-version.json
 # M9-AUDIT-3：构建生成，禁止把本地空配置当源码提交
 functions/_worker-b-config.js
+worker/_worker-b-config.js

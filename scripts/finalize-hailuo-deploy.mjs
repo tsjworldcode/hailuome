@@ -18,6 +18,11 @@ import {
   applyDeployUrlsToConfig,
   resolveDeployUrlsFromConfig,
 } from './resolve-deploy-urls.mjs';
+import {
+  DEFAULT_WEB_WORKER_TOML,
+  patchWebWorkerTomlText,
+  resolveWebWorkerPatchValues,
+} from './patch-web-worker-toml.mjs';
 import { ensureSelfWorkerBUrl } from './lib/ensure-d1-self-worker-b-url.mjs';
 
 const SCRIPTS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -178,28 +183,46 @@ async function main() {
   }
 
   const pagesProject =
-    (config.PAGES_PROJECT_NAME && String(config.PAGES_PROJECT_NAME).trim()) || opts.pagesProject;
+    (config.PAGES_PROJECT_NAME && String(config.PAGES_PROJECT_NAME).trim()) ||
+    (config.WEB_WORKER_NAME && String(config.WEB_WORKER_NAME).trim()) ||
+    opts.pagesProject;
 
   const urls = await resolveDeployUrlsFromConfig(config, { pagesProject });
   applyDeployUrlsToConfig(config, urls);
   writeJson(opts.tokenFile, config);
 
-  const { workerAUrl, workerBUrl, pagesUrl, workerAName, workerBName } = urls;
+  const { workerAUrl, workerBUrl, webUrl, pagesUrl, workerAName, workerBName } = urls;
 
   const tomlA = path.join(REPO_ROOT, 'apps', 'worker-a', 'wrangler.toml');
   const tomlB = path.join(REPO_ROOT, 'apps', 'worker-b', 'wrangler.toml');
 
   for (const key of ['WORKER_B_URL', 'WORKER_A_ORIGIN']) {
-    const val = key === 'WORKER_B_URL' ? workerBUrl : pagesUrl;
-    // M7-30g-5：toml / Pages env 仅 bootstrap；换域后运行时以 D1 + STATE_KV 为准，不必为换域再跑 finalize。
+    const val = key === 'WORKER_B_URL' ? workerBUrl : webUrl;
+    // P2W-M3-4：WORKER_A_ORIGIN 指向新的 Web Worker 入口；Worker B URL 不变。
     if (upsertTomlVar(tomlA, key, val)) {
       console.log(`[finalize] 已更新 ${path.relative(REPO_ROOT, tomlA)} ${key}`);
     } else {
       console.warn(`[finalize] 跳过 toml 未找到 ${key}: ${path.relative(REPO_ROOT, tomlA)}`);
     }
   }
-  if (upsertTomlVar(tomlB, 'WORKER_A_ORIGIN', pagesUrl)) {
+  if (upsertTomlVar(tomlB, 'WORKER_A_ORIGIN', webUrl)) {
     console.log(`[finalize] 已更新 ${path.relative(REPO_ROOT, tomlB)} WORKER_A_ORIGIN`);
+  }
+
+  // P2W-M3-1：把 web/wrangler.toml 的 production 占位符 patch 为真值（Worker 名称/绑定/KV/vars）
+  let webWorkerTomlPatched = false;
+  try {
+    const webTomlText = fs.readFileSync(DEFAULT_WEB_WORKER_TOML, 'utf8');
+    const patchValues = resolveWebWorkerPatchValues(config);
+    fs.writeFileSync(
+      DEFAULT_WEB_WORKER_TOML,
+      patchWebWorkerTomlText(webTomlText, patchValues),
+      'utf8',
+    );
+    webWorkerTomlPatched = true;
+    console.log(`[finalize] 已 patch ${path.relative(REPO_ROOT, DEFAULT_WEB_WORKER_TOML)}`);
+  } catch (err) {
+    console.warn(`[finalize] web/wrangler.toml patch 失败：${err?.message || err}`);
   }
 
   const stateKvId =
@@ -210,21 +233,25 @@ async function main() {
     );
   }
 
-  const pagesEnvOk = await trySetPagesProductionEnv(
-    accountId,
-    apiToken,
-    pagesProject,
-    {
-      workerBUrl,
-      workerAName,
-      workerBName,
-      internalForwardSecret:
-        (config.INTERNAL_FORWARD_SECRET && String(config.INTERNAL_FORWARD_SECRET).trim()) || '',
-      registryUrl:
-        (config.REGISTRY_URL && String(config.REGISTRY_URL).trim()) || 'https://hailuo-registry.allovo.eu.org',
-      stateKvId,
-    },
-  );
+  // P2W-M3-4：默认不再 PATCH Pages；仅在显式回滚旧 Pages 时设置 HAILUO_LEGACY_PAGES_PATCH=true。
+  const legacyPagesPatch = String(process.env.HAILUO_LEGACY_PAGES_PATCH || '').toLowerCase() === 'true';
+  const pagesEnvOk = legacyPagesPatch
+    ? await trySetPagesProductionEnv(
+        accountId,
+        apiToken,
+        pagesProject,
+        {
+          workerBUrl,
+          workerAName,
+          workerBName,
+          internalForwardSecret:
+            (config.INTERNAL_FORWARD_SECRET && String(config.INTERNAL_FORWARD_SECRET).trim()) || '',
+          registryUrl:
+            (config.REGISTRY_URL && String(config.REGISTRY_URL).trim()) || 'https://hailuo-registry.allovo.eu.org',
+          stateKvId,
+        },
+      )
+    : false;
 
   // M-WORKER-B-SELFHEAL-1：D1 公开基址只修「旧 workers.dev 节点」，不碰自定义域名。
   // 诊断写 stderr，保持 stdout 仍是可解析 JSON。
@@ -254,10 +281,13 @@ async function main() {
     ok: true,
     worker_a_url: workerAUrl,
     worker_b_url: workerBUrl,
+    web_url: webUrl,
+    web_worker_name: urls.webWorkerName,
     pages_url: pagesUrl,
     worker_a_service: workerAName,
     BOOTSTRAP_HANDLE: config.BOOTSTRAP_HANDLE ?? config.OWNER_HANDLE ?? '',
     owner_login_username: config.OWNER_LOGIN_USERNAME ?? '',
+    web_worker_toml_patched: webWorkerTomlPatched,
     pages_production_config_updated: pagesEnvOk,
     pages_env_updated: pagesEnvOk,
   };

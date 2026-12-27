@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ssotPath = path.join(repoRoot, 'packages/shared-utils/owner-gateway-allowlist.json');
-const outPath = path.join(repoRoot, 'web/functions/_owner-allowlist.js');
+// P2W-M1-2：主生成物指向原生 Worker；迁移回滚期同时镜像旧 Pages Functions 路径
+const workerOutPath = path.join(repoRoot, 'web/worker/_owner-allowlist.js');
+const legacyPagesOutPath = path.join(repoRoot, 'web/functions/_owner-allowlist.js');
 
 const ssot = JSON.parse(fs.readFileSync(ssotPath, 'utf8'));
 
@@ -44,6 +46,10 @@ export function isPublicWorkerBPath(pathname) {
 }
 `;
 
-fs.mkdirSync(path.dirname(outPath), { recursive: true });
-fs.writeFileSync(outPath, body, 'utf8');
-console.log('[gen-owner-gateway-allowlist] web/functions/_owner-allowlist.js');
+fs.mkdirSync(path.dirname(workerOutPath), { recursive: true });
+fs.writeFileSync(workerOutPath, body, 'utf8');
+console.log('[gen-owner-gateway-allowlist] web/worker/_owner-allowlist.js');
+if (fs.existsSync(path.dirname(legacyPagesOutPath))) {
+  fs.writeFileSync(legacyPagesOutPath, body, 'utf8');
+  console.log('[gen-owner-gateway-allowlist] web/functions/_owner-allowlist.js (legacy mirror)');
+}

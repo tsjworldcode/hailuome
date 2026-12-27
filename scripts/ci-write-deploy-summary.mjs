@@ -30,9 +30,10 @@ function analyticsLabel(analytics) {
 function buildMarkdown(state) {
   const handle = state.BOOTSTRAP_HANDLE || '';
   const bUrl = state.urls?.worker_b_url || '';
-  const pUrl = state.urls?.pages_url || '';
+  // P2W-M4-6：Web 入口展示 Web Worker URL / 名称；旧 state 只有 pages_url 时兼容回落
+  const webUrl = state.urls?.web_url || state.urls?.pages_url || '';
+  const webName = state.WEB_WORKER_NAME || state.PAGES_PROJECT_NAME || '';
   const bName = state.WORKER_B_NAME || '';
-  const pName = state.PAGES_PROJECT_NAME || '';
   const ae = analyticsLabel(state.analytics);
   // 身份派生自检：组码/资源名/handle 由 Cloudflare 账号 + 槽位确定性派生，不是每次随机。
   // 换账号或槽位时，这一行能直接解释「为什么资源名全变了」。
@@ -50,16 +51,16 @@ function buildMarkdown(state) {
     `| 占位 handle | \`${handle}\` |`,
     `| 身份派生 | ${identityNote} |`,
     `| Worker B（公开读） | ${bUrl} |`,
-    `| Pages（站主 Web） | ${pUrl} |`,
+    `| Web Worker（站主 Web） | ${webUrl} |`,
     `| Worker B 名 | \`${bName}\` |`,
-    `| Pages 项目 | \`${pName}\` |`,
+    `| Web Worker 名 | \`${webName}\` |`,
     `| Analytics Engine | ${ae} |`,
     '',
-    '> Worker A 地址**不在此显示**（私密写层）。站主写层经 Pages Owner Gateway → Service Binding。',
+    '> Worker A 地址**不在此显示**（私密写层）。站主写层经 Web Worker Owner Gateway → Service Binding（保留 HMAC v3）。',
     '> 换 Cloudflare 账号或 `HAILUO_NODE_SLOT` 才会换组码 / 资源名；同账号同槽位重复部署只复用，不重复建库。',
     '',
     '### 下一步',
-    '1. 打开 Pages 地址 → 用你在 GitHub Secrets 配置的 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 登录（首次登录后强制改密）',
+    '1. 打开 Web Worker 地址 → 用你在 GitHub Secrets 配置的 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 登录（首次登录后强制改密）',
     '2. 在设置里完成注册中心登记',
     '3. 可选：`npm run smoke:remote` 验证（本机设 WORKER_B_URL）',
     '',
@@ -70,7 +71,7 @@ function main() {
   if (!fs.existsSync(statePath)) {
     const tip = [
       '❌ Bootstrap 阶段失败，无法生成摘要',
-      '请检查上方 job 日志，或确认 CLOUDFLARE_API_TOKEN 权限（需 Edit Cloudflare Workers + D1 + KV + Pages）',
+      '请检查上方 job 日志，或确认 CLOUDFLARE_API_TOKEN 权限（需 Edit Cloudflare Workers + D1 + KV）',
       '若 Deploy Workers 失败：常见是缺 CLOUDFLARE_ACCOUNT_ID → wrangler /memberships 10000',
       '',
     ].join('\n');

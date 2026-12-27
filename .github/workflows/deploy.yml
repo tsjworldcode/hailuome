@@ -6,7 +6,7 @@
 # 站主 fork 本仓后若仍用本工作流：
 # 1. 在 GitHub → Settings → Secrets and variables → Actions 配置以下任一组合：
 #    A. **Scoped API Token（推荐）**：
-#       - CLOUDFLARE_API_TOKEN  （Edit Cloudflare Workers + D1 + KV + Pages + Workers Analytics Engine）
+#       - CLOUDFLARE_API_TOKEN  （Edit Cloudflare Workers + D1 + KV + Workers Analytics Engine；旧 Pages 回滚才需 Pages 权限）
 #       - CLOUDFLARE_ACCOUNT_ID （可选；多账号场景消歧时手动设；省略则强制走 API /accounts 自动探测）
 #    B. **Global API Key（兼容，不推荐）**：
 #       - CLOUDFLARE_GLOBAL_API_KEY    （账户级根密钥）
@@ -20,7 +20,7 @@
 # 2. Actions → 「Deploy hailuome」→ Run workflow
 #
 # 部署流程（三段独立 job，UI 上清晰可见）：
-#   bootstrap → deploy-workers → deploy-pages
+#   bootstrap → deploy-workers → deploy-web（Web Worker + Static Assets + Owner Gateway）
 #
 # M-WORKFLOW-ENV-1：Prepare 之后的 step **不要**再写
 #   CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -85,7 +85,7 @@ jobs:
     - name: Setup Node.js
       uses: actions/setup-node@v5
       with:
-        node-version: '20'
+        node-version: '22'
         cache: npm
 
     - name: Install (npm ci)
@@ -151,27 +151,7 @@ jobs:
 
     # Secret 注入改到 deploy-workers：必须先有 Worker 脚本（secret put 不能对不存在的 Worker）
 
-    # Phase 3：创建 Pages 项目（仅建记录，不传文件；文件在 Phase 5）
-    - name: Ensure Pages project exists
-      env:
-        CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        CLOUDFLARE_GLOBAL_API_KEY: ${{ secrets.CLOUDFLARE_GLOBAL_API_KEY }}
-        CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
-        CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      run: |
-        STATE_FILE=scripts/.ci-deploy-state.json
-        PAGES_NAME=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$STATE_FILE','utf8')).PAGES_PROJECT_NAME)")
-        PAGES_ID=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$STATE_FILE','utf8')).pages_project_id||'')")
-        echo "Pages 项目名：$PAGES_NAME"
-        # bootstrap 阶段已幂等创建 Pages project；这里只确认状态（幂等，不重复调 API）
-        if [ -n "$PAGES_ID" ] && [ "$PAGES_ID" != "$PAGES_NAME" ]; then
-          echo "✓ Pages 项目已就绪（ID=$PAGES_ID）"
-        elif [ -n "$PAGES_ID" ]; then
-          echo "✓ Pages 项目已就绪（回退 name=$PAGES_NAME）"
-        else
-          echo "::error::bootstrap 未返回 pages_project_id，请检查上方日志"
-          exit 1
-        fi
+    # P2W-M4-1：不再创建 Pages 项目；Web 入口在 deploy-web job 部署为 Web Worker
 
     # 上传 bootstrap 产物（含密钥的 state + 已回填的 wrangler.toml）
     # 注意：
@@ -185,6 +165,7 @@ jobs:
           scripts/.ci-deploy-state.json
           apps/worker-a/wrangler.toml
           apps/worker-b/wrangler.toml
+          web/wrangler.toml
         include-hidden-files: true
         retention-days: 1
         if-no-files-found: error
@@ -211,7 +192,7 @@ jobs:
     - name: Setup Node.js
       uses: actions/setup-node@v5
       with:
-        node-version: '20'
+        node-version: '22'
         cache: npm
 
     - name: Install (npm ci)
@@ -251,6 +232,8 @@ jobs:
         const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
         const tomlA = fs.readFileSync('apps/worker-a/wrangler.toml', 'utf8');
         const tomlB = fs.readFileSync('apps/worker-b/wrangler.toml', 'utf8');
+        const webToml = fs.readFileSync('web/wrangler.toml', 'utf8');
+        const webWorkerName = state.WEB_WORKER_NAME || state.PAGES_PROJECT_NAME;
         const id = state.d1?.IDENTITY_DB;
         const kv = state.kv?.STATE_KV;
         if (!id || !kv) {
@@ -269,11 +252,15 @@ jobs:
           console.error('::error::worker-a 顶层 name 仍是 prod-placeholder');
           process.exit(1);
         }
+        if (!webWorkerName || !webToml.includes(webWorkerName)) {
+          console.error('::error::web/wrangler.toml 未含 Web Worker 名（bootstrap artifact 缺失或 patch 失败）');
+          process.exit(1);
+        }
         if (!state.account_id) {
           console.error('::error::state.account_id 为空——后续 wrangler 会打 /memberships 并 10000');
           process.exit(1);
         }
-        console.log('✓ state + patched wrangler.toml 已恢复（IDENTITY_DB / STATE_KV / name / account_id）');
+        console.log('✓ state + patched wrangler.toml 已恢复（IDENTITY_DB / STATE_KV / name / web worker / account_id）');
         EOF
 
     # 关键：把 state.account_id 写回 env，避免 wrangler 缺 ACCOUNT_ID 时打 /memberships → 10000
@@ -308,7 +295,7 @@ jobs:
         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         CLOUDFLARE_GLOBAL_API_KEY: ${{ secrets.CLOUDFLARE_GLOBAL_API_KEY }}
         CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
-      run: npm exec -- wrangler@3.114.17 deploy --env production --config apps/worker-a/wrangler.toml
+      run: npm exec -- wrangler@4.177.0 deploy --env production --config apps/worker-a/wrangler.toml
 
     # 对齐本地 deploy-hailuo-workers.ps1：A deploy 后立刻 seed 站主
     # 默认 --if-empty：空表才写（首次必须 OWNER_SEED_PASSWORD 强密码）；已有站主跳过，不覆盖用户改过的密码。
@@ -333,7 +320,7 @@ jobs:
         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         CLOUDFLARE_GLOBAL_API_KEY: ${{ secrets.CLOUDFLARE_GLOBAL_API_KEY }}
         CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
-      run: npm exec -- wrangler@3.114.17 deploy --env production --config apps/worker-b/wrangler.toml
+      run: npm exec -- wrangler@4.177.0 deploy --env production --config apps/worker-b/wrangler.toml
 
     # Phase 6b：Worker 已存在后再注入 JWT / Ed25519 / REGISTRY_URL 等 Secret
     - name: Put Worker secrets
@@ -354,7 +341,7 @@ jobs:
         AI_BRIDGE_SECRET: ${{ secrets.AI_BRIDGE_SECRET }}
       run: |
         if [ -n "$AI_BRIDGE_SECRET" ]; then
-          printf '%s' "$AI_BRIDGE_SECRET" | npm exec -- wrangler@3.114.17 secret put AI_BRIDGE_SECRET --env production --config apps/worker-a/wrangler.toml
+          printf '%s' "$AI_BRIDGE_SECRET" | npm exec -- wrangler@4.177.0 secret put AI_BRIDGE_SECRET --env production --config apps/worker-a/wrangler.toml
         else
           echo "AI_BRIDGE_SECRET not configured; skip"
         fi
@@ -384,14 +371,14 @@ jobs:
         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         CLOUDFLARE_GLOBAL_API_KEY: ${{ secrets.CLOUDFLARE_GLOBAL_API_KEY }}
         CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
-      run: npm exec -- wrangler@3.114.17 deploy --env production --config apps/worker-a/wrangler.toml
+      run: npm exec -- wrangler@4.177.0 deploy --env production --config apps/worker-a/wrangler.toml
 
     - name: Redeploy Worker B (after URL vars)
       env:
         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         CLOUDFLARE_GLOBAL_API_KEY: ${{ secrets.CLOUDFLARE_GLOBAL_API_KEY }}
         CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
-      run: npm exec -- wrangler@3.114.17 deploy --env production --config apps/worker-b/wrangler.toml
+      run: npm exec -- wrangler@4.177.0 deploy --env production --config apps/worker-b/wrangler.toml
 
     # M-WORKFLOW-ED25519-1：硬校验登记三件套，避免升级/Retry 用占位公钥覆盖后假绿
     - name: Verify register config (Ed25519 + WORKER_B_URL)
@@ -414,15 +401,16 @@ jobs:
           scripts/.ci-deploy-state.json
           apps/worker-a/wrangler.toml
           apps/worker-b/wrangler.toml
+          web/wrangler.toml
         include-hidden-files: true
         retention-days: 1
         if-no-files-found: error
 
 # ══════════════════════════════════════════════════════════════════
-# Job 3：Deploy Pages — 构建 + 部署 Web 前端
+# Job 3：Deploy Web — 构建 + 部署 Web Worker（Static Assets + Owner Gateway）
 # ══════════════════════════════════════════════════════════════════
-  deploy-pages:
-    name: 🌐 Deploy Pages（Web 前端）
+  deploy-web:
+    name: 🌐 Deploy Web（Web Worker + Static Assets）
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: deploy-workers
@@ -434,13 +422,13 @@ jobs:
     - name: Setup Node.js
       uses: actions/setup-node@v5
       with:
-        node-version: '20'
+        node-version: '22'
         cache: npm
 
     - name: Install (npm ci)
       run: npm ci
 
-    # 必须用 finalize 后的 state（含 urls.worker_b_url），不能再用 bootstrap 旧 artifact
+    # 必须用 finalize 后的 state（含 urls.worker_b_url / web_url 与已回填 web/wrangler.toml），不能再用 bootstrap 旧 artifact
     - name: Download CI final artifact
       uses: actions/download-artifact@v4
       with:
@@ -471,7 +459,7 @@ jobs:
           echo "::error::state.urls.worker_b_url 为空——finalize 未写入或下错了 bootstrap artifact"
           exit 1
         fi
-        # 与本地 Deploy-Pages 一致：构建期写入 deploy-env.json / Turnstile 桥基址
+        # 与本地 Deploy-Web 一致：构建期写入 deploy-env.json / Turnstile 桥基址
         REGISTRY_FOR_BUILD=$(node -e "const s=JSON.parse(require('fs').readFileSync('$STATE_FILE','utf8')); console.log((process.env.REGISTRY_URL||s.REGISTRY_URL||'https://hailuo-registry.allovo.eu.org').trim().replace(/\\/+$/,''))")
         echo "Worker B URL（注入前端构建）：$WORKER_B_URL"
         echo "Registry URL（注入前端构建）：$REGISTRY_FOR_BUILD"
@@ -479,52 +467,13 @@ jobs:
         export PUBLIC_REGISTRY_URL="$REGISTRY_FOR_BUILD"
         npm run build --workspace=web
 
-    # Phase 9：先 PATCH Production 绑定（对齐本地 finalize → 再 pages deploy）
-    # CF Pages 的 Service Binding / KV / secret 只作用于新部署；先 deploy 后 PATCH 会让本轮 Functions 缺 WORKER_A/STATE_KV
-    - name: Patch Pages env vars (before deploy)
+    # P2W-M4-2/M4-3：不再 PATCH/部署 Pages；Web 配置已在 web/wrangler.toml（Service Binding + STATE_KV + 变量）
+    - name: Deploy Web Worker
       env:
         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         CLOUDFLARE_GLOBAL_API_KEY: ${{ secrets.CLOUDFLARE_GLOBAL_API_KEY }}
         CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
-        REGISTRY_URL: ${{ secrets.REGISTRY_URL }}
-      run: node scripts/ci-patch-pages-bindings.mjs
-
-    # Phase 10：部署 Pages（绑定已在上一步写好，本轮部署即带 Owner Gateway）
-    # ACCOUNT_ID 继承 Prepare 的 $GITHUB_ENV；勿再塞空 secret。Global Key 须在本 shell 桥成 API_KEY
-    # （子进程 Node 改 process.env / 写 $GITHUB_ENV 都改不了当前 bash）。
-    - name: Deploy Pages
-      env:
-        CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        CLOUDFLARE_GLOBAL_API_KEY: ${{ secrets.CLOUDFLARE_GLOBAL_API_KEY }}
-        CLOUDFLARE_EMAIL: ${{ secrets.CLOUDFLARE_EMAIL }}
-      run: |
-        STATE_FILE=scripts/.ci-deploy-state.json
-        PAGES_NAME=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$STATE_FILE','utf8')).PAGES_PROJECT_NAME)")
-        ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-}"
-        if [ -z "$ACCOUNT_ID" ]; then
-          ACCOUNT_ID=$(node -e "console.log(JSON.parse(require('fs').readFileSync('$STATE_FILE','utf8')).account_id||'')")
-        fi
-        if [ -z "$PAGES_NAME" ] || [ -z "$ACCOUNT_ID" ]; then
-          echo "::error::Pages 部署缺少 PAGES_PROJECT_NAME 或 ACCOUNT_ID"
-          exit 1
-        fi
-        # Global Key 模式：wrangler 只认 CLOUDFLARE_API_KEY（不认 GLOBAL_API_KEY）
-        if [ -n "$CLOUDFLARE_GLOBAL_API_KEY" ] && [ -z "$CLOUDFLARE_API_TOKEN" ] && [ -z "$CLOUDFLARE_API_KEY" ]; then
-          export CLOUDFLARE_API_KEY="$CLOUDFLARE_GLOBAL_API_KEY"
-        fi
-        # 对齐本地 deploy-all.ps1：
-        # 1) pages deploy 不认 --account-id → 只走 CLOUDFLARE_ACCOUNT_ID env
-        # 2) 必须在 web/ 目录部署 dist（不能从仓库根 deploy web/dist）——否则同级 functions/ 不上传，
-        #    登录会报「无法连接节点 API 入口」（/auth/login-params 变 HTML）
-        export CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID"
-        echo "Pages 项目名：$PAGES_NAME，Account ID 已确认（走 env，不传 CLI flag）"
-        echo "cwd=web/ → pages deploy dist（确保 Uploading Functions bundle）"
-        cd web
-        npm exec -- wrangler@3.114.17 pages deploy dist \
-          --project-name "$PAGES_NAME" \
-          --branch main \
-          --commit-dirty=true \
-          --commit-message "hailuo-ci-deploy"
+      run: node scripts/ci-deploy-web.mjs --skip-build
 
 # ══════════════════════════════════════════════════════════════════
 # Job 4：Summary — 汇总部署结果（无论成功失败都展示）
@@ -534,7 +483,7 @@ jobs:
     runs-on: ubuntu-latest
   # 即使前面的 job 失败，Summary 仍执行（always 让 if: always() 生效）
     if: always()
-    needs: [bootstrap, deploy-workers, deploy-pages]
+    needs: [bootstrap, deploy-workers, deploy-web]
 
     steps:
     # M-WORKFLOW-SUMMARY-2：必须先 checkout——artifact 只带 state/toml，不含 ci-write-deploy-summary.mjs
