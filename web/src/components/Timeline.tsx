@@ -262,6 +262,7 @@ function postToFeedItem(p: PostItem, nodeUrl: string): FeedItem {
     post_id: p.post_id ?? p.id,
     source_type: p.source_type,
     author_handle: p.author_handle,
+    author_display_name: p.author_display_name,
     content: p.content,
     sig: p.sig,
     image_urls: p.image_urls,
@@ -846,6 +847,11 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
             cachedOwnerIdentity?.handle ||
             undefined;
           const ownerDisplayName = ownerProfile?.display_name ?? cachedOwnerIdentity?.displayName ?? undefined;
+          // FEED-AUTHOR-DISPLAY-1：优先显示昵称；无昵称再回落 handle（本节点作者优先用 ownerProfile）
+          const feedAuthorDisplayName = item.author_display_name?.trim() || undefined;
+          const resolvedAuthorDisplayName = isOwn
+            ? ownerDisplayName?.trim() || feedAuthorDisplayName || item.author_handle
+            : feedAuthorDisplayName || item.author_handle;
           const authorAvatarUrl = isOwn && ownerProfile?.avatar_key
             ? buildWorkerBImageUrl(workerBUrl, ownerProfile.avatar_key)
             : undefined;
@@ -858,7 +864,7 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
                 item={isOwn ? { ...item, node_url: publicWorkerBUrl } : item}
                 explanation={bucket.explanations.value.get(item.post_id)}
                 authorHandle={isOwn ? ownerHandle : item.author_handle}
-                authorDisplayName={isOwn ? ownerDisplayName : item.author_handle}
+                authorDisplayName={resolvedAuthorDisplayName}
                 authorAvatarUrl={authorAvatarUrl}
                 authorEmailVerified={authorEmailVerified}
                 onReposted={onReposted}

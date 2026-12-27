@@ -39,6 +39,8 @@ export interface PostItem {
   readonly source_type?: 'official';
   /** Worker B 返回的作者 handle（本节点帖子 / 官方公告都可能有） */
   readonly author_handle?: string;
+  /** FEED-AUTHOR-DISPLAY-1：作者昵称（display_name），无昵称时缺省 */
+  readonly author_display_name?: string;
   readonly content: string;
   readonly sig: string;
   readonly image_urls: readonly string[];
@@ -64,6 +66,8 @@ export interface FeedItem {
   readonly source_type?: 'official';
   /** 关注对象注册 handle（Cron 聚合写入；缺失时前端从 node_url 派生占位） */
   readonly author_handle?: string;
+  /** FEED-AUTHOR-DISPLAY-1：关注对象昵称（display_name），缺失时前端回落 handle */
+  readonly author_display_name?: string;
   readonly content: string;
   readonly sig: string;
   readonly image_urls: readonly string[];

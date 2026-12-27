@@ -25,6 +25,7 @@ import {
   isRegistryOfficialFeedRow,
   localPostToPublicItem,
   officialFeedRowToPublicItem,
+  type PublicPostAuthor,
   type PublicPostItem,
 } from './publicPostMap';
 
@@ -57,6 +58,8 @@ export interface FeedLatestRow {
   post_id: string;
   created_at: string;
   author_handle?: string | null;
+  /** FEED-AUTHOR-DISPLAY-1：关注对象展示昵称（旧 KV 行缺省时前端回落 handle） */
+  author_display_name?: string | null;
   /** M9-1-4：转发帖 */
   post_kind?: string;
   repost_of_json?: string | null;
@@ -319,6 +322,7 @@ export async function readPostsPageWithMeta(
   postsMeta: PublicReadCacheMeta,
   feedLatestRows: FeedLatestRow[] | null,
   options: ReadPostsPageOptions,
+  author?: PublicPostAuthor,
 ): Promise<PostsPageCached & { meta: PublicReadCacheMeta }> {
   const { scope, cursor, limit, origin } = options;
   const version = postsMeta.generated_at ?? '';
@@ -337,7 +341,7 @@ export async function readPostsPageWithMeta(
   }
 
   // 2. Miss：从全量 posts:latest 计算分页
-  const localPosts = postsLatestPosts.map((p) => localPostToPublicItem(p, origin));
+  const localPosts = postsLatestPosts.map((p) => localPostToPublicItem(p, origin, author));
   let allPosts: PublicPostItem[];
 
   if (scope === 'local') {

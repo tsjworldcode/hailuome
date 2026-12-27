@@ -129,6 +129,7 @@ export async function runFeedAggregation(
 
     let effectiveFetchUrl = follow.fetch_url;
     let authorHandle = follow.followed_handle?.trim() || null;
+    const authorDisplayName = follow.followed_display_name?.trim() || null;
     let posts: RemoteFeedPost[] | null = null;
     let pullFailed = false;
     let pullErr: RemoteFeedPullErrorFields & { message: string } | null = null;
@@ -241,7 +242,7 @@ export async function runFeedAggregation(
       }
       for (const post of posts) {
         feedCacheStatements.push(
-          deps.feedCache.prepareUpsert(effectiveFetchUrl, post, now, authorHandle),
+          deps.feedCache.prepareUpsert(effectiveFetchUrl, post, now, authorHandle, authorDisplayName),
         );
         insertCount += 1;
       }

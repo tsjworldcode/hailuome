@@ -23,6 +23,7 @@ export const TOTAL_FOLLOWS_CACHE_TTL_MS = 60_000;
 export const FOLLOW_PULL_ELIGIBLE_SQL = `SELECT f.id,
               COALESCE(NULLIF(f.followed_worker_b_url, ''), f.follower_node_url) AS fetch_url,
               f.followed_handle,
+              f.followed_display_name,
               f.fail_count,
               f.next_retry_at
          FROM follows f
@@ -33,6 +34,7 @@ export interface FollowPullRow {
   id: string;
   fetch_url: string;
   followed_handle: string | null;
+  followed_display_name?: string | null;
   fail_count: number;
   next_retry_at: string | null;
 }

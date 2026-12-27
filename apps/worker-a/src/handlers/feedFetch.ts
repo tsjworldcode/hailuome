@@ -34,6 +34,8 @@ interface RemotePost {
   created_at: string;
   /** Worker B 帖子自带的作者 handle（远端权威；followed_handle 缺失时用它） */
   author_handle?: string;
+  /** FEED-AUTHOR-DISPLAY-1：Worker B 帖子自带的作者昵称（domain 优先于关注行缓存） */
+  author_display_name?: string;
   /** 对方 /posts 合并列表中的官方公告项；Cron 拉关注对象时应过滤掉 */
   source_type?: 'official';
   node_url?: string;
@@ -834,10 +836,13 @@ export function prepareFeedCacheUpsert(
   post: RemotePost,
   fetchedAt: string,
   authorHandle?: string | null,
+  authorDisplayName?: string | null,
 ): D1PreparedStatement {
   const cacheId = `${sourceUrl}#${post.id}`;
   const postKind = post.post_kind === 'repost' ? 'repost' : 'original';
   const repostOfJson = postKind === 'repost' ? serializeRepostOfJson(post.repost_of) : null;
+  // FEED-AUTHOR-DISPLAY-1：远端帖子自带昵称优先，其次用关注行缓存的 followed_display_name
+  const authorDisplay = post.author_display_name?.trim() || authorDisplayName?.trim() || null;
   // LINK-PREVIEW-1：远端预览不可信，落库前统一清洗（只留合法 http/https URL + 截断后的标题/描述）
   const preview = normalizeLinkPreview(post.link_preview);
   const linkPreviewJson = preview ? JSON.stringify(preview) : null;
@@ -848,8 +853,8 @@ export function prepareFeedCacheUpsert(
     .prepare(
       `INSERT INTO feed_cache
          (id, node_url, content, sig, image_urls, post_id, created_at, fetched_at, author_handle,
-          post_kind, repost_of_json, link_preview_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          author_display_name, post_kind, repost_of_json, link_preview_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          node_url = excluded.node_url,
          content = excluded.content,
@@ -859,6 +864,7 @@ export function prepareFeedCacheUpsert(
          created_at = excluded.created_at,
          fetched_at = excluded.fetched_at,
          author_handle = excluded.author_handle,
+         author_display_name = excluded.author_display_name,
          post_kind = excluded.post_kind,
          repost_of_json = excluded.repost_of_json,
          link_preview_json = excluded.link_preview_json
@@ -869,6 +875,7 @@ export function prepareFeedCacheUpsert(
           OR feed_cache.post_id IS NOT excluded.post_id
           OR feed_cache.created_at IS NOT excluded.created_at
           OR feed_cache.author_handle IS NOT excluded.author_handle
+          OR feed_cache.author_display_name IS NOT excluded.author_display_name
           OR feed_cache.post_kind IS NOT excluded.post_kind
           OR feed_cache.repost_of_json IS NOT excluded.repost_of_json
           OR feed_cache.link_preview_json IS NOT excluded.link_preview_json`,
@@ -885,6 +892,7 @@ export function prepareFeedCacheUpsert(
       // 关注行显式 handle 优先（用户填的“关注对象”）；URL 关注没有 handle 时用远端帖子作者，
       // 避免前端回落到节点域名占位。
       authorHandle?.trim() || post.author_handle?.trim() || null,
+      authorDisplay,
       postKind,
       repostOfJson,
       linkPreviewJson,
@@ -939,7 +947,7 @@ export async function refreshLatestFeedKv(
     const feedResult = await resolveGovernanceDb(env)
       .prepare(
         `SELECT id, node_url, content, sig, image_urls, post_id, created_at, author_handle,
-                post_kind, repost_of_json, link_preview_json
+                author_display_name, post_kind, repost_of_json, link_preview_json
            FROM feed_cache
           ORDER BY created_at DESC
           LIMIT 50`,
@@ -953,6 +961,7 @@ export async function refreshLatestFeedKv(
         post_id: string;
         created_at: string;
         author_handle: string | null;
+        author_display_name: string | null;
         post_kind: string;
         repost_of_json: string | null;
         link_preview_json: string | null;
@@ -960,6 +969,7 @@ export async function refreshLatestFeedKv(
     const feedRows = (feedResult.results ?? []).map((row) => ({
       ...row,
       ...(row.author_handle ? { author_handle: row.author_handle } : {}),
+      ...(row.author_display_name ? { author_display_name: row.author_display_name } : {}),
       ...(row.post_kind === 'repost' && row.repost_of_json
         ? { post_kind: 'repost' as const, repost_of_json: row.repost_of_json }
         : {}),

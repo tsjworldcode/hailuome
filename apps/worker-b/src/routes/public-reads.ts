@@ -17,6 +17,7 @@ import {
   isRegistryOfficialFeedRow,
   localPostToPublicItem,
   officialFeedRowToPublicItem,
+  type PublicPostAuthor,
   type PublicPostItem,
 } from '../lib/publicPostMap';
 import { isPublicOwnerProfile, omitPublicComplianceFields } from '../lib/publicOwnerProfile';
@@ -35,6 +36,15 @@ import {
 type AppEnv = { Bindings: Env; Variables: WorkerBVariables & FollowerTokenVars & MediaTicketVars };
 
 export const publicReadsApp = new Hono<AppEnv>();
+
+/** FEED-AUTHOR-DISPLAY-1：本节点公开档案里的 handle / 昵称，附加到本地帖公共 DTO。 */
+async function readOwnerPublicAuthor(env: Env): Promise<PublicPostAuthor> {
+  const cached = await env.STATE_KV.get(PUBLIC_PROFILE_KV_KEY, 'json').catch(() => null);
+  if (isPublicOwnerProfile(cached)) {
+    return { handle: cached.handle, display_name: cached.display_name };
+  }
+  return { handle: env.BOOTSTRAP_HANDLE };
+}
 
 // ── M3-0：GET /users/:handle — 公开用户信息（pubkey / worker_b_url） ─────
 publicReadsApp.get('/users/:handle', async (c) => {
@@ -108,6 +118,7 @@ publicReadsApp.get('/posts', async (c) => {
   const limitParam = parseInt(c.req.query('limit') ?? '20', 10);
   const limit = isNaN(limitParam) ? 20 : Math.min(Math.max(limitParam, 1), 50);
   const origin = await resolveCanonicalPublicBaseUrl(c.env, new URL(c.req.url).origin);
+  const ownerAuthor = await readOwnerPublicAuthor(c.env);
 
   // M34-OPT-2：有 cursor 的翻页请求优先读 KV 分页缓存，避免每次都读 posts:latest 全量
   if (cursor) {
@@ -120,6 +131,7 @@ publicReadsApp.get('/posts', async (c) => {
       postsMeta,
       rawFeed,
       { scope: scope as 'local' | 'merged', cursor, limit, origin },
+      ownerAuthor,
     );
 
     return c.json({
@@ -136,7 +148,7 @@ publicReadsApp.get('/posts', async (c) => {
 
   // 无 cursor（首页）：保持原逻辑，边缘缓存 + 直接读 posts:latest 全量
   const { posts: rawPosts, meta: postsMeta } = await readPostsLatestWithMeta(c.env);
-  const localPosts = rawPosts.map((p) => localPostToPublicItem(p, origin));
+  const localPosts = rawPosts.map((p) => localPostToPublicItem(p, origin, ownerAuthor));
   let posts: PublicPostItem[];
   if (scope === 'local') {
     posts = [...localPosts].sort(compareCreatedAtDesc);
@@ -179,9 +191,10 @@ publicReadsApp.get('/posts/:id', async (c) => {
     );
   }
 
+  const ownerAuthor = await readOwnerPublicAuthor(c.env);
   return c.json({
     ok: true,
-    data: localPostToPublicItem(post, origin),
+    data: localPostToPublicItem(post, origin, ownerAuthor),
   });
 });
 

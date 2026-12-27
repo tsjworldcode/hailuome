@@ -34,6 +34,7 @@ function mapFollowRow(row: FollowPullRow) {
     id: row.id,
     fetch_url: row.fetch_url,
     followed_handle: row.followed_handle,
+    followed_display_name: row.followed_display_name ?? null,
     fail_count: row.fail_count,
     next_retry_at: row.next_retry_at,
   };
@@ -61,6 +62,7 @@ export function createProductionFeedDeps(
             id: `url:${i}:${url}`,
             fetch_url: url,
             followed_handle: null,
+            followed_display_name: null,
             fail_count: 0,
             next_retry_at: null,
           }));
@@ -149,13 +151,14 @@ export function createProductionFeedDeps(
         }),
     },
     feedCache: {
-      prepareUpsert: (sourceUrl, post, fetchedAt, authorHandle) =>
+      prepareUpsert: (sourceUrl, post, fetchedAt, authorHandle, authorDisplayName) =>
         prepareFeedCacheUpsert(
           env,
           sourceUrl,
           post as Parameters<typeof prepareFeedCacheUpsert>[2],
           fetchedAt,
           authorHandle,
+          authorDisplayName,
         ),
       prepareAbsentDelete: (nodeUrl, postIds) =>
         prepareFeedCacheAbsentPostIdsDelete(env, nodeUrl, postIds),

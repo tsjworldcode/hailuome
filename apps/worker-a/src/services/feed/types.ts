@@ -43,6 +43,7 @@ export type FollowPullTarget = {
   id: string;
   fetch_url: string;
   followed_handle: string | null;
+  followed_display_name?: string | null;
   fail_count: number;
   next_retry_at: string | null;
 };
@@ -55,6 +56,8 @@ export type RemoteFeedPost = {
   created_at: string;
   /** 远端帖子自带作者 handle（与 followed_handle 二选一） */
   author_handle?: string;
+  /** FEED-AUTHOR-DISPLAY-1：远端帖子自带作者昵称（display_name），优先于关注行缓存 */
+  author_display_name?: string;
   post_kind?: 'original' | 'repost';
   repost_of?: {
     node_url?: string;
@@ -132,6 +135,7 @@ export type FeedAggregateDeps = {
       post: RemoteFeedPost,
       fetchedAt: string,
       authorHandle?: string | null,
+      authorDisplayName?: string | null,
     ): unknown;
     prepareAbsentDelete(nodeUrl: string, postIds: readonly string[]): unknown;
     batch(statements: unknown[]): Promise<void>;
