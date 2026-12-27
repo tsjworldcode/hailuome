@@ -59,8 +59,8 @@
 
 ```mermaid
 flowchart LR
-  Owner[Owner browser] --> Pages[Cloudflare Pages / Owner Gateway]
-  Pages -->|Service Binding + HMAC| A[Worker A private write layer]
+  Owner[Owner browser] --> Web[Web Worker Static Assets / Owner Gateway]
+  Web -->|Service Binding + HMAC| A[Worker A private write layer]
   A --> D1[(D1 authoritative data)]
   A --> KV1[(KV cache / state)]
   A -->|signed requests| Registry[Hailuo Registry]
@@ -198,7 +198,7 @@ Hailuome runs on Cloudflare Workers / D1 / KV with no VPS to maintain (the web f
 Your node data remains in your Cloudflare account, and content pulls between already-followed nodes can continue directly against each other's Worker B. Registry-dependent features such as new node registration, handle lookup, official content, and recommendations are affected. Running your own registry is outside this repository.
 
 **Why can't Worker A be public?**  
-Worker A is the private write layer with owner write access and signing keys. Exposing its address expands the attack surface and breaks read/write isolation. Only Worker B is public; owner writes go through the Pages Owner Gateway, a Service Binding, and HMAC.
+Worker A is the private write layer with owner write access and signing keys. Exposing its address expands the attack surface and breaks read/write isolation. Only Worker B is public; owner writes go through the Web Worker Owner Gateway, a Service Binding, and HMAC.
 
 **Does deployment cost money?**  
 Basic deployment targets Cloudflare's Free Tier, but you need your own GitHub and Cloudflare accounts and must stay within the free limits above. Optional R2 or TURN usage beyond free allowances may cost money.

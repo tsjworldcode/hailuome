@@ -667,6 +667,31 @@ check(
     /1,000 GB/.test(readmeFreeTier) &&
     /\$0\.05\/GB/.test(readmeFreeTier),
 );
+// P2W 迁移收口：公开 README 的架构图与 FAQ 必须写 Web Worker Owner Gateway，不能再把 Gateway 写成旧 Pages
+check(
+  '公开 README 架构图与 FAQ 使用 Web Worker Owner Gateway（不再写 Pages Owner Gateway / Pages Functions）',
+  !/Cloudflare Pages \/ Owner Gateway/.test(readmeFreeTier) &&
+    !/Pages Owner Gateway/.test(readmeFreeTier) &&
+    !/Pages Functions/.test(readmeFreeTier) &&
+    /Web Worker Static Assets \/ Owner Gateway/.test(readmeFreeTier) &&
+    /Web Worker Owner Gateway/.test(readmeFreeTier),
+);
+const publicEnRel = existsSync(join(root, 'scripts/publish-public/README.en.md'))
+  ? 'scripts/publish-public/README.en.md'
+  : existsSync(join(root, 'README.en.md'))
+    ? 'README.en.md'
+    : '';
+if (publicEnRel) {
+  const publicEn = readText(publicEnRel);
+  check(
+    '公开英文 README 架构图与 FAQ 使用 Web Worker Owner Gateway（不再写 Pages Owner Gateway）',
+    !/Cloudflare Pages \/ Owner Gateway/.test(publicEn) &&
+      !/Pages Owner Gateway/.test(publicEn) &&
+      !/Pages Functions/.test(publicEn) &&
+      /Web Worker Static Assets \/ Owner Gateway/.test(publicEn) &&
+      /Web Worker Owner Gateway/.test(publicEn),
+  );
+}
 const deployGuideDoc = readText('docs/部署指南.md');
 check(
   '部署指南 D1 占用口径统一为 6/10（不再写约 7/10）',

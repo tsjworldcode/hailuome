@@ -59,8 +59,8 @@
 
 ```mermaid
 flowchart LR
-  Owner[站主浏览器] --> Pages[Cloudflare Pages / Owner Gateway]
-  Pages -->|Service Binding + HMAC| A[Worker A 私密写层]
+  Owner[站主浏览器] --> Web[Web Worker Static Assets / Owner Gateway]
+  Web -->|Service Binding + HMAC| A[Worker A 私密写层]
   A --> D1[(D1 权威数据)]
   A --> KV1[(KV 缓存 / 状态)]
   A -->|签名请求| Registry[海螺注册中心]
@@ -199,7 +199,7 @@ A：海螺节点运行在 Cloudflare Workers / D1 / KV 上（Web 前端由 Web W
 A：节点自己的数据仍保存在你的 Cloudflare 账号中，已关注节点之间的内容拉取可继续直连对方 Worker B；但新节点注册、handle lookup、官方内容与推荐等依赖注册中心的能力会受影响。自建注册中心不在本仓库范围内。
 
 **Q：为什么不能把 Worker A 地址公开？**  
-A：Worker A 是私密写层，持有站主写权限与签名密钥；公开地址会扩大攻击面并破坏读写隔离。对外只暴露 Worker B，站主写操作经 Pages Owner Gateway + Service Binding + HMAC 访问 Worker A。
+A：Worker A 是私密写层，持有站主写权限与签名密钥；公开地址会扩大攻击面并破坏读写隔离。对外只暴露 Worker B，站主写操作经 Web Worker Owner Gateway + Service Binding + HMAC 访问 Worker A。
 
 **Q：部署要花钱吗？**  
 A：基础部署面向 Cloudflare Free Tier 设计，但需要你自己的 GitHub 与 Cloudflare 账号，并受上表免费额度限制；R2、TURN 等可选能力超出免费额度可能收费。
