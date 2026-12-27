@@ -110,7 +110,7 @@ app.use('*', workerBCors);
 // ── 健康探活（公开，供注册中心 Cron 使用） ───────────────────────────────
 app.use('/health', nodeMovedHeaderMiddleware);
 app.get('/health', (c) => {
-  return c.json({ ok: true, service: 'worker-b', version: '0.1.0' });
+  return c.json({ ok: true, service: 'worker-b', version: '0.2.0' });
 });
 
 app.route('/.well-known', registryProofApp);

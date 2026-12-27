@@ -1,6 +1,6 @@
 {
     "name": "hailuo-node-cf",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "private": true,
     "license": "AGPL-3.0-only",
     "workspaces": [
@@ -33,7 +33,8 @@
         "test:deploy-config-consistency:post-patch": "node scripts/test-deploy-config-consistency.mjs --mode=post-patch",
         "test:ed25519-key-consistency": "node scripts/test-ed25519-key-consistency.mjs",
         "audit:deploy-shell-hazards": "node scripts/audit-deploy-shell-hazards.mjs",
-        "test:migration-coverage": "node scripts/check-migration-coverage.mjs"
+        "test:migration-coverage": "node scripts/check-migration-coverage.mjs",
+        "version:bump": "node scripts/bump-version.mjs"
     },
     "devDependencies": {
         "tsx": "^4.23.15"
