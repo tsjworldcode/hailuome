@@ -36,6 +36,7 @@ import { gcRemoteFollowerTokens } from '../lib/remoteInteractions';
 import { gcDmRetention } from '../lib/dmGc';
 import { gcMessagingMediaBlobs } from '../lib/messagingMediaGc';
 import { gcOrphanKvImages, gcR2ToTargetWatermark } from '../lib/mediaStorageGc';
+import { runD1StorageAlertCheck } from '../lib/d1StorageAlert';
 import {
   gcFriendRequestInbox,
   gcFriendRequestOutbox,
@@ -525,6 +526,25 @@ export function buildCronBudgetTasks(): CronBudgetTask[] {
         await probeR2(env);
         await probeB2(env);
         await probeFilebase(env);
+      },
+    },
+    {
+      // D1-STORAGE-ALERT-NODE-1：节点内每 6 小时巡检本节点所有绑定 D1 的 meta.size_after
+      // rows_read=0；达到 80% 写 system_config.d1_storage_alert_state，首页展示告警，不自动删帖
+      id: 'd1-storage-alert',
+      priority: 69,
+      minuteGate: ({ minute, hour }) => minute === 18 && hour % 6 === 0,
+      estimatedExternalSubrequests: 0,
+      estimatedCloudflareServiceOps: 8,
+      run: async (env) => {
+        try {
+          const state = await runD1StorageAlertCheck(env);
+          if (state.alert) {
+            console.log('[cron/d1-storage-alert] alert', JSON.stringify(state));
+          }
+        } catch (err) {
+          console.error('[cron/d1-storage-alert] 失败', err);
+        }
       },
     },
     {

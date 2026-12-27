@@ -401,6 +401,12 @@ export interface OwnerPostListResponse {
   readonly next_cursor: string | null;
 }
 
+/** POST /api/posts/batch-delete：批量软删除结果 */
+export interface BatchDeletePostsResponse {
+  readonly deleted_ids: readonly string[];
+  readonly deleted_count: number;
+}
+
 /** M14-10：站主直读 D1 feed_cache（与 Worker B GET /feed 字段对齐） */
 export interface LocalFeedItem {
   readonly id: string;
@@ -1297,6 +1303,29 @@ export interface MediaStoragePatchInput {
   };
 }
 
+/** D1-STORAGE-ALERT-NODE-1：节点内 D1 存储巡检结果（见 Worker A /api/local/d1-storage-alert） */
+export interface D1StorageDatabaseUsage {
+  readonly binding: string;
+  readonly size_bytes: number | null;
+  readonly limit_bytes: number;
+  readonly ratio: number | null;
+  readonly alert: boolean;
+}
+
+export interface D1StorageAlertState {
+  readonly schema_version: 1;
+  readonly checked_at: string;
+  readonly plan: 'free' | 'paid';
+  readonly threshold: number;
+  readonly alert: boolean;
+  readonly account_used_bytes: number;
+  readonly account_limit_bytes: number;
+  readonly account_ratio: number;
+  readonly account_alert: boolean;
+  readonly databases: readonly D1StorageDatabaseUsage[];
+  readonly unknown_bindings: readonly string[];
+}
+
 export interface WorkerAClient {
   // ── 鉴权 ────────────────────────────────────────────────────────
   /**
@@ -1314,6 +1343,8 @@ export interface WorkerAClient {
   logout(input?: { sessionId?: string }): Promise<OwnerLogoutResponse>;
   /** 取当前登录所有者信息（需 JWT） */
   getMe(): Promise<OwnerProfile>;
+  /** D1-STORAGE-ALERT-NODE-1：取首页 D1 存储 80% 告警状态（需 JWT） */
+  getD1StorageAlert(): Promise<D1StorageAlertState>;
   /** 更新站主公开资料（昵称、简介、头像、公开联系邮箱） */
   updateProfile(input: OwnerProfileUpdateInput): Promise<OwnerProfile>;
   /** M2-1b：修改当前账号密码（需 JWT + 旧密码二次验证） */
@@ -1364,6 +1395,8 @@ export interface WorkerAClient {
   updatePost(id: string, content: string): Promise<OwnerPost>;
   /** 软删除帖子 */
   deletePost(id: string): Promise<void>;
+  /** 批量软删除帖子（前端自动按 50 条分批调用后端） */
+  deletePosts(ids: readonly string[]): Promise<BatchDeletePostsResponse>;
 
   // ── 关注 ────────────────────────────────────────────────────────
   listFollows(): Promise<FollowListResponse>;

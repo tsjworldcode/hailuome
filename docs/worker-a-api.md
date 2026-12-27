@@ -1110,6 +1110,44 @@ TOTP 管理接口均需站主 JWT。启用、禁用、刷新恢复码还必须�
 
 ---
 
+### GET /api/local/d1-storage-alert
+
+**JWT 鉴权**：站主读取首页 D1 存储 80% 告警状态（D1-STORAGE-ALERT-NODE-1）。
+
+**行为**：
+- 读取 `IDENTITY_DB.system_config` 的 `d1_storage_alert_state`（由 Worker A 内置 Cron 任务 `d1-storage-alert` 每 6 小时写入）；
+- 状态缺失或超过 24 小时时，当场执行一次巡检并写回：对每个绑定的 D1 执行 `SELECT 1 AS ok`，读取结果 `meta.size_after` 作为库大小（`rows_read=0`，不扫描业务表）；
+- 默认按 Workers Free 口径：单库 500 MB / 账号 D1 合计 5 GB，阈值 80%；env `D1_STORAGE_PLAN=paid` 时单库 10 GB / 账号 1 TB；env `D1_STORAGE_ALERT_THRESHOLD`（0~1）可覆盖告警阈值；
+- 任一单库或账号合计达到阈值时 `alert=true`，由首页 `D1StorageAlertBanner` 展示警告；**只告警，不自动删除帖子**。
+
+**响应**：
+```json
+{
+  "ok": true,
+  "data": {
+    "schema_version": 1,
+    "checked_at": "2026-12-27T00:18:00.000Z",
+    "plan": "free",
+    "threshold": 0.8,
+    "alert": false,
+    "account_used_bytes": 5420000,
+    "account_limit_bytes": 5368709120,
+    "account_ratio": 0.001,
+    "account_alert": false,
+    "databases": [
+      { "binding": "CONTENT_DB", "size_bytes": 800000, "limit_bytes": 524288000, "ratio": 0.0015, "alert": false }
+    ],
+    "unknown_bindings": []
+  }
+}
+```
+
+**错误码**：
+- `D1_STORAGE_ALERT_FAILED`（500）：读取/计算告警状态失败
+- `UNAUTHORIZED`（401）：未登录
+
+---
+
 ### GET /api/local/online-status
 
 **JWT 鉴权**（M34-2 / M34-6）。返回站主参与度与关注流自动同步是否因 `dormant` 暂停，供 Settings「关注流自动同步」卡片展示。
@@ -2634,6 +2672,35 @@ Filebase S3 兼容 endpoint 默认 `https://s3.filebase.io`；region 默认 `aut
 
 **错误码**：
 - `POST_NOT_FOUND`（404）：帖子不存在
+- `UNAUTHORIZED`（401）：未登录
+
+---
+
+### POST /api/posts/batch-delete
+
+**JWT 鉴权**：站主批量软删除自己的帖子（个人主页「批量管理」调用）。
+
+**请求**：
+```json
+{ "ids": ["post_...", "post_..."] }
+```
+
+**行为**：
+- 只接受字符串 id，去重并过滤空值；单次最多 50 条，前端按 50 条分批调用；
+- 只对 `deleted_at IS NULL` 的帖子写入 `deleted_at`（软删除，不物理 `DELETE`）；
+- 与 `DELETE /api/posts/:id` 一致：置 `posts_latest_dirty`，`waitUntil` 刷新公开缓存、释放引用的 `image_keys` / `video_keys` 媒体、清理单帖 `post:{id}` KV 缓存和链接预览记录；
+- 不存在或已删除的 id 自动忽略，响应只返回实际软删除的 id。
+
+**响应**：
+```json
+{ "ok": true, "data": { "deleted_ids": ["post_..."], "deleted_count": 1 } }
+```
+
+**错误码**：
+- `INVALID_BODY`（400）：请求体不是 JSON
+- `POST_IDS_REQUIRED`（400）：`ids` 为空
+- `POST_IDS_TOO_MANY`（400）：单次超过 50 条
+- `POST_INTERNAL`（500）：D1 查询或写入失败
 - `UNAUTHORIZED`（401）：未登录
 
 ---

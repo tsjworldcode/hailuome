@@ -112,6 +112,7 @@ app.use('/api/local/owner-sessions/*', requireOwnerJWT());
 app.use('/api/local/operation-logs', requireOwnerJWT());
 app.use('/api/local/operation-logs/cleanup', requireOwnerJWT());
 app.use('/api/local/mutual-follows', requireOwnerJWT());
+app.use('/api/local/d1-storage-alert', requireOwnerJWT());
 app.route('/api/local', localReadsApp);
 
 // M10-2：站主私信密文读写与包裹密钥接口，走 JWT + Pages Owner Gateway。

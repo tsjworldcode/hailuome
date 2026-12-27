@@ -19,6 +19,7 @@ import { registerOperationLogsRoutes } from './operation-logs';
 import { registerOwnerSessionsRoutes } from './owner-sessions';
 import { registerMutualFollowsRoutes } from './mutual-follows';
 import { registerRtcTurnRoutes } from './rtc-turn';
+import { registerD1StorageAlertRoutes } from './d1-storage-alert';
 
 export const localReadsApp = new Hono<LocalReadsAppEnv>();
 
@@ -33,3 +34,4 @@ registerOperationLogsRoutes(localReadsApp);
 registerOwnerSessionsRoutes(localReadsApp);
 registerMutualFollowsRoutes(localReadsApp);
 registerRtcTurnRoutes(localReadsApp);
+registerD1StorageAlertRoutes(localReadsApp);

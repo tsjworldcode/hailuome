@@ -548,7 +548,142 @@ postsApp.patch('/:id', (c) =>
 // DELETE /api/posts/:id — 删帖（软删除）  ← M2-3 占位，路由结构在此预留
 // ---------------------------------------------------------------------------
 
-// ALL-AUDIT-Y-16-3：删帖路径挂 withSpan
+/**
+ * POST /api/posts/batch-delete — 批量软删除本人帖子（Profile 批量管理）。
+ * 单次最多 50 个 id，避免 D1 绑定参数超过 100；前端按 50 分批。
+ * 只软删除未删除行，保留与单帖删除一致的缓存/媒体/预览清理收尾。
+ */
+postsApp.post('/batch-delete', (c) =>
+  withSpan(c, SpanName.PostDelete, async (span) => {
+    span.setAttribute('http.method', 'POST');
+    span.setAttribute('http.route', '/api/posts/batch-delete');
+
+    let body: { ids?: unknown };
+    try {
+      body = (await c.req.json()) as { ids?: unknown };
+    } catch {
+      return c.json(
+        { ok: false, error_code: 'INVALID_BODY', message: '请求体必须为 JSON' },
+        400,
+      );
+    }
+    const rawIds = Array.isArray(body.ids) ? body.ids : [];
+    const ids = [
+      ...new Set(
+        rawIds
+          .filter((v): v is string => typeof v === 'string')
+          .map((v) => v.trim())
+          .filter(Boolean),
+      ),
+    ];
+    if (ids.length === 0) {
+      return c.json(
+        { ok: false, error_code: 'POST_IDS_REQUIRED', message: '请选择要删除的帖子' },
+        400,
+      );
+    }
+    if (ids.length > 50) {
+      return c.json(
+        { ok: false, error_code: 'POST_IDS_TOO_MANY', message: '单次最多删除 50 条帖子' },
+        400,
+      );
+    }
+
+    const contentDb = resolveContentDb(c.env);
+    const identityDb = resolveIdentityDb(c.env);
+    const placeholders = ids.map(() => '?').join(', ');
+    let rows: { id: string; image_keys: string | null; video_keys: string | null }[];
+    try {
+      const result = await contentDb
+        .prepare(
+          `SELECT id, image_keys, video_keys
+             FROM posts
+            WHERE deleted_at IS NULL AND id IN (${placeholders})`,
+        )
+        .bind(...ids)
+        .all<{ id: string; image_keys: string | null; video_keys: string | null }>();
+      rows = result.results ?? [];
+    } catch (err) {
+      console.error('[posts] 批量删帖查询失败', err);
+      return c.json(
+        { ok: false, error_code: 'POST_INTERNAL', message: '批量删帖失败，请重试' },
+        500,
+      );
+    }
+
+    if (rows.length === 0) {
+      return c.json({ ok: true, data: { deleted_ids: [], deleted_count: 0 } });
+    }
+
+    const foundIds = rows.map((r) => r.id);
+    const foundPlaceholders = foundIds.map(() => '?').join(', ');
+    const deletedAt = nowISO();
+    let dirtyOk = false;
+    try {
+      await contentDb
+        .prepare(
+          `UPDATE posts SET deleted_at = ?
+            WHERE deleted_at IS NULL AND id IN (${foundPlaceholders})`,
+        )
+        .bind(deletedAt, ...foundIds)
+        .run();
+    } catch (err) {
+      console.error('[posts] 批量删帖 D1 软删失败', err);
+      return c.json(
+        { ok: false, error_code: 'POST_INTERNAL', message: '批量删帖失败，请重试' },
+        500,
+      );
+    }
+    try {
+      await identityDb
+        .prepare(
+          `UPDATE system_config SET value = 'true', updated_at = ?
+             WHERE key = 'posts_latest_dirty'`,
+        )
+        .bind(deletedAt)
+        .run();
+      dirtyOk = true;
+    } catch (err) {
+      console.error('[posts] 批量删帖 dirty 置位失败（软删已生效；waitUntil force 兜底）', err);
+    }
+
+    const mediaKeys = [
+      ...new Set(
+        rows.flatMap((r) => [
+          ...parsePostImageKeys(r.image_keys ?? '[]'),
+          ...parsePostImageKeys(r.video_keys ?? '[]'),
+        ]),
+      ),
+    ];
+
+    c.executionCtx.waitUntil(
+      Promise.all([
+        refreshPostsCacheIfDirty(c.env, {
+          bypassThrottle: true,
+          force: !dirtyOk,
+          priority: 'security',
+        }),
+        mediaKeys.length > 0 ? releasePostImageKeys(c.env, mediaKeys) : Promise.resolve(),
+        ...foundIds.map((id) =>
+          deletePostIndividual(c.env, id).catch((err) => {
+            console.error('[posts] 批量删帖 waitUntil 删除 post:{} KV 失败', id, err);
+          }),
+        ),
+        ...foundIds.map((id) => deletePostLinkPreview(c.env, id)),
+      ]).catch((err) => {
+        console.error('[posts] 批量删帖 waitUntil 收尾失败', err);
+      }),
+    );
+
+    writeCounter(c.env, 'post.delete.success', undefined, foundIds.length);
+    return c.json({
+      ok: true,
+      data: { deleted_ids: foundIds, deleted_count: foundIds.length },
+    });
+  }),
+);
+
+// ALL-AUDIT-Y-16-3：删帖路径挂 span
 postsApp.delete('/:id', (c) =>
   withSpan(c, SpanName.PostDelete, async (span) => {
   span.setAttribute('http.method', 'DELETE');

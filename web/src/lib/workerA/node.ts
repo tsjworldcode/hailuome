@@ -1,11 +1,15 @@
 // M-REFACTOR-1b：节点导入导出与托管
 import type { WorkerATransport } from './transport';
 import type { WorkerAClient } from './types';
-import type { AccountDeleteResult, HostedL0PrivacyAcceptResult, HostedL0PrivacyDocument, HostedL0Status, NodeImportResult, NodeImportStatus } from './types';
+import type { AccountDeleteResult, D1StorageAlertState, HostedL0PrivacyAcceptResult, HostedL0PrivacyDocument, HostedL0Status, NodeImportResult, NodeImportStatus } from './types';
 
 /** 节点导入导出与托管 API 方法集 */
-export function createNodeApi(t: WorkerATransport): Pick<WorkerAClient, 'exportNodeBundle' | 'importNodeBundle' | 'getNodeImportStatus' | 'getHostedL0Status' | 'getHostedL0Privacy' | 'acceptHostedL0Privacy' | 'deleteOwnerAccount'> {
+export function createNodeApi(t: WorkerATransport): Pick<WorkerAClient, 'exportNodeBundle' | 'importNodeBundle' | 'getNodeImportStatus' | 'getHostedL0Status' | 'getHostedL0Privacy' | 'acceptHostedL0Privacy' | 'deleteOwnerAccount' | 'getD1StorageAlert'> {
   return {
+    async getD1StorageAlert() {
+      const data = await t.callWithJwt<{ data: D1StorageAlertState }>('/api/local/d1-storage-alert');
+      return data.data;
+    },
     async exportNodeBundle() {
       return t.callWithJwtBlob('/api/node/export', { method: 'GET' });
     },

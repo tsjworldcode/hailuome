@@ -106,6 +106,10 @@ export interface Env {
    * 默认开启；仅显式 `false` / `0` / `off` / `no` 关闭（关闭后不再出站抓取，已有预览也不再展示）。
    */
   LINK_PREVIEW_ENABLED?: string;
+  /** D1-STORAGE-ALERT-NODE-1：D1 存储容量告警套餐口径 free（默认）/paid */
+  D1_STORAGE_PLAN?: string;
+  /** D1-STORAGE-ALERT-NODE-1：告警阈值 0~1，默认 0.80 */
+  D1_STORAGE_ALERT_THRESHOLD?: string;
   /**
    * @deprecated SEC-AUDIT-ENFORCED-FORCE-1：运行时恒强制 `following-only`，不再读取本字段。
    * 保留可选类型仅兼容存量部署注入。

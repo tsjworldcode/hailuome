@@ -53,6 +53,11 @@ const loadMoreError = signal<string | null>(null);
 const deletingId = signal<string | null>(null);
 /** UX-CONFIRM：删帖确认目标 */
 const deleteConfirmPostId = signal<string | null>(null);
+/** PROFILE-BATCH-DELETE-1：个人主页批量管理模式、选中项与确认态 */
+const bulkMode = signal<boolean>(false);
+const selectedPostIds = signal<readonly string[]>([]);
+const bulkDeleting = signal<boolean>(false);
+const bulkConfirmOpen = signal<boolean>(false);
 
 const qrVisible = signal<boolean>(false);
 /** 注册中心用户 ID / 公钥指纹默认折叠，点击后再展开 */
@@ -175,6 +180,14 @@ async function loadInitial(): Promise<void> {
 
     const list = await client.getMyPosts({});
     posts.value = list.items;
+    // 批量选择只保留当前列表里仍存在的帖子，避免刷新后残留旧 id
+    const loadedIds = new Set(list.items.map((p) => p.id));
+    selectedPostIds.value = selectedPostIds.value.filter((id) => loadedIds.has(id));
+    if (bulkMode.value && list.items.length === 0) {
+      bulkMode.value = false;
+      selectedPostIds.value = [];
+      bulkConfirmOpen.value = false;
+    }
     cursor.value = list.next_cursor;
     hasMore.value = list.next_cursor !== null && list.items.length === PAGE_LIMIT;
   } catch (err) {
@@ -249,6 +262,68 @@ async function confirmDelete(): Promise<void> {
     }
   } finally {
     deletingId.value = null;
+  }
+}
+
+/** PROFILE-BATCH-DELETE-1：进入/退出批量管理，选中项只存在于当前页面状态 */
+function enterBulkMode(): void {
+  bulkMode.value = true;
+  selectedPostIds.value = [];
+}
+
+function exitBulkMode(): void {
+  if (bulkDeleting.value) return;
+  bulkMode.value = false;
+  selectedPostIds.value = [];
+  bulkConfirmOpen.value = false;
+}
+
+function togglePostSelected(postId: string): void {
+  const next = new Set(selectedPostIds.value);
+  if (next.has(postId)) next.delete(postId);
+  else next.add(postId);
+  selectedPostIds.value = [...next];
+}
+
+function selectAllLoadedPosts(): void {
+  selectedPostIds.value = posts.value.map((p) => p.id);
+}
+
+function clearSelectedPosts(): void {
+  selectedPostIds.value = [];
+}
+
+async function confirmBulkDelete(): Promise<void> {
+  const ids = [...selectedPostIds.value];
+  if (ids.length === 0) return;
+
+  const currentBaseUrl = ownerBaseUrl.value;
+  const currentJwt = ownerJwt.value;
+  if (!currentBaseUrl || !currentJwt) return;
+
+  bulkDeleting.value = true;
+  errorMsg.value = null;
+  const client = createWorkerAClient({
+    baseUrl: currentBaseUrl,
+    getJwt: () => currentJwt,
+  });
+
+  try {
+    const result = await client.deletePosts(ids);
+    const deletedSet = new Set(result.deleted_ids);
+    posts.value = posts.value.filter((p) => !deletedSet.has(p.id));
+    selectedPostIds.value = selectedPostIds.value.filter((id) => !deletedSet.has(id));
+    bulkConfirmOpen.value = false;
+    if (posts.value.length === 0) bulkMode.value = false;
+  } catch (err) {
+    if (err instanceof ApiError) {
+      errorMsg.value = err.displayMessage;
+    } else {
+      errorMsg.value = getErrorMessage({}, t('profileBatchDeleteFailed'));
+    }
+    bulkConfirmOpen.value = false;
+  } finally {
+    bulkDeleting.value = false;
   }
 }
 
@@ -351,6 +426,10 @@ export function Profile(): VNode {
   }
 
   const views = feedItemViews.value;
+  const selectedSet = new Set(selectedPostIds.value);
+  const selectedCount = selectedSet.size;
+  const allLoadedSelected =
+    posts.value.length > 0 && posts.value.every((p) => selectedSet.has(p.id));
 
   return (
     <div class="space-y-5">
@@ -612,6 +691,58 @@ export function Profile(): VNode {
 
       {posts.value.length > 0 && (
         <section aria-label={t('profilePostList')}>
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-900/50">
+            <span class="text-slate-500 dark:text-zinc-400">
+              {bulkMode.value
+                ? t('profileBatchSelectedHint', undefined, {
+                    selected: selectedCount,
+                    loaded: posts.value.length,
+                  })
+                : t('profileBatchEntryHint')}
+            </span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              {!bulkMode.value ? (
+                <button
+                  type="button"
+                  class="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 transition hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  data-ux="profile-batch-manage"
+                  onClick={enterBulkMode}
+                >
+                  {t('profileBatchManage')}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    class="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                    disabled={bulkDeleting.value}
+                    onClick={allLoadedSelected ? clearSelectedPosts : selectAllLoadedPosts}
+                  >
+                    {allLoadedSelected ? t('profileBatchClearAll') : t('profileBatchSelectAll')}
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded-md bg-rose-600 px-2.5 py-1 font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-rose-500 dark:hover:bg-rose-400"
+                    data-ux="profile-batch-delete"
+                    disabled={selectedCount === 0 || bulkDeleting.value}
+                    onClick={() => {
+                      if (selectedCount > 0) bulkConfirmOpen.value = true;
+                    }}
+                  >
+                    {t('profileBatchDelete', undefined, { count: selectedCount })}
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                    disabled={bulkDeleting.value}
+                    onClick={exitBulkMode}
+                  >
+                    {t('profileBatchCancel')}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
           {views.map((view) => (
             <PostCard
               key={view.post_id}
@@ -619,9 +750,13 @@ export function Profile(): VNode {
               authorHandle={me.value?.handle}
               authorDisplayName={me.value?.display_name}
               authorAvatarUrl={avatarUrl.value || undefined}
-              onDelete={() => requestDelete(view.post_id)}
+              selectable={bulkMode.value}
+              selected={selectedSet.has(view.post_id)}
+              onToggleSelect={() => togglePostSelected(view.post_id)}
+              selectDisabled={bulkDeleting.value}
+              onDelete={bulkMode.value ? undefined : () => requestDelete(view.post_id)}
               onEdit={
-                view.post_kind === 'repost'
+                bulkMode.value || view.post_kind === 'repost'
                   ? undefined
                   : (content) => savePostEdit(view.post_id, content)
               }
@@ -680,6 +815,28 @@ export function Profile(): VNode {
           if (deletingId.value === null) deleteConfirmPostId.value = null;
         }}
         onConfirm={() => void confirmDelete()}
+      />
+
+      <ConfirmDialog
+        open={bulkConfirmOpen.value}
+        pending={bulkDeleting.value}
+        title={t('profileBatchConfirmTitle')}
+        body={
+          <p>
+            {t('profileBatchConfirm', undefined, {
+              count: selectedPostIds.value.length,
+            })}
+          </p>
+        }
+        cancelLabel={t('profileDeleteDialogCancel')}
+        confirmLabel={t('profileDeleteDialogConfirm')}
+        confirmPendingLabel={t('profileBatchConfirmPending')}
+        icon={<Trash2 size={20} strokeWidth={2} aria-hidden="true" />}
+        confirmClassName="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700 disabled:cursor-wait disabled:opacity-70 dark:bg-rose-500 dark:hover:bg-rose-400"
+        onCancel={() => {
+          if (!bulkDeleting.value) bulkConfirmOpen.value = false;
+        }}
+        onConfirm={() => void confirmBulkDelete()}
       />
     </div>
   );

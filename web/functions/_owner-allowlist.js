@@ -138,6 +138,13 @@ export const OWNER_GATEWAY_RULES = [
   },
   {
     "match": "exact",
+    "path": "/api/local/d1-storage-alert",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "match": "exact",
     "path": "/api/local/registry-official-feed-status",
     "methods": [
       "GET"
@@ -703,6 +710,13 @@ export const OWNER_GATEWAY_RULES = [
   {
     "match": "exact",
     "path": "/api/posts/repost",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "match": "exact",
+    "path": "/api/posts/batch-delete",
     "methods": [
       "POST"
     ]

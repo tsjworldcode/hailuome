@@ -34,6 +34,7 @@ import { PostCard } from './PostCard';
 import { countVisibleRepostsForItem } from '../lib/repostCount';
 import { InlineComposer } from './InlineComposer';
 import { RegistryRegisterBanner } from './RegistryRegisterBanner';
+import { D1StorageAlertBanner } from './D1StorageAlertBanner';
 import { CompactLanguageToggle } from './LanguageToggle';
 import { FriendsRelationSignals } from './FriendsRelationSignals';
 import {
@@ -614,6 +615,7 @@ export function Timeline(): VNode {
 
   return (
     <div class="flex min-h-0 flex-1 flex-col">
+      <D1StorageAlertBanner />
       <RegistryRegisterBanner />
       <Tabs />
       {(isFeedTab(activeTab.value)) && (

@@ -42,6 +42,11 @@ export interface PostCardProps {
   readonly onDelete?: () => void | Promise<void>;
   /** 删除中态（disable 按钮 + 文字"删除中…"），由调用方控制 */
   readonly isDeleting?: boolean;
+  /** PROFILE-BATCH-DELETE-1：个人主页批量管理模式显示勾选框 */
+  readonly selectable?: boolean;
+  readonly selected?: boolean;
+  readonly onToggleSelect?: () => void;
+  readonly selectDisabled?: boolean;
   /** 修改正文回调（Profile 站主原帖传入；返回 false 表示失败并保持编辑态） */
   readonly onEdit?: (content: string) => Promise<boolean> | boolean;
   /** M7-9b：For-You 推荐理由（解释卡片）。 */
@@ -97,6 +102,10 @@ export function PostCard({
   now,
   onDelete,
   isDeleting,
+  selectable,
+  selected,
+  onToggleSelect,
+  selectDisabled,
   onEdit,
   explanation,
   authorHandle,
@@ -230,6 +239,18 @@ export function PostCard({
       class="group relative border-b border-[#eff3f4] bg-transparent px-4 py-3 transition-colors hover:bg-zinc-50 sm:px-6 dark:border-[#2f3336] dark:hover:bg-white/[0.03]"
     >
       <div class="flex gap-3">
+        {selectable && (
+          <label class="flex shrink-0 items-start pt-1.5">
+            <input
+              type="checkbox"
+              class="h-4 w-4 cursor-pointer accent-sky-600 disabled:cursor-not-allowed disabled:opacity-50"
+              checked={Boolean(selected)}
+              onChange={() => onToggleSelect?.()}
+              disabled={Boolean(selectDisabled)}
+              aria-label={t('postSelectAria')}
+            />
+          </label>
+        )}
         {authorAvatarUrl ? (
           <MediaImage
             src={authorAvatarUrl}
