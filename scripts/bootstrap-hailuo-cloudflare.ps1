@@ -99,9 +99,13 @@ function Parse-KvIdFromWranglerOutput([string]$Out) {
 function Read-JsonArrayFromWranglerOutput([string]$Out) {
   if ([string]::IsNullOrWhiteSpace($Out)) { return @() }
   $str = $Out.Trim()
-  $start = $str.IndexOf("[")
+  # wrangler 4 在代理环境会把 "▲ [WARNING] Proxy..." 混入 2>&1；不能再取首个 "["，
+  # 否则警告文本里的 "[WARNING]" 会被当成 JSON 起点导致解析失败。改为定位行首 JSON 数组起点。
+  $m = [regex]::Match($str, '(?m)^\s*\[(?=\s*(?:\{|$))')
+  if (-not $m.Success) { return @() }
+  $start = $m.Index + $m.Value.IndexOf("[")
   $end = $str.LastIndexOf("]")
-  if ($start -lt 0 -or $end -lt $start) { return @() }
+  if ($end -lt $start) { return @() }
   $str = $str.Substring($start, $end - $start + 1)
   try { return ($str | ConvertFrom-Json) } catch { return @() }
 }
@@ -785,20 +789,8 @@ function Find-D1Id([string]$Name) {
   try {
     $r = Invoke-WranglerWorkerA { npm exec -- wrangler d1 list --json }
     if ($r.ExitCode -eq 0) {
-      $raw = $r.Output
-      # wrangler 可能在 stdout 前输出 proxy banner / warning，定位首个 '['
-      $startIdx = $raw.IndexOf("[")
-      if ($startIdx -lt 0) { return $null }
-      $jsonPart = $raw.Substring($startIdx)
-      $endIdx = $jsonPart.LastIndexOf("]")
-      if ($endIdx -lt $startIdx) { return $null }
-      $jsonPart = $jsonPart.Substring(0, $endIdx + 1)
-      try {
-        $list = $jsonPart | ConvertFrom-Json
-      } catch {
-        return $null
-      }
-      $found = $list | Where-Object { $_.name -eq $Name }
+      $list = @(Read-JsonArrayFromWranglerOutput $r.Output)
+      $found = $list | Where-Object { $_.name -eq $Name } | Select-Object -First 1
       if ($found) { return $found.uuid }
     }
   } catch { }
