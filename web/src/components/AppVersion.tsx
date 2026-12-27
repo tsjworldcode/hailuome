@@ -9,7 +9,7 @@ const version = signal<string>('');
 const appVersion = signal<string>('');
 const loaded = signal<boolean>(false);
 
-export function AppVersion(): VNode | null {
+function useLoadAppVersion(): void {
   useEffect(() => {
     if (loaded.value) return;
     loaded.value = true;
@@ -29,11 +29,32 @@ export function AppVersion(): VNode | null {
       }
     })();
   }, []);
+}
 
-  if (!version.value && !appVersion.value) return null;
-  // 设置页展示：应用 SemVer（来自 package.json 构建注入）+ 部署构建号
-  const primary = appVersion.value ? `v${appVersion.value}` : `v${version.value}`;
-  const label = appVersion.value && version.value ? `${primary} · ${version.value}` : primary;
+function readVersionLabel(): string {
+  // 优先显示应用 SemVer（来自 package.json 构建注入），并附部署构建号
+  if (appVersion.value && version.value) return `v${appVersion.value} · ${version.value}`;
+  if (appVersion.value) return `v${appVersion.value}`;
+  if (version.value) return `v${version.value}`;
+  return '';
+}
+
+/** 设置页顶部直显的小号版本标记（避免版本号只藏在折叠的「高级」分组里）。 */
+export function AppVersionBadge(props: { readonly class?: string }): VNode | null {
+  useLoadAppVersion();
+  const label = readVersionLabel();
+  if (!label) return null;
+  return (
+    <span class={props.class} aria-label={t('appVersionAria')} data-testid="settings-app-version">
+      {label}
+    </span>
+  );
+}
+
+export function AppVersion(): VNode | null {
+  useLoadAppVersion();
+  const label = readVersionLabel();
+  if (!label) return null;
 
   return (
     <>

@@ -13,7 +13,7 @@ import { ChevronDown } from 'lucide-preact';
 import { ThemeToggle } from '../ThemeToggle';
 import { LanguageToggle } from '../LanguageToggle';
 import { SettingsDeferredSection } from '../SettingsDeferredSection';
-import { AppVersion } from '../AppVersion';
+import { AppVersion, AppVersionBadge } from '../AppVersion';
 import { t } from '../../lib/i18n';
 import {
   statusType,
@@ -166,6 +166,11 @@ function Settings(): VNode {
 
       {/* 唯一纵向滚动容器：左栏不在这里面，所以不会跟着滑 */}
       <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain pb-16">
+        {/* UX：设置页顶部直显当前应用版本，避免只藏在默认折叠的「高级」分组里找不到 */}
+        <div class="mb-1.5 flex items-center justify-end px-1">
+          <AppVersionBadge class="text-[11px] leading-4 text-zinc-400 dark:text-zinc-500" />
+        </div>
+
         {/* UX-APPLE-4：本页筛选（纯前端） */}
         <div class="mb-3 px-1">
           <label class="sr-only" htmlFor="settings-filter">
