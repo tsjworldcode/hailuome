@@ -96,7 +96,7 @@ X-Signature: <ed25519_signature_hex>
 
 **响应**：
 ```json
-{ "ok": true, "service": "worker-a", "version": "0.3.0" }
+{ "ok": true, "service": "worker-a", "version": "0.3.1" }
 ```
 
 ---

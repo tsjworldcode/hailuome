@@ -58,7 +58,7 @@ app.get('/health', (c) =>
     span.setAttribute('http.path', new URL(c.req.url).pathname);
     // 写 1 条 metric：health check counter（OTEL_ENABLED === 'true' 时才实际写）
     writeCounter(c.env, 'health.check', { path: '/health' });
-    return c.json({ ok: true, service: 'worker-a', version: '0.3.0' });
+    return c.json({ ok: true, service: 'worker-a', version: '0.3.1' });
   }),
 );
 

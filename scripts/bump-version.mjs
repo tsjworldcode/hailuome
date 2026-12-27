@@ -89,12 +89,21 @@ if (fs.existsSync(lockPath)) {
   const lock = readJson(lockPath);
   if (lock.version) lock.version = next;
   if (lock.packages?.['']) lock.packages[''].version = next;
+  // lock.packages 的 workspace 键是目录路径（如 "apps/worker-a"），不是 package.json 相对路径
+  let workspaceEntries = 0;
   for (const rel of pkgFiles) {
     if (rel === 'package.json') continue;
-    if (lock.packages?.[rel]) lock.packages[rel].version = next;
+    const ws = rel.replace(/\/package\.json$/, '');
+    if (lock.packages?.[ws]) {
+      lock.packages[ws].version = next;
+      workspaceEntries += 1;
+    }
+  }
+  if (workspaceEntries !== pkgFiles.length - 1) {
+    fail(`package-lock.json 工作区条目数量不匹配：期望 ${pkgFiles.length - 1}，实际 ${workspaceEntries}`);
   }
   writeJson(lockPath, lock);
-  console.log(`package-lock.json workspace entries -> ${next}`);
+  console.log(`package-lock.json workspace entries -> ${next} (${workspaceEntries})`);
 }
 
 // 3) Worker /health 版本常量
