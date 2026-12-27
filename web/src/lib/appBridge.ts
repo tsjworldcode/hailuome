@@ -138,6 +138,8 @@ export interface HailuoAppBridge {
   clearSession(): Promise<void>;
   /** W3：把 Blob 分块交给原生保存到系统下载目录（App 内替代 WebView 失效的 a[download]） */
   saveFile(fileName: string, mime: string, blob: Blob): Promise<boolean>;
+  /** 页内下拉刷新（hailuo:pull-refresh）处理结束：单向通知原生收起刷新指示（无桥接时为空操作） */
+  notifyPullRefreshDone(): void;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -201,6 +203,16 @@ export const appBridge: HailuoAppBridge = {
 
   async clearSession(): Promise<void> {
     await request<unknown>('sessionClear', undefined, 1000);
+  },
+
+  notifyPullRefreshDone(): void {
+    const bridge = getInjectedBridge();
+    if (!bridge) return;
+    try {
+      bridge.postMessage(JSON.stringify({ type: 'pullRefreshDone' }));
+    } catch {
+      /* 原生桥不可用时忽略，不影响页面刷新结果 */
+    }
   },
 
   async saveFile(fileName: string, mime: string, blob: Blob): Promise<boolean> {

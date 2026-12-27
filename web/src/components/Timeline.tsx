@@ -44,6 +44,7 @@ import {
 } from '../lib/friendsRelationSignals';
 import { initBookmarksStore } from '../lib/bookmarksStore';
 import { getOwnerJwt, getWorkerAUrl } from '../lib/auth';
+import { appBridge } from '../lib/appBridge';
 import { loadOwnerProfile, ownerProfile } from '../lib/ownerProfile';
 import { createWorkerAClient, type LocalPost } from '../lib/workerA';
 import type { FollowerTokenMode } from '@hailuo/shared-types';
@@ -218,6 +219,8 @@ const friendsRelationSignals = signal<readonly FriendsRelationSignal[]>([]);
 /** 当前激活的 tab；mount 时由 hash 同步覆盖，默认 for-you */
 const activeTab = signal<TabKey>('for-you');
 const cachedOwnerIdentity = signal<CachedOwnerIdentity | null>(null);
+/** ANDROID-PULL-REFRESH-1：页内下拉刷新串行化（同一时刻只跑一轮，完成统一通知原生） */
+let pullRefreshInFlight: Promise<void> | null = null;
 
 /** 派生：当前 bucket 是否处于空态（首屏拉完且无错误且 0 条） */
 const currentIsEmpty = computed(() => {
@@ -480,6 +483,43 @@ export function Timeline(): VNode {
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [workerB]);
+
+  // ANDROID-PULL-REFRESH-1：App 原生下拉刷新 → 只重新 loadFeed 当前 tab（不整页 reload）
+  // - 同步 preventDefault 告知 App 事件已被接管（否则 App 回退 webView.reload()）
+  // - soft 保留旧列表直到新数据返回；结束/失败后经 appBridge 通知原生收起刷新指示
+  useEffect(() => {
+    if (!workerB || typeof window === 'undefined') return;
+    const handlePullRefresh = (event: Event): void => {
+      const tab = activeTab.value;
+      if (!isFeedTab(tab)) return;
+      event.preventDefault();
+      if (pullRefreshInFlight) {
+        void pullRefreshInFlight.finally(() => appBridge.notifyPullRefreshDone());
+        return;
+      }
+      const b = buckets[tab];
+      if (b.loading.value || b.loadingMore.value) {
+        appBridge.notifyPullRefreshDone();
+        return;
+      }
+      const task = loadFeed({
+        tab,
+        workerBUrl: workerB,
+        cursorParam: null,
+        append: false,
+        soft: true,
+      });
+      pullRefreshInFlight = task;
+      void task.finally(() => {
+        if (pullRefreshInFlight === task) pullRefreshInFlight = null;
+        appBridge.notifyPullRefreshDone();
+      });
+    };
+    window.addEventListener('hailuo:pull-refresh', handlePullRefresh);
+    return () => {
+      window.removeEventListener('hailuo:pull-refresh', handlePullRefresh);
     };
   }, [workerB]);
 
