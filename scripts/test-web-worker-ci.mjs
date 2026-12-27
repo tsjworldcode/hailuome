@@ -113,5 +113,30 @@ check('ci-patch-pages-bindings 标注 P2W-M4-3 回滚保留', /P2W-M4-3/.test(re
 const pkg = JSON.parse(read('package.json'));
 check('package.json 注册 test:web-worker-ci', typeof pkg.scripts?.['test:web-worker-ci'] === 'string');
 
+// 10) P2W-DUAL-WEB-1：默认双 Web 入口（Web Worker + Pages）
+const ciDeployWebSrc = read('scripts/ci-deploy-web.mjs');
+const localWeb = read('scripts/deploy-web-only.mjs');
+const pagesFn = read('web/functions/[[path]].js');
+const patchPages = read('scripts/ci-patch-pages-bindings.mjs');
+check(
+  'ci-deploy-web 默认同时部署 Pages（ensurePagesProject + patch bindings + pages deploy）',
+  /ensurePagesProject/.test(ciDeployWebSrc) &&
+    /ci-patch-pages-bindings\.mjs/.test(ciDeployWebSrc) &&
+    /'pages'[\s\S]{0,80}'deploy'[\s\S]{0,80}'dist'/.test(ciDeployWebSrc) &&
+    /--skip-pages/.test(ciDeployWebSrc),
+);
+check(
+  'deploy-web-only 默认同时部署 Pages（ensure-pages-project + patch bindings + pages deploy）',
+  /ensure-pages-project\.mjs/.test(localWeb) &&
+    /ci-patch-pages-bindings\.mjs/.test(localWeb) &&
+    /'pages'[\s\S]{0,80}'deploy'[\s\S]{0,80}'dist'/.test(localWeb) &&
+    /--skip-pages/.test(localWeb),
+);
+check(
+  'Pages Functions /media/thumb/* 走 WEB_WORKER Service Binding，与 Worker 封面代理复用',
+  /\/media\/thumb\//.test(pagesFn) && /env\?\.WEB_WORKER\?\.fetch/.test(pagesFn),
+);
+check('ci-patch-pages-bindings 绑定 WEB_WORKER Service Binding', /services\.WEB_WORKER\s*=/.test(patchPages));
+
 console.log(`\npassed=${passed} failed=${failed}\n`);
 process.exit(failed > 0 ? 1 : 0);

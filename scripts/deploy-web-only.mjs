@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
- * P2W-M3-3：仅部署 Web Worker + Static Assets（替代旧 deploy-pages-only.mjs）。
+ * P2W-M3-3 + P2W-DUAL-WEB-1：同时部署 Web Worker（Static Assets + Owner Gateway）与
+ * Cloudflare Pages（同一份 dist + Pages Functions 双 Web 入口，兼顾中国大陆 pages.dev 可达性）。
  *
- * 流程：gen allowlist → build web → patch web/wrangler.toml → wrangler deploy（+ secret put）。
- * 旧 deploy-pages-only.mjs 保留用于 Pages 回滚；main 上仍使用 Pages。
+ * 流程：gen allowlist → build web → patch web/wrangler.toml → wrangler deploy（+ secret put）
+ *       → ensure Pages 项目 → PATCH Pages 绑定（含 WEB_WORKER）→ wrangler pages deploy dist。
+ * 旧 deploy-pages-only.mjs 保留用于 Pages 单独热修。
  *
- * 用法：node scripts/deploy-web-only.mjs [--token-file scripts/cloudflare-api-token.json] [--skip-build] [--dry-run]
+ * 用法：node scripts/deploy-web-only.mjs [--token-file scripts/cloudflare-api-token.json] [--skip-build] [--skip-pages] [--dry-run]
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -25,20 +27,54 @@ function parseArgs(argv) {
   const opts = {
     tokenFile: path.join(root, 'scripts', 'cloudflare-api-token.json'),
     skipBuild: false,
+    skipPages: process.env.HAILUO_SKIP_PAGES === '1',
     dryRun: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--token-file' && argv[i + 1]) opts.tokenFile = path.resolve(argv[++i]);
     else if (argv[i] === '--skip-build') opts.skipBuild = true;
+    else if (argv[i] === '--skip-pages') opts.skipPages = true;
     else if (argv[i] === '--dry-run') opts.dryRun = true;
     else if (argv[i] === '--help' || argv[i] === '-h') {
-      console.log('用法：node scripts/deploy-web-only.mjs [--token-file <path>] [--skip-build] [--dry-run]');
+      console.log('用法：node scripts/deploy-web-only.mjs [--token-file <path>] [--skip-build] [--skip-pages] [--dry-run]');
       process.exit(0);
     } else {
       throw new Error(`未知参数：${argv[i]}`);
     }
   }
   return opts;
+}
+
+/** 用本地 token 配置构造临时 state，复用 CI 的 Pages 绑定 PATCH（含 WEB_WORKER Service Binding）。 */
+function patchPagesBindingsFromConfig(config, { env, pagesProject, webWorkerName }) {
+  const statePath = path.join(root, 'scripts', '.tmp-pages-patch-state.json');
+  const state = {
+    account_id: env.CLOUDFLARE_ACCOUNT_ID,
+    PAGES_PROJECT_NAME: pagesProject,
+    WEB_WORKER_NAME: webWorkerName,
+    WORKER_A_NAME: config.WORKER_A_NAME,
+    WORKER_B_NAME: config.WORKER_B_NAME,
+    urls: { worker_b_url: env.PUBLIC_WORKER_B_URL },
+    kv: { STATE_KV: config.STATE_KV_ID },
+    secrets: { INTERNAL_FORWARD_SECRET: config.INTERNAL_FORWARD_SECRET || '' },
+    REGISTRY_URL: config.REGISTRY_URL || '',
+    skip_secret_put: false,
+  };
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 2), 'utf8');
+  try {
+    run(
+      'ci-patch-pages-bindings',
+      process.execPath,
+      ['scripts/ci-patch-pages-bindings.mjs'],
+      { env: { ...env, CI_DEPLOY_STATE_PATH: statePath }, shell: false },
+    );
+  } finally {
+    try {
+      fs.unlinkSync(statePath);
+    } catch {
+      /* 临时文件清理失败不影响部署结果 */
+    }
+  }
 }
 
 function run(label, bin, args, { cwd = root, env = process.env, input, shell = false } = {}) {
@@ -122,11 +158,48 @@ async function main() {
         const { webUrl } = await resolveDeployUrlsFromConfig(config);
         console.log(`\nWeb Worker deploy OK: ${values.workerName}`);
         console.log(`Web URL: ${webUrl}`);
-        console.log('旧 Pages URL 仍保留作回滚；需要时运行 npm run restore:wrangler-placeholders 还原 web/wrangler.toml 占位。');
       } catch (err) {
         console.warn(`[deploy-web-only] 解析 workers.dev URL 失败（不阻塞部署）：${err?.message || err}`);
         console.log(`\nWeb Worker deploy OK: ${values.workerName}`);
       }
+
+      // P2W-DUAL-WEB-1：默认同时更新 Pages 双入口（同 dist + Pages Functions）。
+      if (opts.skipPages) {
+        console.log('[deploy-web-only] --skip-pages / HAILUO_SKIP_PAGES=1：跳过 Pages 同步');
+      } else {
+        const pagesProject = String(config.PAGES_PROJECT_NAME || config.WEB_WORKER_NAME || values.workerName).trim();
+        if (!config.PAGES_PROJECT_NAME) {
+          throw new Error('token 缺少 PAGES_PROJECT_NAME，无法同步 Pages 双入口（可加 --skip-pages 跳过）');
+        }
+        run(
+          'ensure-pages-project',
+          process.execPath,
+          ['scripts/ensure-pages-project.mjs', '--token-file', opts.tokenFile],
+          { env, shell: false },
+        );
+        patchPagesBindingsFromConfig(config, { env, pagesProject, webWorkerName: values.workerName });
+        const branch = String(config.PAGES_BRANCH || 'main').trim() || 'main';
+        const pagesDeploy = wranglerArgs([
+          'pages',
+          'deploy',
+          'dist',
+          '--project-name',
+          pagesProject,
+          '--branch',
+          branch,
+          '--commit-dirty=true',
+          '--commit-message',
+          'local-dual-web',
+        ]);
+        run('wrangler pages deploy', pagesDeploy.bin, pagesDeploy.args, {
+          cwd: path.join(root, 'web'),
+          env,
+          shell: Boolean(pagesDeploy.shell),
+        });
+        console.log(`Pages URL: https://${pagesProject}.pages.dev`);
+        console.log('双 Web 入口已同步：Web Worker + Pages');
+      }
+      console.log('需要时运行 npm run restore:wrangler-placeholders 还原 web/wrangler.toml 占位。');
     } else {
       console.log(`\n[deploy-web-only] dry-run OK: ${values.workerName}`);
     }

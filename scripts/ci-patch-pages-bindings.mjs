@@ -2,12 +2,13 @@
  * M8-12 · PATCH Pages Production 绑定（硬失败 + 结构化排障日志）
  *
  * P2W-M4-3：Web 入口已迁到 Web Worker + Static Assets（绑定写在 web/wrangler.toml，
- * secret 由 ci-deploy-web.mjs 注入）。本脚本仅作旧 Pages 回滚工具保留，新部署链路不再调用；
- * 计划 M8 确认无回滚依赖后删除。
+ * secret 由 ci-deploy-web.mjs 注入）。P2W-DUAL-WEB-1 起因中国大陆对 workers.dev 可达性不稳定，
+ * 恢复 Pages 作为双 Web 入口，由 ci-deploy-web.mjs 在 Worker 部署后调用本脚本并发布 Pages；
+ * 本脚本不再只是回滚工具。
  *
  * 对齐本地 finalize-hailuo-deploy.mjs：
  *   PUBLIC_WORKER_B_URL / PUBLIC_REGISTRY_URL / INTERNAL_FORWARD_SECRET
- *   WORKER_A + WORKER_B Service Binding / STATE_KV
+ *   WORKER_A + WORKER_B + WEB_WORKER Service Binding / STATE_KV
  *
  * M-WORKFLOW-PAGES-1：必须在 `wrangler pages deploy` **之前**调用。
  * M-WORKFLOW-HARDEN-1：失败一律 exit≠0（禁假绿）。
@@ -278,6 +279,7 @@ async function main() {
   }
 
   const projectName = state.PAGES_PROJECT_NAME;
+  const webWorkerName = state.WEB_WORKER_NAME || state.PAGES_PROJECT_NAME;
   const workerBUrl = state.urls?.worker_b_url;
   const workerAName = state.WORKER_A_NAME;
   const workerBName = state.WORKER_B_NAME;
@@ -428,6 +430,10 @@ async function main() {
   if (workerBName) {
     services.WORKER_B = { service: workerBName, environment: 'production' };
   }
+  // 双 Web 入口：Pages Functions 的 /media/thumb/* 走 Service Binding 复用 Web Worker 封面代理。
+  if (webWorkerName) {
+    services.WEB_WORKER = { service: webWorkerName, environment: 'production' };
+  }
   kvNamespaces.STATE_KV = { namespace_id: stateKvId };
 
   console.log(`  · fail_open 对齐 production=preview=${failOpen}`);
@@ -459,7 +465,7 @@ async function main() {
   );
 
   console.log(
-    'Pages Production 绑定 PATCH 成功（PUBLIC_WORKER_B_URL / PUBLIC_REGISTRY_URL / WORKER_A / WORKER_B / STATE_KV）',
+    'Pages Production 绑定 PATCH 成功（PUBLIC_WORKER_B_URL / PUBLIC_REGISTRY_URL / WORKER_A / WORKER_B / WEB_WORKER / STATE_KV）',
   );
   console.log(
     `  · 将写入：WORKER_A=${workerAName} WORKER_B=${workerBName || '(skip)'} STATE_KV=sha8=${sha8(stateKvId)} registry=${registryUrl}`,

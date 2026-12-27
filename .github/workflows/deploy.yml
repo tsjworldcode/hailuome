@@ -6,7 +6,7 @@
 # 站主 fork 本仓后若仍用本工作流：
 # 1. 在 GitHub → Settings → Secrets and variables → Actions 配置以下任一组合：
 #    A. **Scoped API Token（推荐）**：
-#       - CLOUDFLARE_API_TOKEN  （Edit Cloudflare Workers + D1 + KV + Workers Analytics Engine；旧 Pages 回滚才需 Pages 权限）
+#       - CLOUDFLARE_API_TOKEN  （Edit Cloudflare Workers + D1 + KV + Workers Analytics Engine + Cloudflare Pages Edit；双 Web 入口需同时发布 Pages）
 #       - CLOUDFLARE_ACCOUNT_ID （可选；多账号场景消歧时手动设；省略则强制走 API /accounts 自动探测）
 #    B. **Global API Key（兼容，不推荐）**：
 #       - CLOUDFLARE_GLOBAL_API_KEY    （账户级根密钥）
@@ -20,7 +20,7 @@
 # 2. Actions → 「Deploy hailuome」→ Run workflow
 #
 # 部署流程（三段独立 job，UI 上清晰可见）：
-#   bootstrap → deploy-workers → deploy-web（Web Worker + Static Assets + Owner Gateway）
+#   bootstrap → deploy-workers → deploy-web（Web Worker + Static Assets + Owner Gateway 与 Pages 双 Web 入口）
 #
 # M-WORKFLOW-ENV-1：Prepare 之后的 step **不要**再写
 #   CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -407,10 +407,10 @@ jobs:
         if-no-files-found: error
 
 # ══════════════════════════════════════════════════════════════════
-# Job 3：Deploy Web — 构建 + 部署 Web Worker（Static Assets + Owner Gateway）
+# Job 3：Deploy Web — 构建 + 同时部署 Web Worker（Static Assets + Owner Gateway）与 Pages
 # ══════════════════════════════════════════════════════════════════
   deploy-web:
-    name: 🌐 Deploy Web（Web Worker + Static Assets）
+    name: 🌐 Deploy Web（Worker + Pages 双入口）
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: deploy-workers
@@ -467,8 +467,8 @@ jobs:
         export PUBLIC_REGISTRY_URL="$REGISTRY_FOR_BUILD"
         npm run build --workspace=web
 
-    # P2W-M4-2/M4-3：不再 PATCH/部署 Pages；Web 配置已在 web/wrangler.toml（Service Binding + STATE_KV + 变量）
-    - name: Deploy Web Worker
+    # P2W-DUAL-WEB-1：同一份 dist 同时部署 Web Worker 与 Pages（Pages 侧 PATCH 绑定 + WEB_WORKER Service Binding）
+    - name: Deploy Web Worker + Pages
       env:
         CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         CLOUDFLARE_GLOBAL_API_KEY: ${{ secrets.CLOUDFLARE_GLOBAL_API_KEY }}

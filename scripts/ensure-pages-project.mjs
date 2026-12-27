@@ -1,8 +1,9 @@
 /**
  * 确保 Cloudflare Pages 项目存在（REST API，比 wrangler create 更稳）。
  *
- * P2W-M3-5：Web 入口已迁到 Web Worker + Static Assets；本脚本仅作旧 Pages 回滚/备份工具保留，
- * 新部署链路（deploy-all.ps1）不再调用。计划 M8 确认无回滚依赖后删除。
+ * P2W-M3-5：本脚本曾仅作为旧 Pages 回滚/备份工具保留；P2W-DUAL-WEB-1 起因中国大陆对 workers.dev
+ * 可达性不稳定，恢复 Pages 作为双 Web 入口，本脚本重新成为 Pages 发布前置步骤。
+ * 本地 deploy-web-only.mjs 会在发布 Pages 前调用本脚本，CI 由 ci-deploy-web.mjs 直接确保项目存在。
  *
  * 用法：node scripts/ensure-pages-project.mjs --token-file scripts/cloudflare-api-token.json
  */

@@ -32,6 +32,9 @@ function buildMarkdown(state) {
   const bUrl = state.urls?.worker_b_url || '';
   // P2W-M4-6：Web 入口展示 Web Worker URL / 名称；旧 state 只有 pages_url 时兼容回落
   const webUrl = state.urls?.web_url || state.urls?.pages_url || '';
+  const pagesUrl =
+    state.urls?.pages_url ||
+    (state.PAGES_PROJECT_NAME ? `https://${state.PAGES_PROJECT_NAME}.pages.dev` : '');
   const webName = state.WEB_WORKER_NAME || state.PAGES_PROJECT_NAME || '';
   const bName = state.WORKER_B_NAME || '';
   const ae = analyticsLabel(state.analytics);
@@ -52,6 +55,7 @@ function buildMarkdown(state) {
     `| 身份派生 | ${identityNote} |`,
     `| Worker B（公开读） | ${bUrl} |`,
     `| Web Worker（站主 Web） | ${webUrl} |`,
+    ...(pagesUrl ? [`| Pages（双 Web 入口） | ${pagesUrl} |`] : []),
     `| Worker B 名 | \`${bName}\` |`,
     `| Web Worker 名 | \`${webName}\` |`,
     `| Analytics Engine | ${ae} |`,

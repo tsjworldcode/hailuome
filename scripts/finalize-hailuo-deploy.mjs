@@ -84,7 +84,7 @@ async function trySetPagesProductionEnv(
   accountId,
   token,
   projectName,
-  { workerBUrl, workerAName, workerBName, internalForwardSecret, registryUrl, stateKvId },
+  { workerBUrl, workerAName, workerBName, webWorkerName, internalForwardSecret, registryUrl, stateKvId },
 ) {
   try {
     const project = await cfFetch(
@@ -132,6 +132,13 @@ async function trySetPagesProductionEnv(
       // M7-36：公开读代理优先 Service Binding，避免 workers.dev 公网不可达导致 Feed 503。
       services.WORKER_B = {
         service: workerBName,
+        environment: 'production',
+      };
+    }
+    if (webWorkerName) {
+      // 双 Web 入口：Pages 的 /media/thumb/* 通过 Service Binding 复用 Web Worker 封面代理。
+      services.WEB_WORKER = {
+        service: webWorkerName,
         environment: 'production',
       };
     }
@@ -244,6 +251,7 @@ async function main() {
           workerBUrl,
           workerAName,
           workerBName,
+          webWorkerName: urls.webWorkerName,
           internalForwardSecret:
             (config.INTERNAL_FORWARD_SECRET && String(config.INTERNAL_FORWARD_SECRET).trim()) || '',
           registryUrl:

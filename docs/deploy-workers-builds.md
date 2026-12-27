@@ -43,8 +43,8 @@
 | Deploy command | `npm run deploy:ci` |
 
 5. **API token**：用 Builds 自动创建的 Token（或自建一枚），打开 [API Tokens](https://dash.cloudflare.com/profile/api-tokens) 编辑该 Token，**补上**：
-   - Account · **D1** · Edit  
-   （其余 Workers / KV / R2 等若已有可保留；**不需要** Cloudflare Pages 权限——新部署不再创建/PATCH Pages，旧 Pages 仅作回滚）
+   - Account · **D1** · Edit；**Cloudflare Pages · Edit**（双 Web 入口需要发布 Pages）
+   （其余 Workers / KV / R2 等若已有可保留）
 6. 保存 → **Retry build** / push `main`，约 10～20 分钟。
 
 构建日志末尾有 **Worker B**、**Web Worker**、占位 handle。**不会**打印 Worker A（私密写层）。
@@ -58,10 +58,10 @@
 | 阶段 | 动作 |
 |---|---|
 | Credentials | 优先用环境 Token；Workers Builds 无 env Token 时依赖 Builds 已选 Token + `wrangler` |
-| Bootstrap | 稳定身份（账号+槽位）+ 6 D1 + 3 KV + 回填 A/B 与 `web/wrangler.toml`（不创建 Pages） |
+| Bootstrap | 稳定身份（账号+槽位）+ 6 D1 + 3 KV + 回填 A/B 与 `web/wrangler.toml`；Pages 项目由 Web 部署阶段按需创建/复用 |
 | 可选 R2 | 探测或创建桶 `hailuo-node-media-{组码}`，临时绑定 `HAILUO_IMAGE_R2`（A/B 同一个桶）。失败只跳过，继续用 KV。**勿删**这个桶和绑定。不想建：变量 `SKIP_R2=1` |
 | Secrets | 首次注入；升级已有 Worker A 则保留 |
-| Migrations / Deploy | 六库 apply → A → **seed 站主** → B → secrets（含 `REGISTRY_URL`）→ URL 回填（`WORKER_A_ORIGIN=Web Worker URL` 并回填 `web/wrangler.toml`）→ redeploy → `ci-deploy-web.mjs` 部署 Web Worker（Static Assets + Owner Gateway，注入 `INTERNAL_FORWARD_SECRET`） |
+| Migrations / Deploy | 六库 apply → A → **seed 站主** → B → secrets（含 `REGISTRY_URL`）→ URL 回填（`WORKER_A_ORIGIN=Web Worker URL` 并回填 `web/wrangler.toml`）→ redeploy → `ci-deploy-web.mjs` 部署 Web Worker 与 Pages 双入口（Static Assets + Owner Gateway + Pages Functions，注入 `INTERNAL_FORWARD_SECRET`） |
 | Analytics Engine | 默认剥离 production `ANALYTICS`（防未开通 AE 时报 `10089`）；仅 `OTEL_ENABLED=true` 且已开 Dashboard 时保留 |
 
 入口：`npm run deploy:ci` → `scripts/ci-deploy-all.mjs`。
@@ -82,7 +82,7 @@ CI（Workers Builds 与 GitHub Actions 共用同一套）**不是每次随机**�
 
 ## 部署后
 
-1. 打开日志/Summary 里的 **Web Worker 地址**（`hailuo-web-*.workers.dev`；旧 `*.pages.dev` 仅作回滚）  
+1. 打开日志/Summary 里的 **Web Worker 地址**（`hailuo-web-*.workers.dev`）或 **Pages 双入口地址**（`hailuo-web-*.pages.dev`；中国大陆优先使用 `pages.dev`）
 2. 用部署时设置的 `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD` 登录（首次部署必须配置强密码，登录后强制改密；已有站主不会被覆盖）  
 3. 设置 → 登记注册中心（`https://hailuo-registry.allovo.eu.org`）  
 4. 可选：`npm run smoke:remote`（本机设 `WEB_URL` / `WORKER_B_URL` / `BOOTSTRAP_HANDLE`；旧 `PAGES_URL` 仍兼容）
@@ -98,7 +98,7 @@ CI（Workers Builds 与 GitHub Actions 共用同一套）**不是每次随机**�
 
 ### Q：报 D1 权限错误？
 
-编辑 Builds 使用的那枚 Token → 补 **D1 Edit** → Retry。新部署不再需要 Cloudflare Pages 权限（旧 Pages 回滚工具保留）。
+编辑 Builds 使用的那枚 Token → 补 **D1 Edit** 与 **Cloudflare Pages Edit** → Retry。
 
 ### Q：构建报缺 `CLOUDFLARE_API_TOKEN`，或 Web Worker 绑定/密钥异常？
 
@@ -109,7 +109,7 @@ CI（Workers Builds 与 GitHub Actions 共用同一套）**不是每次随机**�
 2. （可选）变量 `CLOUDFLARE_ACCOUNT_ID` = 仪表盘右侧 Account ID  
 3. Retry  
 
-Web Worker 的 `WORKER_A` / `WORKER_B` / `STATE_KV` / `PUBLIC_*` 写在 `web/wrangler.toml`（由 bootstrap/finalize 回填），`INTERNAL_FORWARD_SECRET` 由 `ci-deploy-web.mjs` 在 Worker 存在后 `secret put` 并再次 deploy 验证；不再有 Pages HTTP PATCH。URL 回填会优先走 API，失败时回落 `wrangler deployments list`。
+Web Worker 的 `WORKER_A` / `WORKER_B` / `STATE_KV` / `PUBLIC_*` 写在 `web/wrangler.toml`（由 bootstrap/finalize 回填），`INTERNAL_FORWARD_SECRET` 由 `ci-deploy-web.mjs` 在 Worker 存在后 `secret put` 并再次 deploy 验证；随后由 `ci-patch-pages-bindings.mjs` PATCH Pages 绑定（`WORKER_A` / `WORKER_B` / `WEB_WORKER` / `STATE_KV`）并发布 `wrangler pages deploy dist`。URL 回填会优先走 API，失败时回落 `wrangler deployments list`。
 
 ### Q：和官方 Deploy 按钮？
 

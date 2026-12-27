@@ -149,7 +149,7 @@ check(
       'Deploy Worker B\n',
       'Redeploy Worker A (after URL vars)\n',
       'Redeploy Worker B (after URL vars)\n',
-      'Deploy Web Worker\n',
+      'Deploy Web Worker + Pages\n',
     ];
     for (const m of markers) {
       const i = wf.indexOf(m);
@@ -625,12 +625,12 @@ if (existsSync(join(root, 'scripts/test-deploy-workers-builds.mjs'))) {
 }
 // 部署前资源清单：README（私仓与公开仓模板）必须写清账号占用与共享配额，避免用户把节点塞进已有项目的账号
 check(
-  'README 部署前含账号资源清单（6 D1 / 3 KV / 3 Worker（含 Web Worker）/ 0 Pages 新部署 / 1 Cron）',
+  'README 部署前含账号资源清单（6 D1 / 3 KV / 3 Worker（含 Web Worker）/ 1 Pages 双入口 / 1 Cron）',
   /账号资源清单与准备/.test(readme) &&
     /6 个/.test(readme) &&
     /3 个/.test(readme) &&
     /3 个\*\*（Worker A/.test(readme) &&
-    /新部署不创建/.test(readme) &&
+    /1 个\*\*（与 Web Worker 同名/.test(readme) &&
     /1 条/.test(readme) &&
     readme.includes('6/10') &&
     readme.includes('1/5'),

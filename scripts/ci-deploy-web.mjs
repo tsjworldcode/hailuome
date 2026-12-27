@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 /**
- * P2W-M4-2：CI / Workers Builds 部署 Web Worker（Static Assets + Owner Gateway）。
+ * P2W-M4-2 + P2W-DUAL-WEB-1：CI / Workers Builds 同时部署 Web Worker（Static Assets + Owner Gateway）
+ * 与 Cloudflare Pages（同一份 dist + Pages Functions 双 Web 入口）。
  *
  * 流程：读 state → patch web/wrangler.toml →（可选）build web → deploy Web Worker
- *       → wrangler secret put INTERNAL_FORWARD_SECRET → redeploy 验证。
+ *       → wrangler secret put INTERNAL_FORWARD_SECRET → redeploy 验证
+ *       → 确保 Pages 项目存在 → PATCH Pages 绑定（含 WEB_WORKER）→ wrangler pages deploy dist。
  * 适配 Workers Builds（npm run deploy:ci）与 GitHub Actions deploy-web job。
  *
- * 用法：node scripts/ci-deploy-web.mjs [--skip-build] [--state <path>]
+ * 用法：node scripts/ci-deploy-web.mjs [--skip-build] [--skip-pages] [--state <path>]
  */
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -27,12 +29,17 @@ function die(msg, code = 2) {
 }
 
 function parseArgs(argv) {
-  const opts = { skipBuild: false, statePath: process.env.CI_DEPLOY_STATE_PATH || path.join(root, 'scripts', '.ci-deploy-state.json') };
+  const opts = {
+    skipBuild: false,
+    skipPages: process.env.HAILUO_SKIP_PAGES === '1',
+    statePath: process.env.CI_DEPLOY_STATE_PATH || path.join(root, 'scripts', '.ci-deploy-state.json'),
+  };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--skip-build') opts.skipBuild = true;
+    else if (argv[i] === '--skip-pages') opts.skipPages = true;
     else if (argv[i] === '--state' && argv[i + 1]) opts.statePath = path.resolve(argv[++i]);
     else if (argv[i] === '--help' || argv[i] === '-h') {
-      console.log('用法：node scripts/ci-deploy-web.mjs [--skip-build] [--state <path>]');
+      console.log('用法：node scripts/ci-deploy-web.mjs [--skip-build] [--skip-pages] [--state <path>]');
       process.exit(0);
     } else if (argv[i] !== '') {
       die(`未知参数：${argv[i]}`);
@@ -115,6 +122,48 @@ async function syncLegacyPagesInternalForwardSecret({ accountId, projectName, se
     throw new Error(`PATCH Pages failed http=${patch.status} code=${pdata.errors?.[0]?.code ?? 'n/a'}`);
   }
   return { updated: true };
+}
+
+function buildPagesApiHeaders(env) {
+  const token = String(env.CLOUDFLARE_API_TOKEN || '').trim();
+  const key = String(env.CLOUDFLARE_API_KEY || env.CLOUDFLARE_GLOBAL_API_KEY || '').trim();
+  const email = String(env.CLOUDFLARE_EMAIL || '').trim();
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  else if (key && email) {
+    headers['X-Auth-Email'] = email;
+    headers['X-Auth-Key'] = key;
+  } else {
+    return null;
+  }
+  return headers;
+}
+
+/** 双 Web 入口：Pages 项目不存在时创建（与 Web Worker 同名），已有则复用。 */
+async function ensurePagesProject({ accountId, projectName, env }) {
+  if (!accountId || !projectName) throw new Error('ensurePagesProject 缺少 accountId/projectName');
+  const headers = buildPagesApiHeaders(env);
+  if (!headers) throw new Error('no Pages API auth');
+  const base = `https://api.cloudflare.com/client/v4/accounts/${accountId}/pages/projects`;
+  const getRes = await fetch(`${base}/${encodeURIComponent(projectName)}`, { headers });
+  const getData = await getRes.json().catch(() => ({}));
+  if (getData.success) return { created: false };
+  const code = getData.errors?.[0]?.code;
+  if (!(getRes.status === 404 || code === 8000007)) {
+    throw new Error(`GET Pages failed http=${getRes.status} code=${code ?? 'n/a'}`);
+  }
+  const createRes = await fetch(base, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ name: projectName, production_branch: 'main' }),
+  });
+  const createData = await createRes.json().catch(() => ({}));
+  if (!createData.success) {
+    throw new Error(
+      `create Pages failed http=${createRes.status} code=${createData.errors?.[0]?.code ?? 'n/a'}`,
+    );
+  }
+  return { created: true };
 }
 
 async function main() {
@@ -227,7 +276,50 @@ async function main() {
   const webUrl =
     state.urls?.web_url || `https://${workerName}.workers.dev`;
   console.log(`\n✓ Web Worker 部署完成：${webUrl}`);
-  console.log('  （旧 Pages 项目与 *.pages.dev 保留作回滚，见迁移报告 M6/M7）\n');
+
+  // P2W-DUAL-WEB-1：默认同时部署 Pages（中国大陆 many regions 可访问 pages.dev，workers.dev 不稳）。
+  if (opts.skipPages) {
+    console.log('  ↷ --skip-pages / HAILUO_SKIP_PAGES=1：跳过 Pages 双入口部署\n');
+    return;
+  }
+  const pagesProject = String(state.PAGES_PROJECT_NAME || workerName || '').trim();
+  if (!pagesProject) die('state 缺少 PAGES_PROJECT_NAME / WEB_WORKER_NAME，无法部署 Pages');
+  state.PAGES_PROJECT_NAME = pagesProject;
+  state.WEB_WORKER_NAME = workerName;
+  try {
+    fs.writeFileSync(opts.statePath, JSON.stringify(state, null, 2) + '\n', 'utf8');
+  } catch (err) {
+    console.warn(`  ⚠ 写回 state.PAGES_PROJECT_NAME 失败（继续）：${err?.message || err}`);
+  }
+  const ensured = await ensurePagesProject({ accountId, projectName: pagesProject, env });
+  console.log(
+    ensured.created
+      ? `  ✓ 已创建 Pages 项目：${pagesProject}`
+      : `  ✓ Pages 项目已存在：${pagesProject}`,
+  );
+  // 先 PATCH Pages 绑定 / 环境变量，再上传同一份 dist + web/functions。
+  run('ci-patch-pages-bindings', process.execPath, ['scripts/ci-patch-pages-bindings.mjs'], { env });
+  run(
+    'wrangler pages deploy',
+    'npx',
+    [
+      '--yes',
+      WRANGLER_PKG,
+      'pages',
+      'deploy',
+      'dist',
+      '--project-name',
+      pagesProject,
+      '--branch',
+      'main',
+      '--commit-dirty=true',
+      '--commit-message',
+      `ci-dual-web-${workerName}`,
+    ],
+    { cwd: path.join(root, 'web'), env },
+  );
+  console.log(`\n✓ Pages 部署完成：https://${pagesProject}.pages.dev`);
+  console.log('  双 Web 入口已同步：Worker（workers.dev）+ Pages（pages.dev）\n');
 }
 
 main().catch((err) => {

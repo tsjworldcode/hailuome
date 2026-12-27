@@ -235,6 +235,26 @@ export async function onRequest(context) {
   const url = new URL(context.request.url);
   const method = context.request.method.toUpperCase();
 
+  // 双 Web 入口：Pages 复用 Web Worker 的同源视频封面代理，避免两套封面抓取逻辑漂移。
+  if (url.pathname.startsWith('/media/thumb/')) {
+    if (!context.env?.WEB_WORKER?.fetch) {
+      return errorJson(
+        503,
+        'WEB_WORKER_BINDING_MISSING',
+        'Pages 站主通道未绑定 Web Worker，请检查 Pages 的 WEB_WORKER Service Binding',
+      );
+    }
+    const pathWithQuery = `${url.pathname}${url.search}`;
+    return context.env.WEB_WORKER.fetch(
+      new Request(`https://web-worker.internal${pathWithQuery}`, {
+        method,
+        headers: context.request.headers,
+        body: method === 'GET' || method === 'HEAD' ? undefined : context.request.body,
+        redirect: 'manual',
+      }),
+    );
+  }
+
   if (isAllowedOwnerPath(method, url.pathname)) {
     return forwardToWorkerA(context, url, method);
   }

@@ -11,7 +11,7 @@
 - **Data ownership**: posts, follows, direct messages, and group chats live in your Cloudflare D1 / KV.
 - **End-to-end encrypted DMs and group chats**: private message and group chat content is encrypted in the browser; the server only relays and stores ciphertext.
 - **Separated read/write layers**: Worker A handles owner writes and authentication and is never exposed publicly; Worker B is the only public read entry point for followers and other nodes.
-- **Low operational overhead**: built on Cloudflare Workers, D1, and KV (the web frontend is hosted by Web Worker Static Assets; legacy Pages is kept only for rollback). No VPS to maintain (you still configure GitHub and Cloudflare).
+- **Low operational overhead**: built on Cloudflare Workers, D1, and KV (the web frontend is served by both Web Worker Static Assets and a same-named Pages dual entry; prefer `pages.dev` in mainland China). No VPS to maintain (you still configure GitHub and Cloudflare).
 - **Open source**: licensed under AGPL-3.0-only. Contributions, deployment feedback, and testing are welcome.
 
 ---
@@ -80,7 +80,7 @@ flowchart LR
 
 ## Quick start (GitHub Actions)
 
-The first deployment must use **GitHub Actions**. It automatically creates D1 / KV resources and deploys Worker A, Worker B, and the Web Worker (Static Assets + Owner Gateway; no Pages project is created). Button-based one-click deploy templates do not create these resources and will fail on first run.
+The first deployment must use **GitHub Actions**. It automatically creates D1 / KV resources and deploys Worker A, Worker B, the Web Worker (Static Assets + Owner Gateway), and a same-named Pages dual web entry (the same frontend is published to both `workers.dev` and `pages.dev`; users in mainland China should prefer `pages.dev`). Button-based one-click deploy templates do not create these resources and will fail on first run.
 
 ### Account resources checklist (read before deploying)
 
@@ -91,8 +91,8 @@ A single Hailuome node creates and keeps the following resources in your Cloudfl
 | D1 databases | **6** (`IDENTITY_DB` / `GOVERNANCE_DB` / `CONTENT_DB` / `DB_IMPORT` / `MESSAGING_DB` / `MESSAGING_SHARD_1`) | 10 / account | Uses **6/10**, leaving 4 database slots |
 | KV namespaces | **3** (`POSTS_CACHE_KV` / `IMAGE_KV` / `STATE_KV`) | — | Post cache, images (default), and node state |
 | R2 media bucket (optional) | **1** (`hailuo-node-media-{group}`) | ~10 GB/month storage | Deployment auto-probes: creates/reuses the bucket and binds `HAILUO_IMAGE_R2` when **Workers R2 Storage Edit** permission is available; skipped on failure/no permission and images continue using `IMAGE_KV` (`SKIP_R2=1` opts out) |
-| Workers | **3** (Worker A private write layer + Worker B public read layer + Web Worker for Static Assets and Owner Gateway) | — | A `workers.dev` subdomain is registered automatically if the account has none; legacy Pages is kept only for rollback |
-| Pages | **0** (new deployments do not create one; legacy rollback projects stay) | — | The web frontend is hosted by Web Worker Static Assets |
+| Workers | **3** (Worker A private write layer + Worker B public read layer + Web Worker for Static Assets and Owner Gateway) | — | A `workers.dev` subdomain is registered automatically if the account has none; the Web Worker and Pages project share the same name as dual web entries |
+| Pages | **1** (same name as the Web Worker; dual web entry at `pages.dev`) | — | Published together with the Web Worker on every deployment; mainland China users should prefer `pages.dev`, and cover thumbnails reuse the Worker proxy through the `WEB_WORKER` Service Binding |
 | Cron triggers | **1** (Worker A: `* * * * *`) | 5 / account | Uses **1/5**, leaving 4 trigger slots |
 
 > ⚠️ The following quotas are **shared at the account level**. Any other Worker / D1 / KV / R2 / Pages / Cron projects already in the account consume them together with this node:
@@ -109,7 +109,7 @@ A single Hailuome node creates and keeps the following resources in your Cloudfl
 
 - A **GitHub account** (fork this repository)
 - A **Cloudflare account** (Free Tier is enough; **use a fresh account with no other projects, or confirm at least 4 free D1 slots, at least 4 free Cron slots, and KV writes not consumed by other projects**; keep it separate from the official registry account to avoid shared quotas and permission boundaries)
-- A Cloudflare API Token with at least **Edit Cloudflare Workers**, **D1 Edit**, **Workers KV Storage Edit**, and **Account Settings Read** (add **Cloudflare Pages Edit** only for legacy rollback). Add **Realtime Admin** if you want automatic TURN key creation, and optionally **Workers R2 Storage Edit** — when granted, deployment automatically creates and binds the `hailuo-node-media-*` media bucket; without it deployment still succeeds (bucket creation is skipped and images continue using KV).
+- A Cloudflare API Token with at least **Edit Cloudflare Workers**, **D1 Edit**, **Workers KV Storage Edit**, **Cloudflare Pages Edit**, and **Account Settings Read**. Add **Realtime Admin** if you want automatic TURN key creation, and optionally **Workers R2 Storage Edit** — when granted, deployment automatically creates and binds the `hailuo-node-media-*` media bucket; without it deployment still succeeds (bucket creation is skipped and images continue using KV).
 
 ### Five steps
 
@@ -134,12 +134,12 @@ A single Hailuome node creates and keeps the following resources in your Cloudfl
    | `GH_SECRETS_TOKEN` | Optional | Persists an auto-created TURN key back into repository Secrets |
 
 3. Open **Actions → Deploy hailuome → Run workflow** in your fork and run the `main` branch. `reset_owner_credentials` is unchecked by default (redeploys never change existing credentials); only tick it after updating the `OWNER_SEED_PASSWORD` Secret to a new password when you forgot it (keeps the existing username, forces renaming only for the default `admin`; rotates the salt, so the old wrapped vault and DM identity must be rebuilt).
-4. Wait about 10–20 minutes (first-time resource creation is slow). When it finishes, open the run's **Summary** to get the Worker B public URL, Web Worker URL, and placeholder handle.
-5. Open the Web Worker URL and sign in with your `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD`. Change your username and password when prompted, then register with the registry in Settings.
+4. Wait about 10–20 minutes (first-time resource creation is slow). When it finishes, open the run's **Summary** to get the Worker B public URL, Web Worker URL, Pages dual-entry URL, and placeholder handle.
+5. Open the Web Worker or Pages URL (prefer `pages.dev` in mainland China) and sign in with your `OWNER_SEED_USERNAME` / `OWNER_SEED_PASSWORD`. Change your username and password when prompted, then register with the registry in Settings.
 
 > **The Worker A address is never shown in the Summary, logs, or public docs** (private write layer; owner writes go through the Web Worker Owner Gateway → Service Binding + HMAC v3).
 >
-> Re-running the workflow is idempotent: existing D1 / KV / Worker resources, owner credentials, and live secrets are not deleted or reset (only a run that explicitly ticks `reset_owner_credentials` resets the owner password). Legacy `*.pages.dev` projects stay available for rollback.
+> Re-running the workflow is idempotent: existing D1 / KV / Worker resources, owner credentials, and live secrets are not deleted or reset (only a run that explicitly ticks `reset_owner_credentials` resets the owner password). The Pages dual entry is published together with the Web Worker on every deployment.
 
 Full deployment guide (currently in Chinese): **[docs/deploy-github-actions.md](./docs/deploy-github-actions.md)**. Local PowerShell deployment: **[docs/部署指南.md](./docs/部署指南.md)**. Technical reference: **[docs/deploy.md](./docs/deploy.md)**.
 
@@ -154,7 +154,7 @@ The following reflects Cloudflare's Free plan limits **checked in December 2026*
 | `Workers` | ~100,000 requests/day; limited CPU time |
 | D1 | ~5,000,000 rows read/day, 100,000 rows written/day; ~5 GB total storage (account-level) |
 | KV | ~100,000 reads/day, 1,000 writes/day; ~1 GB total storage (account-level) |
-| Pages (legacy rollback) | Free static requests and bandwidth with limited builds; new deployments no longer use Pages (Web is served by Web Worker Static Assets) |
+| Pages | Free static requests and bandwidth with limited builds; published together with the Web Worker as the dual web entry preferred in mainland China |
 | R2 | Optional media object storage: ~10 GB/month storage; deployment auto-probes and creates the bucket (falls back to KV if skipped/failed); overage is billed |
 | TURN | Optional voice call relay (Cloudflare Realtime TURN): relays audio only when 1:1 WebRTC voice calls cannot connect directly; auto-created when the deployment token includes **Realtime Admin**, otherwise skipped with STUN/host fallback; shares ~**1,000 GB/month** free egress with SFU, then ~**$0.05/GB** (checked Dec 2026; see [official pricing](https://developers.cloudflare.com/realtime/pricing/)) |
 
@@ -166,11 +166,11 @@ The following reflects Cloudflare's Free plan limits **checked in December 2026*
 | KV namespaces | **3** | — |
 | R2 media bucket (optional) | **1** (auto-probed and created) | ~10 GB/month storage, overage may be billed; skipped when no permission/failure and images use KV |
 | Workers | **3** (Worker A + Worker B + Web Worker) | — |
-| Pages projects (legacy rollback) | **0** (new deployments do not create one) | — |
+| Pages projects (dual web entry) | **1** (same name as the Web Worker; auto-created/reused) | — |
 | Cron triggers | **1** (Worker A) | 5 / account, 4 slots left |
 
 - The project is designed around the Free Tier: counters, rate limits, sessions, and other per-request writes use D1 instead of burning the 1,000/day KV write limit.
-- A node uses **6 D1 databases** (6 of the free limit of 10), **3 KV namespaces**, **1 R2 media bucket (optional, auto-probed)**, **3 Workers** (A / B / Web), and **1 Cron trigger** (1 of 5 slots); new deployments no longer create a Pages project. **Use a Cloudflare account with no other projects for deployment**.
+- A node uses **6 D1 databases** (6 of the free limit of 10), **3 KV namespaces**, **1 R2 media bucket (optional, auto-probed)**, **3 Workers** (A / B / Web), **1 Pages project** (dual web entry), and **1 Cron trigger** (1 of 5 slots). **Use a Cloudflare account with no other projects for deployment**.
 - Do not read this as "free forever" or "unlimited": actual cost depends on node activity and optional features.
 
 ---
@@ -192,7 +192,7 @@ All of the following are **optional**: the node deploys and runs without them, a
 ## FAQ
 
 **How is Hailuome different from Mastodon / GoToSocial?**  
-Hailuome runs on Cloudflare Workers / D1 / KV with no VPS to maintain (the web frontend is hosted by Web Worker Static Assets; legacy Pages is kept only for rollback) and separates a private write layer from a public read layer. It is not an ActivityPub implementation and does not interoperate with Mastodon or Bluesky by default.
+Hailuome runs on Cloudflare Workers / D1 / KV with no VPS to maintain (the web frontend is served by both Web Worker Static Assets and a same-named Pages dual entry; prefer `pages.dev` in mainland China) and separates a private write layer from a public read layer. It is not an ActivityPub implementation and does not interoperate with Mastodon or Bluesky by default.
 
 **What happens if the registry goes down?**  
 Your node data remains in your Cloudflare account, and content pulls between already-followed nodes can continue directly against each other's Worker B. Registry-dependent features such as new node registration, handle lookup, official content, and recommendations are affected. Running your own registry is outside this repository.
