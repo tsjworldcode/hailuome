@@ -60,6 +60,8 @@ export interface FeedLatestRow {
   author_handle?: string | null;
   /** FEED-AUTHOR-DISPLAY-1：关注对象展示昵称（旧 KV 行缺省时前端回落 handle） */
   author_display_name?: string | null;
+  /** FEED-AUTHOR-VERIFIED-1：关注对象认证标记（旧 KV 行缺省为未认证） */
+  author_email_verified?: boolean | null;
   /** M9-1-4：转发帖 */
   post_kind?: string;
   repost_of_json?: string | null;

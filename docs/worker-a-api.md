@@ -96,7 +96,7 @@ X-Signature: <ed25519_signature_hex>
 
 **响应**：
 ```json
-{ "ok": true, "service": "worker-a", "version": "0.2.1" }
+{ "ok": true, "service": "worker-a", "version": "0.2.2" }
 ```
 
 ---
@@ -891,6 +891,7 @@ TOTP 管理接口均需站主 JWT。启用、禁用、刷新恢复码还必须�
         "post_id": "post_abc",
         "author_handle": "peer",
         "author_display_name": "对方昵称",
+        "author_email_verified": true,
         "content": "…",
         "sig": "…",
         "image_urls": ["https://peer.example/img/kv:img_xxx"],
@@ -912,6 +913,8 @@ TOTP 管理接口均需站主 JWT。启用、禁用、刷新恢复码还必须�
 > **LINK-PREVIEW-1**：`link_preview` 透传发帖节点抓取的预览（`feed_cache.link_preview_json`，落库前经 `normalizeLinkPreview` 清洗），读帖时不在本节点抓取外链；无预览时省略。
 
 > **FEED-AUTHOR-DISPLAY-1**：`author_display_name` 透传 `feed_cache.author_display_name`（优先远端帖子自带昵称，回落 `follows.followed_display_name`）；无昵称时省略，前端回落 `author_handle`。
+
+> **FEED-AUTHOR-VERIFIED-1**：`author_email_verified` 透传 `feed_cache.author_email_verified`（远端 `GET /posts` 自带认证标记）；仅 `true` 时下发，否则省略（未认证/旧行/未升级远端节点）。
 
 ---
 

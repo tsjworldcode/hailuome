@@ -41,6 +41,8 @@ export interface PostItem {
   readonly author_handle?: string;
   /** FEED-AUTHOR-DISPLAY-1：作者昵称（display_name），无昵称时缺省 */
   readonly author_display_name?: string;
+  /** FEED-AUTHOR-VERIFIED-1：作者认证标记（公开档案 email_verified） */
+  readonly author_email_verified?: boolean;
   readonly content: string;
   readonly sig: string;
   readonly image_urls: readonly string[];
@@ -68,6 +70,8 @@ export interface FeedItem {
   readonly author_handle?: string;
   /** FEED-AUTHOR-DISPLAY-1：关注对象昵称（display_name），缺失时前端回落 handle */
   readonly author_display_name?: string;
+  /** FEED-AUTHOR-VERIFIED-1：关注对象认证标记（公开档案 email_verified === true 时下发） */
+  readonly author_email_verified?: boolean;
   readonly content: string;
   readonly sig: string;
   readonly image_urls: readonly string[];

@@ -196,6 +196,7 @@ function feedRowFingerprintPart(raw: unknown): string {
     typeof row.created_at === 'string' ? row.created_at : '',
     typeof row.author_handle === 'string' ? row.author_handle : '',
     typeof row.author_display_name === 'string' ? row.author_display_name : '',
+    row.author_email_verified === true || row.author_email_verified === 1 ? '1' : '0',
     typeof row.post_kind === 'string' ? row.post_kind : '',
     repost,
     preview,

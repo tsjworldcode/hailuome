@@ -27,6 +27,7 @@ export interface FeedCacheRow {
   created_at: string;
   author_handle: string | null;
   author_display_name?: string | null;
+  author_email_verified?: number | null;
   post_kind?: string | null;
   repost_of_json?: string | null;
   /** LINK-PREVIEW-1：远端帖子自带预览的 JSON（url/title/description） */
@@ -34,7 +35,7 @@ export interface FeedCacheRow {
 }
 
 const LOCAL_FEED_SELECT = `id, node_url, post_id, content, sig, image_urls, created_at, author_handle,
-  author_display_name, post_kind, repost_of_json, link_preview_json`;
+  author_display_name, author_email_verified, post_kind, repost_of_json, link_preview_json`;
 
 /** M-F2：单次扫描的取行数（覆盖 limit+1 的可见条目） */
 const VISIBILITY_SCAN_CHUNK = 50;
@@ -119,6 +120,7 @@ function mapLocalFeedItem(row: FeedCacheRow, officialOrigins: readonly string[])
     created_at: row.created_at,
     ...(row.author_handle ? { author_handle: row.author_handle } : {}),
     ...(row.author_display_name ? { author_display_name: row.author_display_name } : {}),
+    ...(row.author_email_verified === 1 ? { author_email_verified: true } : {}),
     ...(isRegistryOfficialFeedRow(row.node_url, officialOrigins) ? { source_type: 'official' as const } : {}),
     ...(linkPreview ? { link_preview: linkPreview } : {}),
   };

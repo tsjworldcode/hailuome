@@ -263,6 +263,7 @@ function postToFeedItem(p: PostItem, nodeUrl: string): FeedItem {
     source_type: p.source_type,
     author_handle: p.author_handle,
     author_display_name: p.author_display_name,
+    author_email_verified: p.author_email_verified,
     content: p.content,
     sig: p.sig,
     image_urls: p.image_urls,
@@ -855,7 +856,10 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
           const authorAvatarUrl = isOwn && ownerProfile?.avatar_key
             ? buildWorkerBImageUrl(workerBUrl, ownerProfile.avatar_key)
             : undefined;
-          const authorEmailVerified = isOwn ? ownerProfile?.email_verified === true : false;
+          // FEED-AUTHOR-VERIFIED-1：本节点作者用 ownerProfile；关注对象用 feed 透传的 author_email_verified
+          const authorEmailVerified = isOwn
+            ? ownerProfile?.email_verified === true
+            : item.author_email_verified === true;
           const countPool =
             bucket.rawPosts.value.length > 0 ? bucket.rawPosts.value : bucket.posts.value;
           return (

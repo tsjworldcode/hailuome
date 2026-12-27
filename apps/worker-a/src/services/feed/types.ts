@@ -58,6 +58,8 @@ export type RemoteFeedPost = {
   author_handle?: string;
   /** FEED-AUTHOR-DISPLAY-1：远端帖子自带作者昵称（display_name），优先于关注行缓存 */
   author_display_name?: string;
+  /** FEED-AUTHOR-VERIFIED-1：远端帖子自带作者认证标记（来自对方公开档案 email_verified） */
+  author_email_verified?: boolean;
   post_kind?: 'original' | 'repost';
   repost_of?: {
     node_url?: string;

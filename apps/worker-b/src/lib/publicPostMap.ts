@@ -34,6 +34,8 @@ export interface FeedRow {
   author_handle?: string | null;
   /** FEED-AUTHOR-DISPLAY-1：关注对象展示昵称（旧缓存行缺省时前端回落 handle） */
   author_display_name?: string | null;
+  /** FEED-AUTHOR-VERIFIED-1：关注对象认证标记（仅 true 时写入，旧行/未升级远端默认未认证） */
+  author_email_verified?: boolean | null;
   post_kind?: string;
   repost_of_json?: string | null;
   /** LINK-PREVIEW-1：远端帖子预览 JSON（发帖节点抓取并清洗后透传） */
@@ -53,6 +55,8 @@ export interface PublicPostItem {
   author_handle?: string;
   /** FEED-AUTHOR-DISPLAY-1：作者昵称（display_name），无昵称时字段省略由前端回落 handle */
   author_display_name?: string;
+  /** FEED-AUTHOR-VERIFIED-1：作者认证标记（公开档案 email_verified），仅 true 时下发 */
+  author_email_verified?: boolean;
   post_kind?: PostKind;
   repost_of?: RepostOf | null;
   /** LINK-PREVIEW-1：链接预览（无链接 / 抓取失败时省略） */
@@ -104,6 +108,7 @@ export function buildRepostOfFromRow(post: PostRow): RepostOf | null {
 export interface PublicPostAuthor {
   handle?: string;
   display_name?: string;
+  email_verified?: boolean;
 }
 
 export function localPostToPublicItem(
@@ -124,6 +129,7 @@ export function localPostToPublicItem(
     created_at: post.created_at,
     ...(authorHandle ? { author_handle: authorHandle } : {}),
     ...(authorDisplayName ? { author_display_name: authorDisplayName } : {}),
+    ...(author?.email_verified === true ? { author_email_verified: true } : {}),
     ...(linkPreview ? { link_preview: linkPreview } : {}),
   };
   if (repostOf) {
@@ -161,6 +167,7 @@ export function feedRowToPublicItem(row: FeedRow, env: Env): PublicPostItem {
     ...(isRegistryOfficialFeedRow(row, env) ? { source_type: 'official' as const } : {}),
     author_handle: row.author_handle ?? undefined,
     ...(row.author_display_name?.trim() ? { author_display_name: row.author_display_name.trim() } : {}),
+    ...(row.author_email_verified === true ? { author_email_verified: true } : {}),
     content: row.content,
     sig: row.sig,
     image_urls: parseImageKeys(row.image_urls),

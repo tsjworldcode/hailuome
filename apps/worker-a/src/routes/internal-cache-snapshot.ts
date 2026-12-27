@@ -83,7 +83,7 @@ internalCacheSnapshotApp.get('/cache-snapshot/feed', async (c) => {
   const result = await governanceDb
     .prepare(
       `SELECT id, node_url, content, sig, image_urls, post_id, created_at, author_handle,
-              author_display_name, post_kind, repost_of_json, link_preview_json
+              author_display_name, author_email_verified, post_kind, repost_of_json, link_preview_json
          FROM feed_cache
         ORDER BY created_at DESC
         LIMIT 50`,
@@ -98,6 +98,7 @@ internalCacheSnapshotApp.get('/cache-snapshot/feed', async (c) => {
       created_at: string;
       author_handle: string | null;
       author_display_name: string | null;
+      author_email_verified: number | null;
     }>();
   const items = (result.results ?? []).map((row: NonNullable<(typeof result.results)[number]>) => {
     if (!row) return undefined;
@@ -105,6 +106,7 @@ internalCacheSnapshotApp.get('/cache-snapshot/feed', async (c) => {
       ...row,
       ...(row.author_handle ? { author_handle: row.author_handle } : {}),
       ...(row.author_display_name ? { author_display_name: row.author_display_name } : {}),
+      ...(row.author_email_verified === 1 ? { author_email_verified: true } : {}),
     };
   }).filter(Boolean);
   return c.json({

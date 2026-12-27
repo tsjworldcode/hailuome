@@ -898,6 +898,7 @@ POST
         "id": "post_xxx",
         "author_handle": "alice",
         "author_display_name": "Alice 昵称",
+        "author_email_verified": true,
         "content": "帖子内容",
         "sig": "<ed25519签名>",
         "image_urls": ["https://alice-worker-b.workers.dev/img/abc"],
@@ -935,6 +936,7 @@ POST
 - 可选：`READ_SNAPSHOT_ON_MISS=true` 时 Worker B 经 Service Binding 拉 Worker A `/internal/cache-snapshot/*`（默认关闭）
 - **LINK-PREVIEW-1**：`items[]` 可带可选 `link_preview`（`{ url, title, description }`）——发帖节点在发帖时抓取并写入 `posts:latest` 派生字段；Worker B 读路径**零外部抓取**，仅透传并经 `normalizeLinkPreview` 清洗（非 http/https / 非法字段直接丢弃）。无链接或抓取失败时省略该字段；不包含第三方缩略图。
 - **FEED-AUTHOR-DISPLAY-1**：`items[]` 可带可选 `author_handle` 与 `author_display_name`（本节点帖取自 `STATE_KV` 公开档案的 handle / display_name）；无昵称时省略 `author_display_name`，客户端回落 handle；不改变鉴权与缓存策略。
+- **FEED-AUTHOR-VERIFIED-1**：本节点帖 `items[]` 可带可选 `author_email_verified: true`（取自 `STATE_KV` 公开档案的 `email_verified`）；仅认证通过时下发，否则省略（客户端视为未认证）。不改变鉴权与缓存策略。
 
 **M34-OPT-2 翻页 KV 缓存优化**：
 - 有 `cursor` 的翻页请求，Worker B 优先读 `POSTS_CACHE_KV['posts:page:{generated_at}:{scope}:{cursor}:{limit}']`（KV 页缓存）
@@ -1094,6 +1096,7 @@ Query 参数 `ticket`（可选）——protected 档下的**替代授权路径**
         "post_id": "post_xxx",
         "author_handle": "hailuo-bob",
         "author_display_name": "Bob 的昵称",
+        "author_email_verified": true,
         "content": "帖子内容",
         "sig": "<ed25519签名>",
         "image_urls": ["https://bob-worker-b.workers.dev/img/kv:img_yyy"],
@@ -1121,6 +1124,7 @@ Query 参数 `ticket`（可选）——protected 档下的**替代授权路径**
 - **M9-1-4**：关注节点 `scope=local` 若含 `post_kind=repost`，item 带 `repost_of`（原帖懒加载，不在服务端拉正文）
 - **LINK-PREVIEW-1**：关注节点帖子自带 `link_preview` 时由本节点 Worker A 拉取落 `feed_cache.link_preview_json` 并透传（落库前清洗，非法 URL 丢弃）；本节点读路径不抓取外链；无预览时省略
 - **FEED-AUTHOR-DISPLAY-1**：`author_display_name` 来自 `feed_cache.author_display_name`（优先远端 `GET /posts` 的 `author_display_name`，回落 `follows.followed_display_name`）；无昵称时省略，前端回落 `author_handle`
+- **FEED-AUTHOR-VERIFIED-1**：`author_email_verified` 来自 `feed_cache.author_email_verified`（远端 `GET /posts` 的 `author_email_verified`）；仅认证通过时下发 `true`，否则省略（旧行/未升级远端节点视为未认证）
 - Feed 为空时返回 `items: []`，不报错
 - **M9-6**：`data.proto_version` 固定 `"1.0"`（外层 envelope，不污染 `items[]` 内 DTO）
 - **M9-14 元信息**：`generated_at` / `stale` / `partial_failed_count` 来自 `feed:latest:meta`；关注数 >40 时 Cron 分批拉取，`partial_failed_count>0` 表示上一轮 batch 有节点拉取失败

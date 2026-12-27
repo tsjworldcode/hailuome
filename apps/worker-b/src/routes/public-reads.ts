@@ -41,7 +41,11 @@ export const publicReadsApp = new Hono<AppEnv>();
 async function readOwnerPublicAuthor(env: Env): Promise<PublicPostAuthor> {
   const cached = await env.STATE_KV.get(PUBLIC_PROFILE_KV_KEY, 'json').catch(() => null);
   if (isPublicOwnerProfile(cached)) {
-    return { handle: cached.handle, display_name: cached.display_name };
+    return {
+      handle: cached.handle,
+      display_name: cached.display_name,
+      email_verified: cached.email_verified === true,
+    };
   }
   return { handle: env.BOOTSTRAP_HANDLE };
 }
