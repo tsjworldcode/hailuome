@@ -102,7 +102,31 @@
     height: 0;
   }
 
-  /* RIGHT-RAIL-SCROLL-1：右侧栏独立滚动 + 可见细滚动条（对齐 X 右栏上下划块） */
+  /* RIGHT-RAIL-SCROLL-2：桌面端首页文档级滚动（root 滚动条出现在最右侧，对齐 X）
+     移动端保持 h-100dvh + main 内部滚动；其它页（profile/settings/messages 等）不受影响 */
+  @media (min-width: 768px) {
+    body[data-home-scroll="true"] {
+      height: auto;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      overflow-y: visible;
+    }
+    body[data-home-scroll="true"] .hailuo-shell-row {
+      flex: 1 1 auto;
+      overflow: visible;
+    }
+    body[data-home-scroll="true"] .hailuo-main-scroll {
+      flex: 1 1 auto;
+      height: auto;
+      overflow-y: visible;
+    }
+    body[data-home-scroll="true"] aside:not(.hailuo-right-rail-scroll) {
+      height: 100dvh;
+      max-height: 100dvh;
+    }
+  }
+
+  /* RIGHT-RAIL-SCROLL-1：右侧栏独立滚动 + 可见细滚动条（内容超出时生效） */
   .hailuo-right-rail-scroll {
     scrollbar-width: thin;
     scrollbar-color: rgba(113, 113, 122, 0.45) transparent;
