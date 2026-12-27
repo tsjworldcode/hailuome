@@ -196,6 +196,7 @@ export default {
   loginUsername: 'Username',
   loginUsernamePlaceholder: 'Owner login name',
   mobileNav: 'Mobile navigation',
+  navBookmarks: 'Bookmarks',
   navCertify: 'Verify',
   navComposer: 'Post',
   navFollows: 'Following',

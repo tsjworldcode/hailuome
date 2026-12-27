@@ -9,7 +9,7 @@
  */
 import type { VNode } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { ChevronDown } from 'lucide-preact';
+import { Bookmark, ChevronDown } from 'lucide-preact';
 import { ThemeToggle } from '../ThemeToggle';
 import { LanguageToggle } from '../LanguageToggle';
 import { SettingsDeferredSection } from '../SettingsDeferredSection';
@@ -166,8 +166,15 @@ function Settings(): VNode {
 
       {/* 唯一纵向滚动容器：左栏不在这里面，所以不会跟着滑 */}
       <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain pb-16">
-        {/* UX：设置页顶部直显当前应用版本，避免只藏在默认折叠的「高级」分组里找不到 */}
-        <div class="mb-1.5 flex items-center justify-end px-1">
+        {/* UX：设置页顶部直显当前应用版本；书签页给出显眼入口（尤其移动端无左栏） */}
+        <div class="mb-1.5 flex items-center justify-between gap-3 px-1">
+          <a
+            href="/bookmarks/"
+            class="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-600 transition-colors hover:border-sky-300 hover:text-sky-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-sky-700 dark:hover:text-sky-300"
+          >
+            <Bookmark size={13} aria-hidden="true" />
+            {t('navBookmarks')}
+          </a>
           <AppVersionBadge class="text-[11px] leading-4 text-zinc-400 dark:text-zinc-500" />
         </div>
 

@@ -196,6 +196,7 @@ export default {
   loginUsername: '用户名',
   loginUsernamePlaceholder: '站主登录名',
   mobileNav: '移动端底部导航',
+  navBookmarks: '书签',
   navCertify: '认证',
   navComposer: '发帖',
   navFollows: '关注',

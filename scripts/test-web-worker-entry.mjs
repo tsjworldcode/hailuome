@@ -139,6 +139,81 @@ try {
     check('公开前缀 /health 走 WORKER_B Service Binding', res.status === 200 && calls.workerB[0]?.url === 'https://worker-b.internal/health' && calls.workerB[0]?.headers?.['x-hailuo-pages-proxy'] === 'worker-b-binding');
   }
 
+  // EXTERNAL-VIDEO-1：YouTube 缩略图由 Worker 固定 i.ytimg.com 代理（仅小图，非视频流）
+  {
+    const originalFetch = globalThis.fetch;
+    const upstreamCalls = [];
+    globalThis.fetch = async (input, init) => {
+      const target = typeof input === 'string' ? input : input?.url;
+      upstreamCalls.push({ target, init });
+      if (String(target).includes('/vi/dQw4w9WgXcQ/maxresdefault.jpg')) {
+        return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+          status: 200,
+          headers: { 'content-type': 'image/jpeg' },
+        });
+      }
+      throw new Error(`unexpected fetch ${target}`);
+    };
+    try {
+      const { env, calls } = makeEnv();
+      const ok = await worker.fetch(new Request('https://web.example.com/media/thumb/youtube/dQw4w9WgXcQ'), env, {});
+      check(
+        'YouTube 缩略图走固定 i.ytimg.com 并返回 image/jpeg + 长缓存',
+        ok.status === 200 &&
+          ok.headers.get('content-type') === 'image/jpeg' &&
+          ok.headers.get('cache-control')?.includes('max-age=604800') &&
+          upstreamCalls[0]?.target === 'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg' &&
+          calls.assets.length === 0,
+      );
+      const badId = await worker.fetch(new Request('https://web.example.com/media/thumb/youtube/short'), env, {});
+      const j = await badId.json();
+      check('非法 YouTube 缩略图 ID 返回 404 JSON', badId.status === 404 && j.error_code === 'VIDEO_THUMBNAIL_NOT_FOUND');
+      const post = await worker.fetch(new Request('https://web.example.com/media/thumb/youtube/dQw4w9WgXcQ', { method: 'POST' }), env, {});
+      check('缩略图端点拒绝 POST（405）', post.status === 405);
+      const { env: envNoFetch } = makeEnv();
+      globalThis.fetch = async () => new Response('no', { status: 404 });
+      const unavailable = await worker.fetch(new Request('https://web.example.com/media/thumb/youtube/aaaaaaaaaaa'), envNoFetch, {});
+      check('上游缩略图不可用时 404 fail-soft（前端回落彩色底图）', unavailable.status === 404);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  }
+
+  // Vimeo / Bilibili 封面：oEmbed/API 取图地址后仍需 host 白名单校验
+  {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input) => {
+      const target = typeof input === 'string' ? input : input?.url;
+      const s = String(target);
+      if (s.startsWith('https://vimeo.com/api/oembed.json')) {
+        return Response.json({ thumbnail_url: 'https://i.vimeocdn.com/video/demo-vimeo.jpg' });
+      }
+      if (s === 'https://i.vimeocdn.com/video/demo-vimeo.jpg') {
+        return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      }
+      if (s.startsWith('https://api.bilibili.com/x/web-interface/view')) {
+        return Response.json({ code: 0, data: { pic: 'http://i0.hdslb.com/bfs/archive/demo-bili.jpg' } });
+      }
+      if (s === 'https://i0.hdslb.com/bfs/archive/demo-bili.jpg') {
+        return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), { status: 200, headers: { 'content-type': 'image/jpeg' } });
+      }
+      throw new Error(`unexpected fetch ${s}`);
+    };
+    try {
+      const { env } = makeEnv();
+      const vimeo = await worker.fetch(new Request('https://web.example.com/media/thumb/vimeo/76979871'), env, {});
+      check('Vimeo 缩略图走 oEmbed + i.vimeocdn.com 白名单', vimeo.status === 200 && vimeo.headers.get('content-type') === 'image/jpeg');
+      const bili = await worker.fetch(new Request('https://web.example.com/media/thumb/bilibili/BV1xx411c7mD'), env, {});
+      check('Bilibili 缩略图走 API + hdslb.com 白名单（http→https）', bili.status === 200 && bili.headers.get('content-type') === 'image/jpeg');
+      const biliAv = await worker.fetch(new Request('https://web.example.com/media/thumb/bilibili/av170001'), env, {});
+      check('Bilibili av 封面兼容', biliAv.status === 200);
+      const bad = await worker.fetch(new Request('https://web.example.com/media/thumb/vimeo/not-a-number'), env, {});
+      check('Vimeo 非数字 ID 拒绝 404', bad.status === 404);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  }
+
   // 未放行 API/Auth → 403 JSON，不落入 ASSETS
   {
     const { env, calls } = makeEnv();

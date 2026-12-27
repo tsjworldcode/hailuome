@@ -15,6 +15,19 @@ import { isAllowedOwnerPath, isPublicWorkerBPath } from './_owner-allowlist.js';
 /** 与 @hailuo/shared-types PUBLIC_WORKER_B_URL_KV_KEY 保持同值（Worker 入口不依赖 Pages Functions）。 */
 const PUBLIC_WORKER_B_URL_KV_KEY = 'public:canonical_worker_b_url';
 const PUBLIC_BASE_URL_CACHE_TTL_MS = 60_000;
+const VIDEO_THUMB_ROUTE_RE = /^\/media\/thumb\/(youtube|vimeo|bilibili)\/([A-Za-z0-9_-]{1,32})$/;
+// Bilibili 封面原图常见 0.5–1MB，放宽到 2MB（仍拒绝大文件/视频流）
+const VIDEO_THUMB_MAX_BYTES = 2 * 1024 * 1024;
+const VIDEO_ID_RES = {
+  youtube: /^[A-Za-z0-9_-]{11}$/,
+  vimeo: /^\d{1,12}$/,
+  bilibili: /^(?:BV[0-9A-Za-z]{10}|av\d+)$/i,
+};
+const VIDEO_THUMB_IMAGE_HOSTS = {
+  youtube: ['i.ytimg.com', 'ytimg.com'],
+  vimeo: ['i.vimeocdn.com', 'vimeocdn.com'],
+  bilibili: ['i0.hdslb.com', 'i1.hdslb.com', 'i2.hdslb.com', 'hdslb.com', 'biliimg.com'],
+};
 
 /** M7-30g-2：isolate 内缓存 KV/回落解析结果，换域后最多约 60s 旧代理。 */
 let cachedPublicBase = { url: '', expiresAt: 0 };
@@ -247,11 +260,171 @@ async function forwardToWorkerA(request, env, url, method) {
   }
 }
 
+function isAllowedThumbImageUrl(raw, provider) {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (VIDEO_THUMB_IMAGE_HOSTS[provider] || []).some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+  } catch {
+    return false;
+  }
+}
+
+/** 按 provider 解析候选封面图地址：只访问固定平台域名，拒绝任意 URL / SSRF。 */
+async function resolveVideoThumbSources(provider, videoId) {
+  if (provider === 'youtube') {
+    return [
+      `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
+      `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+    ];
+  }
+  if (provider === 'vimeo') {
+    const endpoint = `https://vimeo.com/api/oembed.json?url=${encodeURIComponent(`https://vimeo.com/${videoId}`)}`;
+    const res = await fetch(endpoint, {
+      headers: { Accept: 'application/json' },
+      cf: { cacheEverything: true, cacheTtl: 86400 },
+    });
+    if (!res?.ok) return [];
+    const data = await res.json().catch(() => null);
+    const thumb = typeof data?.thumbnail_url === 'string' ? data.thumbnail_url : '';
+    return isAllowedThumbImageUrl(thumb, 'vimeo') ? [thumb] : [];
+  }
+  if (provider === 'bilibili') {
+    const isAv = videoId.toLowerCase().startsWith('av');
+    const query = isAv ? `aid=${encodeURIComponent(videoId.slice(2))}` : `bvid=${encodeURIComponent(videoId)}`;
+    const baseHeaders = {
+      Accept: 'application/json, text/plain, */*',
+      'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      Referer: `https://www.bilibili.com/video/${encodeURIComponent(videoId)}`,
+    };
+    const call = async (endpoint, cookie = '') => {
+      try {
+        const res = await fetch(endpoint, {
+          headers: cookie ? { ...baseHeaders, Cookie: cookie } : baseHeaders,
+          cf: { cacheEverything: true, cacheTtl: 86400 },
+        });
+        if (!res?.ok) return null;
+        return await res.json().catch(() => null);
+      } catch {
+        return null;
+      }
+    };
+    const extractPic = (data) => {
+      const pic = data?.data?.pic ?? data?.data?.View?.pic;
+      return typeof pic === 'string' ? pic.replace(/^http:\/\//i, 'https://') : '';
+    };
+    let data = await call(`https://api.bilibili.com/x/web-interface/view?${query}`);
+    let pic = data?.code === 0 ? extractPic(data) : '';
+    if (!pic) {
+      // 风控 412 时补 buvid3/buvid4 设备 Cookie 再试，并尝试 view/detail 端点
+      const spi = await call('https://api.bilibili.com/x/frontend/finger/spi');
+      const b3 = typeof spi?.data?.b_3 === 'string' ? spi.data.b_3 : '';
+      const b4 = typeof spi?.data?.b_4 === 'string' ? spi.data.b_4 : '';
+      const cookie = b3 ? `buvid3=${b3}${b4 ? `; buvid4=${b4}` : ''}` : '';
+      if (cookie) {
+        data = await call(`https://api.bilibili.com/x/web-interface/view?${query}`, cookie);
+        pic = data?.code === 0 ? extractPic(data) : '';
+      }
+      if (!pic) {
+        data = await call(`https://api.bilibili.com/x/web-interface/view/detail?${query}`, cookie);
+        pic = data?.code === 0 ? extractPic(data) : '';
+      }
+    }
+    return isAllowedThumbImageUrl(pic, 'bilibili') ? [pic] : [];
+  }
+  return [];
+}
+
+async function fetchVideoThumbImage(source, provider) {
+  try {
+    const upstream = await fetch(source, {
+      headers: { Accept: 'image/jpeg,image/*' },
+      cf: { cacheEverything: true, cacheTtl: 86400 },
+    });
+    if (!upstream?.ok) return null;
+    const finalUrl = upstream.url || source;
+    if (!isAllowedThumbImageUrl(finalUrl, provider)) return null;
+    const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.startsWith('image/')) return null;
+    const buffer = await upstream.arrayBuffer();
+    if (buffer.byteLength === 0 || buffer.byteLength > VIDEO_THUMB_MAX_BYTES) return null;
+    return {
+      contentType: upstream.headers.get('content-type') || 'image/jpeg',
+      buffer,
+    };
+  } catch (err) {
+    console.error('[web-gateway/video-thumb] 拉取缩略图失败', err);
+    return null;
+  }
+}
+
+/**
+ * 仅代理外部视频封面小图（不是视频流）：浏览器只访问节点同源路径，
+ * 由 Worker 从固定平台域名拉取并缓存，避免看帖者直连 YouTube/Vimeo/Bilibili / 泄露 IP；
+ * 中国大陆网络只要节点可达即可显示封面（节点侧取图）。
+ */
+async function serveVideoThumbnail(request, env, ctx, url) {
+  void env;
+  const method = request.method.toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') {
+    return errorJson(405, 'METHOD_NOT_ALLOWED', '视频封面仅支持 GET/HEAD');
+  }
+  const match = url.pathname.match(VIDEO_THUMB_ROUTE_RE);
+  if (!match || !VIDEO_ID_RES[match[1]]?.test(match[2])) {
+    return errorJson(404, 'VIDEO_THUMBNAIL_NOT_FOUND', '不支持的视频封面路径');
+  }
+  const [, provider, videoId] = match;
+  const cacheKey = new Request(`${url.origin}${url.pathname}`, { method: 'GET' });
+  const cache = typeof caches !== 'undefined' && caches?.default ? caches.default : null;
+  if (cache) {
+    try {
+      const hit = await cache.match(cacheKey);
+      if (hit) return hit;
+    } catch {
+      /* 缓存不可用时继续回源 */
+    }
+  }
+  let sources = [];
+  try {
+    sources = await resolveVideoThumbSources(provider, videoId);
+  } catch (err) {
+    console.error('[web-gateway/video-thumb] 解析封面地址失败', err);
+  }
+  for (const source of sources) {
+    const image = await fetchVideoThumbImage(source, provider);
+    if (!image) continue;
+    const headers = new Headers({
+      'Content-Type': image.contentType,
+      'Cache-Control': 'public, max-age=604800, immutable',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Length': String(image.buffer.byteLength),
+    });
+    const response = new Response(method === 'HEAD' ? null : image.buffer, { status: 200, headers });
+    if (cache && method === 'GET') {
+      try {
+        const putPromise = cache.put(cacheKey, response.clone());
+        if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(putPromise);
+        else await putPromise;
+      } catch {
+        /* 写缓存失败不影响返回 */
+      }
+    }
+    return response;
+  }
+  return errorJson(404, 'VIDEO_THUMBNAIL_UNAVAILABLE', '视频封面暂时无法获取，请点击播放或打开原站');
+}
+
 export default {
   async fetch(request, env, ctx) {
-    void ctx;
     const url = new URL(request.url);
     const method = request.method.toUpperCase();
+
+    if (url.pathname.startsWith('/media/thumb/')) {
+      return serveVideoThumbnail(request, env, ctx, url);
+    }
 
     if (isAllowedOwnerPath(method, url.pathname)) {
       return forwardToWorkerA(request, env, url, method);

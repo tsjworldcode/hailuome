@@ -8,7 +8,7 @@
 // UX-LEFTNAV-PROFILE-BOTTOM-FIX：①退出按钮回归到「设置」下方，不再被 mt-auto 强拉到底部；资料卡仍贴底。
 // UX-LEFTNAV-LOGO-RESTORE：恢复桌面端左栏顶部海螺（X 位）；手机端 hidden，避免与 NavBar 双图标。
 //   纠正 UX-LEFTNAV-MOBILE-LOGO-DEDUP 误伤：NavBar 是 md:hidden，删掉 LeftNav Logo 后桌面端品牌消失。
-import { House, Feather, UserRound, Users, NotebookPen, Settings } from 'lucide-preact';
+import { House, Feather, UserRound, Users, NotebookPen, Bookmark, Settings } from 'lucide-preact';
 import { LogoutNavButton } from './LogoutNavButton';
 import { LeftNavRegisterLink } from './LeftNavRegisterLink';
 import { LeftNavNotificationLink } from './LeftNavNotificationLink';
@@ -17,7 +17,7 @@ import { LeftNavGroupLink } from './LeftNavGroupLink';
 import { OwnerNavProfile } from './OwnerNavProfile';
 
 interface Props {
-  active?: 'home' | 'composer' | 'profile' | 'follows' | 'friends' | 'notes' | 'messages' | 'notifications' | 'groups' | 'settings' | 'register' | 'certify';
+  active?: 'home' | 'composer' | 'profile' | 'follows' | 'friends' | 'notes' | 'bookmarks' | 'messages' | 'notifications' | 'groups' | 'settings' | 'register' | 'certify';
 }
 const { active } = Astro.props;
 
@@ -36,6 +36,7 @@ const items: ReadonlyArray<NavItem> = [
   { key: 'profile', href: '/profile', label: '个人主页', icon: UserRound },
   { key: 'follows', href: '/follows', label: '关注', icon: Users },
   { key: 'notes', href: '/notes', label: '记录', icon: NotebookPen },
+  { key: 'bookmarks', href: '/bookmarks/', label: '书签', icon: Bookmark },
   { key: 'settings', href: '/settings', label: '设置', icon: Settings },
 ];
 

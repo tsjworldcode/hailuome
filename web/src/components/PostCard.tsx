@@ -8,12 +8,15 @@ import { useEffect, useState } from 'preact/hooks';
 import { MessageCircle, Repeat2, Heart, Bookmark, Share, EyeOff, Sparkles } from 'lucide-preact';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ImageLightbox } from './ImageLightbox';
+import type { LinkPreview } from '@hailuo/shared-types';
 import type { FeedItem } from '../lib/api';
 import { rewriteImageUrlsForBrowser } from '../lib/mediaUrls';
 import { MediaImage } from './MediaImage';
 import { VerifiedBadge } from './VerifiedBadge';
 import { PostContent } from './PostContent';
 import { LinkPreviewCard } from './LinkPreviewCard';
+import { ExternalVideoFacadeCard } from './ExternalVideoFacadeCard';
+import { findExternalVideo } from '../lib/externalVideo';
 import { formatRelativeTime } from '../lib/timeFormat';
 import { initLanguage, language, t } from '../lib/i18n';
 import { type Explanation, feedItemInterestHandle } from '../lib/forYou';
@@ -95,6 +98,19 @@ function avatarHue(url: string): number {
 function avatarLetter(domain: string): string {
   const c = domain.trim().charAt(0);
   return c ? c.toUpperCase() : '?';
+}
+
+/** EXTERNAL-VIDEO-1：支持的外部视频链接走点击加载 facade，其它链接回落普通预览卡片。 */
+function PostLinkPreview({
+  content,
+  preview,
+}: {
+  readonly content: string;
+  readonly preview?: LinkPreview | null;
+}): VNode | null {
+  const video = findExternalVideo(content, preview?.url ?? null);
+  if (video) return <ExternalVideoFacadeCard video={video} title={preview?.title} />;
+  return <LinkPreviewCard preview={preview} />;
 }
 
 export function PostCard({
@@ -410,8 +426,10 @@ export function PostCard({
               />
             ))}
 
-          {/* LINK-PREVIEW-1：正文下方链接预览卡片（只显示域名 + 标题 + 描述；编辑中不展示） */}
-          {!isRepostCard && !editing && <LinkPreviewCard preview={item.link_preview} />}
+          {/* LINK-PREVIEW-1 / YOUTUBE-EMBED-1：正文下方链接预览卡片（YouTube 链接改为点击加载播放器；编辑中不展示） */}
+          {!isRepostCard && !editing && (
+            <PostLinkPreview content={item.content} preview={item.link_preview} />
+          )}
 
           {/* VIDEO-1：帖子视频（单帖最多 1 个；controls + playsinline，支持 Range 拖动） */}
           {!isRepostCard && videos.length > 0 && (
@@ -487,7 +505,7 @@ export function PostCard({
                     content={originPost.content}
                     class="mt-2 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-900 dark:text-zinc-50"
                   />
-                  <LinkPreviewCard preview={originPost.link_preview} />
+                  <PostLinkPreview content={originPost.content} preview={originPost.link_preview} />
                   {(originPost.video_urls?.length ?? 0) > 0 && (
                     <div class="mt-2 overflow-hidden rounded-2xl bg-black ring-1 ring-[#eff3f4] dark:ring-[#2f3336]">
                       <video

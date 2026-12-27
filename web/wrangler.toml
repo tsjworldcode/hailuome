@@ -18,7 +18,7 @@ run_worker_first = [
   "/api", "/api/*", "/auth", "/auth/*",
   "/posts", "/posts/*", "/feed", "/feed/*", "/repost-origin", "/repost-origin/*",
   "/img/*", "/users/*", "/health", "/health/*", "/.well-known/*",
-  "/interactions/*", "/dm/*", "/groups/*",
+  "/interactions/*", "/dm/*", "/groups/*", "/media/thumb/*",
 ]
 # M0 基线：Pages 未知路径返回 index.html 200；迁移默认保持 SPA fallback 行为
 not_found_handling = "single-page-application"
