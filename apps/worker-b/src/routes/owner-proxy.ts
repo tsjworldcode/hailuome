@@ -33,6 +33,9 @@ function copyForwardHeaders(c: OwnerProxyContext): Headers {
   const accept = c.req.header('Accept');
   // M34-4b：转发 UA，供站主会话解析系统族（否则会落成 unknown）
   const userAgent = c.req.header('User-Agent');
+  // DM-10：消息媒体上传依赖这两个头，兼容代理路径同样透传。
+  const plainMime = c.req.header('X-Hailuo-Plain-Mime');
+  const mediaId = c.req.header('X-Hailuo-Media-Id');
 
   if (contentType) headers.set('Content-Type', contentType);
   // 浏览器端不能手动设置 Content-Length；代理层保留平台实际收到的长度，供 B2 上传链路使用。
@@ -40,6 +43,8 @@ function copyForwardHeaders(c: OwnerProxyContext): Headers {
   if (authorization) headers.set('Authorization', authorization);
   if (accept) headers.set('Accept', accept);
   if (userAgent) headers.set('User-Agent', userAgent);
+  if (plainMime) headers.set('X-Hailuo-Plain-Mime', plainMime);
+  if (mediaId) headers.set('X-Hailuo-Media-Id', mediaId);
   return headers;
 }
 

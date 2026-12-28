@@ -105,6 +105,9 @@ function copyOwnerHeaders(request) {
   const accept = incoming.get('Accept');
   // M34-4b：转发 UA，供站主会话解析系统族（否则会落成 unknown）
   const userAgent = incoming.get('User-Agent');
+  // DM-10：私信媒体上传 PUT /api/messaging/media 依赖这两个头，丢失会导致 MESSAGING_MEDIA_MIME_REQUIRED。
+  const plainMime = incoming.get('X-Hailuo-Plain-Mime');
+  const mediaId = incoming.get('X-Hailuo-Media-Id');
 
   if (contentType) headers.set('Content-Type', contentType);
   // Pages Owner Gateway 只保留 Worker A 需要的浏览器头，避免把公开代理内部头带入写层。
@@ -112,6 +115,8 @@ function copyOwnerHeaders(request) {
   if (authorization) headers.set('Authorization', authorization);
   if (accept) headers.set('Accept', accept);
   if (userAgent) headers.set('User-Agent', userAgent);
+  if (plainMime) headers.set('X-Hailuo-Plain-Mime', plainMime);
+  if (mediaId) headers.set('X-Hailuo-Media-Id', mediaId);
   return headers;
 }
 
