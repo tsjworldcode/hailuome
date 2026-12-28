@@ -94,6 +94,8 @@ interface DmPendingOutbox {
   readonly input: SendDmInputLike | null;
   /** D：首次存档响应丢失时保留原已签名信封，重试先补存档再投递，不新签第二封。 */
   readonly envelope?: DmEnvelope;
+  /** DM-05：存档失败时保留的本地原始记录（明文 + 媒体预览），重试成功后回填发送端气泡。 */
+  readonly localRecord?: DmPlaintextRecord;
 }
 
 /**
@@ -833,6 +835,7 @@ export function Messages() {
           senderWorkerBUrl: input.senderWorkerBUrl,
           messageId: entry.messageId,
           envelope: entry.envelope,
+          localRecord: entry.localRecord,
         });
       } else {
         // 占位尚未落库或用户明确选择新发（过期票据）→ 重新签发新消息
@@ -866,6 +869,7 @@ export function Messages() {
                   messageId: err.record.message_id,
                   conversationId: err.record.conversation_id,
                   envelope: err.envelope,
+                  localRecord: err.record,
                 }
               : p,
           ),
@@ -1283,6 +1287,7 @@ export function Messages() {
                   messageId: record.message_id,
                   conversationId: record.conversation_id,
                   envelope,
+                  localRecord: record,
                 }
               : p,
           ),

@@ -1265,12 +1265,23 @@ async function mergeOutboxPlaintextStatus(
   item: DmMessageItem,
   deliveryStatus: 'pending' | 'sent' | 'failed',
   extra?: Partial<DmPlaintextRecord>,
+  fallback?: DmPlaintextRecord,
 ): Promise<DmPlaintextRecord> {
   const cached = await getDmPlaintext(item.message_id);
-  const mergedStatus = mergeOutboxDeliveryStatus(cached?.delivery_status, deliveryStatus);
-  if (cached) {
+  const mergedStatus = mergeOutboxDeliveryStatus(
+    cached?.delivery_status ?? fallback?.delivery_status,
+    deliveryStatus,
+  );
+  const base = cached ?? fallback;
+  if (base) {
+    // D-1 存档失败重试：本地缓存还没写入时用页面持有的原始记录兜底，保住明文/图片/语音预览。
     return {
-      ...cached,
+      ...base,
+      message_id: item.message_id,
+      conversation_id: item.conversation_id,
+      peer_handle: item.peer_handle,
+      direction: 'outbox',
+      created_at: item.created_at,
       ...extra,
       delivery_status: mergedStatus,
       ...(mergedStatus === 'sent'
@@ -1301,6 +1312,8 @@ export async function retryDmOutbox(input: {
   readonly messageId: string;
   /** 首次存档响应丢失时保存在页面内的原信封；用于先补存档再投递，同 ID 不重签。 */
   readonly envelope?: DmEnvelope;
+  /** D-1：首次存档确认失败时页面持有的原始明文/媒体记录，补存档成功后回填本地缓存与发送端气泡。 */
+  readonly localRecord?: DmPlaintextRecord;
 }): Promise<DmPlaintextRecord> {
   const existing = outboxRetryInFlight.get(input.messageId);
   if (existing) return existing;
@@ -1319,6 +1332,7 @@ async function retryDmOutboxOnce(input: {
   readonly senderWorkerBUrl: string;
   readonly messageId: string;
   readonly envelope?: DmEnvelope;
+  readonly localRecord?: DmPlaintextRecord;
 }): Promise<DmPlaintextRecord> {
   let item: DmMessageItem;
   try {
@@ -1328,11 +1342,12 @@ async function retryDmOutboxOnce(input: {
     if (!rescueEnvelope || rescueEnvelope.message_id !== input.messageId) throw getErr;
     // 存档未确认：先补写原信封；仍失败则保留原 ID 让用户重试，不重新生成。
     const rescueRecord: DmPlaintextRecord = {
+      ...(input.localRecord ?? {}),
       message_id: rescueEnvelope.message_id,
       conversation_id: rescueEnvelope.conversation_id,
       peer_handle: rescueEnvelope.recipient_handle,
       direction: 'outbox',
-      plaintext: '',
+      plaintext: input.localRecord?.plaintext ?? '',
       created_at: rescueEnvelope.created_at,
       delivery_status: 'pending',
     };
@@ -1367,7 +1382,7 @@ async function retryDmOutboxOnce(input: {
   );
   // 已确认成功是终态：不再重投，也不被旧响应改回失败/待核对。
   if (priorStatus === 'sent') {
-    const sent = await mergeOutboxPlaintextStatus(item, 'sent');
+    const sent = await mergeOutboxPlaintextStatus(item, 'sent', undefined, input.localRecord);
     await saveDmPlaintextBestEffort(sent);
     return sent;
   }
@@ -1410,9 +1425,14 @@ async function retryDmOutboxOnce(input: {
   }
   const deliveryStatus =
     outcome === 'sent' ? 'sent' : outcome === 'failed' ? 'failed' : 'pending';
-  const coreRecord = await mergeOutboxPlaintextStatus(item, deliveryStatus, {
-    ...(outcome === 'uncertain' ? { delivery_uncertain: true } : {}),
-  });
+  const coreRecord = await mergeOutboxPlaintextStatus(
+    item,
+    deliveryStatus,
+    {
+      ...(outcome === 'uncertain' ? { delivery_uncertain: true } : {}),
+    },
+    input.localRecord,
+  );
   const finalCacheOk = await saveDmPlaintextBestEffort(coreRecord);
   const secondaryErrors: readonly string[] = [
     ...(finalCacheOk ? [] : ['LOCAL_CACHE_WRITE_FAILED']),
