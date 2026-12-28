@@ -249,6 +249,98 @@ export async function trySealCurrentEpochForMember(
   return { sealed: true, reason: existingWrap ? 'already_wrapped' : 'sealed', epoch };
 }
 
+export type ResealCurrentEpochForMemberResult =
+  | { sealed: true; epoch: number; wrapped_key_json: string; key_fingerprint: string }
+  | {
+      sealed: false;
+      reason:
+        | 'group_missing'
+        | 'not_owner_node'
+        | 'bad_dh'
+        | 'owner_key_missing'
+        | 'wrap_failed';
+    };
+
+/**
+ * 成员重新生成私信身份后，按新的 member_dh_pubkey 重封当前 epoch 群钥。
+ * 先成功生成新包裹再覆盖旧行；群主持钥缺失/代封失败时保持旧行不动，避免误删后彻底失钥。
+ */
+export async function resealCurrentEpochForMemberWithDh(
+  env: Env,
+  groupId: string,
+  memberWorkerBUrl: string,
+  dhPubkeyHex: string,
+): Promise<ResealCurrentEpochForMemberResult> {
+  const memberUrl = normalizeGroupMemberUrl(memberWorkerBUrl);
+  const dh = normalizeMemberDhPubkeyHex(dhPubkeyHex);
+  if (!memberUrl) return { sealed: false, reason: 'group_missing' };
+  if (!dh) return { sealed: false, reason: 'bad_dh' };
+
+  const db = messagingDb(env);
+  const group = await db
+    .prepare(
+      `SELECT epoch, owner_worker_b_url, dissolved_at FROM groups WHERE group_id = ? LIMIT 1`,
+    )
+    .bind(groupId)
+    .first<{ epoch: number; owner_worker_b_url: string; dissolved_at: string | null }>();
+  if (!group || group.dissolved_at) return { sealed: false, reason: 'group_missing' };
+
+  const local = await resolveIdentityDb(env)
+    .prepare(`SELECT worker_b_url FROM users LIMIT 1`)
+    .first<{ worker_b_url: string }>();
+  const localUrl = normalizeGroupMemberUrl(local?.worker_b_url ?? '');
+  if (!localUrl || localUrl !== normalizeGroupMemberUrl(group.owner_worker_b_url)) {
+    return { sealed: false, reason: 'not_owner_node' };
+  }
+
+  const owned = await loadUnwrappedGroupOwnerEpochKey(env, groupId, group.epoch);
+  if (!owned) return { sealed: false, reason: 'owner_key_missing' };
+
+  let wrappedJson: string;
+  try {
+    wrappedJson = await wrapGroupKeyForMemberDhJson(
+      owned.group_key_hex,
+      dh,
+      groupId,
+      group.epoch,
+    );
+  } catch {
+    return { sealed: false, reason: 'wrap_failed' };
+  }
+
+  const now = nowIso();
+  await db.batch([
+    db
+      .prepare(
+        `INSERT OR REPLACE INTO group_wrapped_keys
+         (group_id, epoch, member_worker_b_url, wrapped_key_json, updated_at, key_fingerprint)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(groupId, group.epoch, memberUrl, wrappedJson, now, owned.key_fingerprint),
+    db
+      .prepare(
+        `UPDATE group_members
+            SET member_dh_pubkey = ?, key_state = 'active'
+          WHERE group_id = ? AND member_worker_b_url = ? AND status IN ('active', 'pending')`,
+      )
+      .bind(dh, groupId, memberUrl),
+    db
+      .prepare(
+        `UPDATE group_pending_members
+            SET member_dh_pubkey = ?, key_state = 'active'
+          WHERE group_id = ? AND member_worker_b_url = ?`,
+      )
+      .bind(dh, groupId, memberUrl),
+  ]);
+
+  return {
+    sealed: true,
+    epoch: group.epoch,
+    wrapped_key_json: wrappedJson,
+    key_fingerprint: owned.key_fingerprint,
+  };
+}
+
 export type SealPendingBatchResult =
   | {
       ok: true;

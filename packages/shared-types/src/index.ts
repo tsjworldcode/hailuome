@@ -774,6 +774,18 @@ export interface GroupRelayTreeDown {
   edges: { parent_worker_b_url: string; child_worker_b_url: string }[];
 }
 
+/** sync 下行成员名录快照（成员节点用于补全群成员列表与人数；不含成员私钥）。 */
+export interface GroupSyncMember {
+  member_worker_b_url: string;
+  member_handle: string;
+  role: string;
+  is_admin: boolean;
+  status: string;
+  key_state: string;
+  joined_at: string;
+  member_dh_pubkey?: string | null;
+}
+
 /** sync 下行合并响应。 */
 export interface GroupSyncDown {
   group_id: string;
@@ -783,6 +795,8 @@ export interface GroupSyncDown {
   dissolved_at?: string | null;
   messages: GroupSyncMessage[];
   relay_tree?: GroupRelayTreeDown;
+  /** 在册成员（active/pending）快照；成员节点据此刷新本地成员列表与人数。 */
+  members?: GroupSyncMember[];
   wrapped_key?: { epoch: number; wrapped_key_json: string };
   /**
    * GRP-RELAY-AUTH-PIN-1：群主节点 pubkey pin（64hex）。

@@ -4448,7 +4448,9 @@ nonce 沿用 7 天清理；补钥小时桶在超过 1 天后由既有 `gcGroupRe
 
 **请求**：`{ "member_dh_pubkey": "<64 位小写 hex>" }`
 
-**成功**：`{ "ok": true, "data": { "group_id", "member_worker_b_url", "member_dh_pubkey" } }`
+**成功**：`{ "ok": true, "data": { "group_id", "member_worker_b_url", "member_dh_pubkey", "owner_synced", "key_resealed" } }`
+
+**身份重建自动重封（GROUP-DH-RESYNC-1）**：成员重新生成私信身份后，本接口在成员节点检测到 DH 变化会先清掉本机旧 `group_wrapped_keys` 并置 `key_state=pending_key`，再以节点 Ed25519 私钥签名向群主节点 `POST /groups/member-dh-update` 上报新 DH（即使本地 DH 未变也会上报一次用于收敛群主旧值）。群主验签后调用 `resealCurrentEpochForMemberWithDh` 用持钥表当前 epoch 群钥为新 DH 重封并返回 `wrapped_key_json`，成员路由将其写回本地并把 `key_state` 置 `active`；群主持钥缺失时返回 `GROUP_OWNER_KEY_MISSING`（503），旧包裹与旧 DH 均保留，下次打开群聊重试。群主自身行（`role=owner`）不走该 DH 更新/重封路径。
 
 **错误码**：`GROUP_ENVELOPE_INVALID`（400）、`GROUP_NOT_FOUND`（404）、`GROUP_NOT_MEMBER`（403/409）、`USER_NOT_REGISTERED`（409）。
 
@@ -4706,7 +4708,9 @@ Worker B `POST /groups/relay` 转发入口；本节点 `group_relay_seen` 去重
 { "cursor": "gmsg_...", "acks": ["gmsg_..."], "heartbeat": true }
 ```
 
-**成功**：`{ "ok": true, "data": GroupSyncDown }`（含 `messages[]`、`relay_tree?`、`wrapped_key?`、`tree_id`、`epoch`、`cursor`；**GRP-RELAY-AUTH-PIN-1** 起可选 `owner_handle` / `owner_pubkey`）
+**成功**：`{ "ok": true, "data": GroupSyncDown }`（含 `messages[]`、`relay_tree?`、`members?`、`wrapped_key?`、`tree_id`、`epoch`、`cursor`；**GRP-RELAY-AUTH-PIN-1** 起可选 `owner_handle` / `owner_pubkey`）
+
+`members?`（GROUP-DH-RESYNC-1 成员名录快照）：在册 `active/pending` 成员数组，每项含 `member_worker_b_url`、`member_handle`、`role`、`is_admin`、`status`、`key_state`、`joined_at`、可选 `member_dh_pubkey`；群主与中间父节点下行携带。成员 `applyGroupSyncDown` 按快照 upsert 本地 `group_members` 并删除已不在册的旧镜像行，从而让成员节点的群人数与群设置成员列表完整；快照不会覆盖自身 `key_state` / `member_dh_pubkey`（本机密钥状态以本地包裹是否就绪为准），也不覆盖群主 pin 的 `member_pubkey`。
 
 `messages[]` 单条字段：`message_id`、`group_id`、`epoch`、`sender_worker_b_url`、`sender_handle`、`msg_kind`、`ciphertext`、`created_at`；**MSG-FIX-4** 起可选 `recv_seq`（群主权威入库单调序；服务端 sync 过滤主用 `recv_seq > cursor 翻译值`，**不再**用客户端 `created_at` 做游标，避免时钟乱序永久空洞）；**M16-7c** 起可选 `envelope_json`（完整 `GROUP_MESSAGE` envelope JSON，含 signed `media` 块）。对外 `cursor` 仍可回写最新 `message_id`（兼容旧客户端存法）；成员镜像写入时复制下行 `recv_seq`，本地不得自造乱序。sync 补拉路径写入 `member_group_messages.envelope_json` 后，Web `GET /api/groups/local/:id/messages` 可解析 `media` 并走 ticket/proxy/mirror（与 relay 路径一致）。
 
@@ -4725,6 +4729,10 @@ Worker B `POST /groups/relay` 转发入口；本节点 `group_relay_seen` 去重
 Worker B `POST /groups/sync-with-parent` 转发入口。群主节点处理 seed/未同步成员 ack↑ 并返回权威消息/树/密钥↓；中间父节点处理直接子节点 sync。
 
 **请求体**：`GROUP_SYNC_V1` 签名 JSON（含 `cursor`、`acks[]`、`heartbeat?`）
+
+### 内部 POST /groups/member-dh-update（Service Binding + HMAC · GROUP-DH-RESYNC-1）
+
+成员节点重新生成私信身份后上报新的 `member_dh_pubkey`。Worker B 外层只做 `GROUP_MEMBER_DH_UPDATE_V1` 外形与 ±5min 时间窗校验后 HMAC 转发；群主 Worker A 用 `group_members.member_pubkey` 验签、校验 `group_nonces` 防重放，更新成员 DH 并调用 `resealCurrentEpochForMemberWithDh` 重封当前 epoch 包裹（成功后才覆盖旧 wrap 并翻 `key_state=active`；失败保留旧值）。请求/成功后返回 `wrapped_key_json` 与 `epoch`（签名域：`GROUP_MEMBER_DH_UPDATE_V1` / `group_id` / `member_worker_b_url` / `member_handle` / `member_dh_pubkey` / `timestamp` / `nonce`）。群主自身行拒绝该更新。
 
 ---
 

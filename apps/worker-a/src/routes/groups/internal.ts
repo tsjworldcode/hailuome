@@ -324,6 +324,25 @@ groupsInternalApp.post('/relay', handleInternalGroupRelay);
 groupsInternalApp.post('/sync-with-parent', handleInternalGroupSync);
 
 /**
+ * 成员重新生成私信身份后同步新的 X25519 公钥；群主验签后重封当前 epoch 包裹并返回。
+ * 仅内部转发入口可达（Worker B 外层只做外形校验）。
+ */
+groupsInternalApp.post('/member-dh-update', async (c) => {
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(c.get('internalForwardBody') ?? '{}') as Record<string, unknown>;
+  } catch {
+    return errorJson(c, 400, 'INVALID_BODY', '请求体必须为 JSON');
+  }
+  const { serveMemberDhUpdateOnOwner } = await import('../../lib/groupMemberDhUpdate');
+  const result = await serveMemberDhUpdateOnOwner(c.env, body);
+  if (!result.ok) {
+    return errorJson(c, result.status, result.error_code, result.message);
+  }
+  return c.json({ ok: true, data: result.data });
+});
+
+/**
  * REL-FIX-6：跨节点管理员代理拉取 / 审批群主待审批入群申请。
  * 群主权威侧校验：请求方必须是群主库在册 admin/owner（不采信自证）+ 验签 + 时间窗 + nonce + 限频。
  */

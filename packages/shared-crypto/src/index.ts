@@ -126,6 +126,18 @@ export {
 } from './groupFetchWrappedKey';
 export type { GroupFetchWrappedKeyUnsigned, GroupFetchWrappedKeyEnvelope } from './groupFetchWrappedKey';
 export {
+  GROUP_MEMBER_DH_UPDATE_KIND,
+  GROUP_MEMBER_DH_UPDATE_CLOCK_SKEW_MS,
+  parseGroupMemberDhUpdate,
+  buildGroupMemberDhUpdateSignatureInput,
+  signGroupMemberDhUpdate,
+  verifyGroupMemberDhUpdate,
+} from './groupMemberDhUpdate';
+export type {
+  GroupMemberDhUpdateUnsigned,
+  GroupMemberDhUpdateEnvelope,
+} from './groupMemberDhUpdate';
+export {
   GROUP_ADMIN_JOIN_REQUEST_KIND,
   GROUP_ADMIN_JOIN_REQUEST_CLOCK_SKEW_MS,
   buildGroupAdminJoinRequestSignatureInput,

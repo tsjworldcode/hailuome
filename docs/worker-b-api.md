@@ -678,6 +678,10 @@ URL 须为去首尾空白、去尾斜杠的 http(s) URL，不得含控制字符�
 
 ---
 
+### POST /groups/member-dh-update（GROUP-DH-RESYNC-1 成员 DH 同步 ingress）
+
+成员重新生成私信身份后把新的 X25519 `member_dh_pubkey` 同步给群主节点。Worker B 限制 16KB，校验 `GROUP_MEMBER_DH_UPDATE_V1` 外形与 ±5min 时间窗后原文 HMAC 转发 Worker A 内部 `POST /groups/member-dh-update`；B 不绑定 D1、不验签。签名输入为：`GROUP_MEMBER_DH_UPDATE_V1` / `group_id` / `member_worker_b_url` / `member_handle` / `member_dh_pubkey` / `timestamp` / `nonce`（`member_dh_pubkey` 为 64 位小写 hex，`nonce` 为 32–64 位小写 hex，`sig` 为 128 位 Ed25519 hex）。权威侧验签后重封当前 epoch 包裹并在响应 `data` 返回 `updated`、`resealed`、`epoch` 与可选 `wrapped_key_json`；所有响应 `Cache-Control: private, no-store`。
+
 ### POST /groups/member-left（EPOCH SEC-1 退群权威 ingress）
 
 成员本机已 left 后，异步通知群主权威。本端点只做 JSON 外形校验（须含 `timestamp` / `nonce` / `sig`）+ HMAC 转发至 Worker A 内部 `POST /groups/member-left`。Worker B 无 D1、不验签。

@@ -1,7 +1,13 @@
 // M16-3：反向 sync-with-parent（ack↑ + 消息/树/密钥↓）。
 
 import { verifyGroupSyncRequest } from '@hailuo/shared-crypto';
-import type { GroupRelayTreeDown, GroupSyncDown, GroupSyncMessage, GroupSyncRequest } from '@hailuo/shared-types';
+import type {
+  GroupRelayTreeDown,
+  GroupSyncDown,
+  GroupSyncMember,
+  GroupSyncMessage,
+  GroupSyncRequest,
+} from '@hailuo/shared-types';
 import type { Env } from '../env';
 import { fetchOutboundPeer } from './fetchOutboundPeer';
 import {
@@ -24,6 +30,106 @@ export function ownerPinFieldsForSyncDown(
     owner_handle: pin.owner_handle,
     owner_pubkey: pin.owner_pubkey,
   };
+}
+
+/** 读出在册成员快照，随 sync 下行给成员节点补齐本机群成员镜像。 */
+export async function loadGroupMembersSnapshot(
+  db: ReturnType<typeof messagingDb>,
+  groupId: string,
+): Promise<GroupSyncMember[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT member_worker_b_url, member_handle, role, is_admin, status, key_state, joined_at,
+              member_dh_pubkey
+         FROM group_members
+        WHERE group_id = ? AND status IN ('active', 'pending')
+        ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END, is_admin DESC, joined_at ASC,
+                 member_worker_b_url ASC`,
+    )
+    .bind(groupId)
+    .all<{
+      member_worker_b_url: string;
+      member_handle: string;
+      role: string;
+      is_admin: number;
+      status: string;
+      key_state: string;
+      joined_at: string;
+      member_dh_pubkey: string | null;
+    }>();
+  return (results ?? []).map((row) => ({
+    member_worker_b_url: row.member_worker_b_url,
+    member_handle: row.member_handle,
+    role: row.role,
+    is_admin: Number(row.is_admin) === 1,
+    status: row.status,
+    key_state: row.key_state,
+    joined_at: row.joined_at,
+    member_dh_pubkey: row.member_dh_pubkey ?? null,
+  }));
+}
+
+/** 把成员快照写入本机镜像；自己保留本地 key_state（只有拿到并落库包裹后才翻 active）。 */
+export async function applyGroupMembersSnapshotLocally(
+  db: ReturnType<typeof messagingDb>,
+  groupId: string,
+  selfUrl: string,
+  members: readonly GroupSyncMember[],
+  nowIso: string,
+): Promise<void> {
+  if (members.length === 0) return;
+  const urls: string[] = [];
+  const stmts: ReturnType<ReturnType<typeof messagingDb>['prepare']>[] = [];
+  for (const m of members) {
+    const url = normalizeGroupMemberUrl(m.member_worker_b_url);
+    if (!url) continue;
+    urls.push(url);
+    const handle = (m.member_handle || '').trim().toLowerCase() || 'member';
+    const role = m.role === 'owner' ? 'owner' : m.role === 'seed' ? 'seed' : 'member';
+    const status = m.status === 'pending' ? 'pending' : 'active';
+    const keyState = typeof m.key_state === 'string' && m.key_state ? m.key_state : 'active';
+    const joinedAt = typeof m.joined_at === 'string' && m.joined_at ? m.joined_at : nowIso;
+    const isAdmin = m.is_admin ? 1 : 0;
+    const dh = typeof m.member_dh_pubkey === 'string' ? m.member_dh_pubkey.trim().toLowerCase() : null;
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO group_members
+             (group_id, member_worker_b_url, member_handle, member_pubkey, role, key_state, status,
+              last_ack_at, empty_ack_streak, joined_at, is_admin, member_dh_pubkey, last_speak_at)
+           VALUES (?, ?, ?, '', ?, ?, ?, NULL, 0, ?, ?, ?, NULL)
+           ON CONFLICT(group_id, member_worker_b_url) DO UPDATE SET
+             member_handle = excluded.member_handle,
+             role = excluded.role,
+             key_state = CASE
+               WHEN group_members.member_worker_b_url = ? THEN group_members.key_state
+               ELSE excluded.key_state
+             END,
+             status = excluded.status,
+             joined_at = excluded.joined_at,
+             is_admin = excluded.is_admin,
+             member_dh_pubkey = CASE
+               WHEN group_members.member_worker_b_url = ?
+                 THEN COALESCE(group_members.member_dh_pubkey, excluded.member_dh_pubkey)
+               ELSE COALESCE(excluded.member_dh_pubkey, group_members.member_dh_pubkey)
+             END`,
+        )
+        .bind(groupId, url, handle, role, keyState, status, joinedAt, isAdmin, dh || null, selfUrl, selfUrl),
+    );
+  }
+  if (stmts.length > 0) await db.batch(stmts);
+  const uniqueUrls = [...new Set(urls)];
+  if (uniqueUrls.length > 0) {
+    const placeholders = uniqueUrls.map(() => '?').join(',');
+    await db
+      .prepare(
+        `DELETE FROM group_members
+          WHERE group_id = ? AND member_worker_b_url != ?
+            AND member_worker_b_url NOT IN (${placeholders})`,
+      )
+      .bind(groupId, selfUrl, ...uniqueUrls)
+      .run();
+  }
 }
 
 /** 单次 sync 下行消息条数上限。 */
@@ -433,6 +539,7 @@ export async function handleOwnerSyncWithParent(
       wrappedKey = { epoch: group.epoch, wrapped_key_json: wk.wrapped_key_json };
     }
   }
+  const members = await loadGroupMembersSnapshot(db, request.group_id);
 
   await recordMemberAcks(env, request.group_id, base.senderUrl, request.acks, request.cursor);
   const effective = hasEffectiveAck(request);
@@ -452,6 +559,7 @@ export async function handleOwnerSyncWithParent(
       cursor: latestCursor,
       messages,
       ...(relayTree ? { relay_tree: relayTree } : {}),
+      ...(members.length > 0 ? { members } : {}),
       ...(wrappedKey ? { wrapped_key: wrappedKey } : {}),
       ...ownerPinFieldsForSyncDown(ownerPin),
     },
@@ -505,6 +613,7 @@ export async function handleIntermediateSyncWithParent(
 
   const messages = await fetchMessagesSinceCursor(env, 'member_group_messages', request.group_id, request.cursor);
   const relayTree = await buildRelayTreeDown(env, request.group_id, group.tree_id);
+  const members = await loadGroupMembersSnapshot(db, request.group_id);
   // PIN-1：中间父若本机已有群主 pin 则下传（否则省略，子节点可经 E-4 直连群主补）
   const ownerPin = await loadOwnerMembershipPin(db, request.group_id, group.owner_worker_b_url);
 
@@ -522,6 +631,7 @@ export async function handleIntermediateSyncWithParent(
       cursor: latestCursor,
       messages,
       ...(relayTree ? { relay_tree: relayTree } : {}),
+      ...(members.length > 0 ? { members } : {}),
       ...ownerPinFieldsForSyncDown(ownerPin),
     },
   };
@@ -688,6 +798,11 @@ export async function applyGroupSyncDown(
       ownerPubkey: down.owner_pubkey,
       nowIso: now,
     });
+  }
+
+  // 成员名录快照：让成员节点的群设置/人数显示完整成员，而不是只有群主+自己两行本地镜像。
+  if (Array.isArray(down.members)) {
+    await applyGroupMembersSnapshotLocally(db, groupId, memberUrl, down.members, now);
   }
 
   let parentUrl = normalizeGroupMemberUrl(group?.owner_worker_b_url ?? '');

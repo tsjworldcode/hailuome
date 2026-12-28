@@ -4,7 +4,7 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { Env } from '../env.d';
-import { parseGroupFetchWrappedKey } from '@hailuo/shared-crypto';
+import { parseGroupMemberDhUpdate, parseGroupFetchWrappedKey } from '@hailuo/shared-crypto';
 import { parseGroupModerationKick } from '@hailuo/shared-crypto';
 import {
   assertWorkerABinding,
@@ -236,6 +236,21 @@ groupsApp.post('/fetch-wrapped-key', async (c) => {
     return ingressErrorJson(503, 'GROUP_WRAP_UNAVAILABLE', '群密钥服务暂不可用');
   }
 });
+
+/** 成员私信身份重建后更新群 DH 公钥并请群主重封当前 epoch 包裹（外形校验，验签在 Worker A）。 */
+groupsApp.use('/member-dh-update', async (c, next) => {
+  await next();
+  c.header('Cache-Control', 'private, no-store');
+});
+groupsApp.post('/member-dh-update', async (c) =>
+  forwardGroupIngress(
+    c,
+    '/groups/member-dh-update',
+    MAX_INVITE_BODY_BYTES,
+    (raw) => parseGroupMemberDhUpdate(raw) !== null,
+    '成员 DH 更新信封无效',
+  ),
+);
 
 /** EPOCH v0.3 + SEC-1：成员退群异步通知（须 GROUP_MEMBER_LEFT_V1：timestamp/nonce/sig） */
 groupsApp.post('/member-left', async (c) => {

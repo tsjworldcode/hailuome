@@ -24,6 +24,7 @@ import { commitGroupRekey, putMemberDhPubkey } from '../../lib/groupRekey';
 import { runOwnerServerRekey } from '../../lib/groupOwnerRekey';
 import { recomputeAndPersistRelayTree } from '../../lib/groupRelayTree';
 import { notifyOwnerMemberLeft } from '../../lib/groupLeave';
+import { notifyOwnerMemberDhUpdate } from '../../lib/groupMemberDhUpdate';
 import { dissolveGroupOnOwner } from '../../lib/groupDissolve';
 import { trySeedOwnerEpochKeyOnCreate } from '../../lib/groupOwnerEpochKey';
 import type { Hono } from 'hono';
@@ -216,11 +217,100 @@ export function registerGroupsLifecycleRoutes(app: Hono<AppEnv>): void {
     const body = await readRawJson(c);
     const dh =
       typeof body.member_dh_pubkey === 'string' ? body.member_dh_pubkey : '';
+    const db = messagingDb(c.env);
+    const selfUrl = normalizeGroupMemberUrl(localUser.worker_b_url);
+    const prevMember = await db
+      .prepare(
+        `SELECT role, status, member_dh_pubkey FROM group_members
+          WHERE group_id = ? AND member_worker_b_url = ? LIMIT 1`,
+      )
+      .bind(groupId, selfUrl)
+      .first<{ role: string; status: string; member_dh_pubkey: string | null }>();
     const result = await putMemberDhPubkey(c.env, groupId, localUser.worker_b_url, dh);
     if (!result.ok) {
       return errorJson(c, result.status, result.error_code, result.message);
     }
-    return c.json({ ok: true, data: result.data });
+
+    // 成员节点：DH 公钥变更时清除本机旧包裹并按新钥向群主重封；即使本地 DH 未变也上报一次，
+    // 用于收敛群主库仍是旧 DH/旧包裹的历史状态（群主侧按差异决定是否重封）。
+    let ownerSynced = false;
+    let keyResealed = false;
+    const group = await db
+      .prepare(`SELECT owner_worker_b_url, epoch FROM groups WHERE group_id = ? LIMIT 1`)
+      .bind(groupId)
+      .first<{ owner_worker_b_url: string; epoch: number }>();
+    const ownerUrl = normalizeGroupMemberUrl(group?.owner_worker_b_url ?? '');
+    if (group && ownerUrl && ownerUrl !== selfUrl) {
+      const newDh = result.data.member_dh_pubkey;
+      const dhChanged = (prevMember?.member_dh_pubkey ?? '').trim().toLowerCase() !== newDh;
+      if (
+        dhChanged &&
+        prevMember &&
+        prevMember.role !== 'owner' &&
+        (prevMember.status === 'active' || prevMember.status === 'pending')
+      ) {
+        // 旧包裹绑定旧身份已不可解，先清掉并标 pending_key，等待群主返回新包裹（失败时下次打开重试）。
+        await db.batch([
+          db
+            .prepare(
+              `DELETE FROM group_wrapped_keys
+                WHERE group_id = ? AND epoch = ? AND member_worker_b_url = ?`,
+            )
+            .bind(groupId, group.epoch, selfUrl),
+          db
+            .prepare(
+              `UPDATE group_members SET key_state = 'pending_key'
+                WHERE group_id = ? AND member_worker_b_url = ? AND status IN ('active', 'pending')`,
+            )
+            .bind(groupId, selfUrl),
+        ]);
+      }
+      const notified = await notifyOwnerMemberDhUpdate(c.env, {
+        groupId,
+        ownerWorkerBUrl: ownerUrl,
+        memberWorkerBUrl: localUser.worker_b_url,
+        memberHandle: localUser.handle,
+        memberDhPubkey: newDh,
+      });
+      ownerSynced = notified.ownerSynced;
+      if (
+        notified.ownerSynced &&
+        notified.wrapped_key_json &&
+        typeof notified.epoch === 'number' &&
+        notified.epoch >= 1
+      ) {
+        await db.batch([
+          db
+            .prepare(
+              `INSERT OR REPLACE INTO group_wrapped_keys
+               (group_id, epoch, member_worker_b_url, wrapped_key_json, updated_at)
+               VALUES (?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              groupId,
+              notified.epoch,
+              selfUrl,
+              notified.wrapped_key_json,
+              nowIso(),
+            ),
+          db
+            .prepare(
+              `UPDATE group_members SET key_state = 'active'
+                WHERE group_id = ? AND member_worker_b_url = ? AND status IN ('active', 'pending')`,
+            )
+            .bind(groupId, selfUrl),
+        ]);
+        keyResealed = true;
+      }
+    }
+    return c.json({
+      ok: true,
+      data: {
+        ...result.data,
+        owner_synced: ownerSynced,
+        key_resealed: keyResealed,
+      },
+    });
   });
 
   // POST /api/groups/:groupId/owner-rekey — OWNER-KEY-5：服务端生成 next + 代封 + 默认 commit
