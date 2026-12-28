@@ -82,6 +82,8 @@ interface DmPendingOutbox {
   readonly voiceFile: File | null;
   readonly voiceDurationMs: number | null;
   readonly voicePreviewUrl: string | null;
+  /** DM-10：保留原始图片 File，重试/新发直接复用；CSP connect-src 不含 blob:，不能靠 fetch(blob URL) 取回。 */
+  readonly imageFile?: File | null;
   readonly imagePreviewUrl: string | null;
   /** D：结果未知显示待核对、票据过期保留原结果等用户决定是否新发。 */
   status: 'sending' | 'failed' | 'pending_check' | 'expired';
@@ -834,7 +836,8 @@ export function Messages() {
         });
       } else {
         // 占位尚未落库或用户明确选择新发（过期票据）→ 重新签发新消息
-        const imageFile = await fetchImageFileFromPreview(entry.imagePreviewUrl);
+        // DM-10：优先用占位保留的原始 File；旧占位没有时再尝试从预览 URL 取回（CSP 可能拦截 blob: fetch）。
+        const imageFile = entry.imageFile ?? (await fetchImageFileFromPreview(entry.imagePreviewUrl));
         record = await sendDmMessage({
           ...input,
           plaintext: entry.plaintext,
@@ -1226,6 +1229,7 @@ export function Messages() {
       voiceFile,
       voiceDurationMs,
       voicePreviewUrl: voiceFile ? previewUrl : null,
+      imageFile: imageFile ?? null,
       imagePreviewUrl: imageFile ? previewUrl : null,
       status: 'sending',
       input: null,
