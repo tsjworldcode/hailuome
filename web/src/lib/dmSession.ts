@@ -11,6 +11,9 @@ export const DM_VOLATILE_SS_KEYS = {
   IDENTITY: 'hailuo:dm-identity',
   SESSION_KEYS: 'hailuo:dm-session-keys',
   PLAINTEXT: 'hailuo:dm-plaintext',
+  /** 会话轻量摘要与回补进度同生命周期，关闭标签/退出即清空 */
+  SUMMARIES: 'hailuo:dm-summaries',
+  BACKFILL: 'hailuo:dm-backfill',
 } as const;
 
 export function setDmKekMaterial(passwordHash: string): void {
@@ -34,6 +37,8 @@ export function clearDmVolatileStorage(): void {
   window.sessionStorage.removeItem(DM_VOLATILE_SS_KEYS.IDENTITY);
   window.sessionStorage.removeItem(DM_VOLATILE_SS_KEYS.SESSION_KEYS);
   window.sessionStorage.removeItem(DM_VOLATILE_SS_KEYS.PLAINTEXT);
+  window.sessionStorage.removeItem(DM_VOLATILE_SS_KEYS.SUMMARIES);
+  window.sessionStorage.removeItem(DM_VOLATILE_SS_KEYS.BACKFILL);
 }
 
 /** 存量节点：D1 有 dm_pubkey 但无 wrapped_identity 备份 */

@@ -1,3 +1,4 @@
+import { isQuotaExceeded } from './idbErrors';
 /**
  * M10-4：私信发送、解密、hydrate 编排（浏览器端）。
  */
@@ -30,13 +31,16 @@ import {
 import {
   deleteDmPlaintextByConversation,
   deleteDmSessionKeysByConversation,
+  deleteDmSummary,
   getDmIdentity,
   getDmPlaintext,
   getDmSessionKey,
   listDmPlaintexts,
   listDmSessionKeys,
+  listDmSummaryRecords,
   messageKeyFromHex,
   messageKeyToHex,
+  recordDmMessageSummary,
   saveDmIdentity,
   saveDmPlaintext,
   saveDmSessionKey,
@@ -47,6 +51,12 @@ import {
 import { createWorkerBClient } from './api';
 import type { createWorkerAClient, DmMessageItem, DmWrappedKeyItem } from './workerA';
 import { setDmLegacyIdentityPending } from './dmSession';
+import {
+  advanceDmListPage,
+  parseDmHistoryCursor,
+  serializeDmHistoryCursor,
+  type DmHistorySideState,
+} from './dmListCursor';
 import { businessUnwrapMaterials, requireVaultWrapMaterial } from './vaultWrapMaterial';
 import {
   fetchDmMessagingCiphertext,
@@ -729,7 +739,8 @@ async function listMessageKeyCandidates(
   item: DmMessageItem,
   passwordHash: string,
   client: WorkerAClient,
-): Promise<MessageKeyCandidate[]> {
+): Promise<{ candidates: MessageKeyCandidate[]; wrappedKeyUnavailable: boolean }> {
+  let wrappedKeyUnavailable = false;
   const candidates: MessageKeyCandidate[] = [];
   const seen = new Set<string>();
   const push = (candidate: MessageKeyCandidate) => {
@@ -757,6 +768,7 @@ async function listMessageKeyCandidates(
       push({ key: messageKeyFromHex(payload.message_key_hex), source: 'remote', payload });
     }
   } catch {
+    wrappedKeyUnavailable = true;
     // D1 包裹不可用不阻断：下面还有 ECDH 推导
   }
 
@@ -774,8 +786,8 @@ async function listMessageKeyCandidates(
     }
   }
 
-  if (candidates.length === 0) throw new Error('私信身份未初始化');
-  return candidates;
+  if (!candidates.length && !wrappedKeyUnavailable) throw new DmIdentityUnavailableError();
+  return { candidates, wrappedKeyUnavailable };
 }
 
 /** 解密成功后的收信侧缓存：不改写另一方向的同名 epoch 钥，避免互相覆盖。 */
@@ -832,17 +844,28 @@ async function cacheReceivedSessionKey(
   }
 }
 
+class DmContentDecryptError extends Error {}
+class DmIdentityUnavailableError extends Error {}
+
+export interface DmDecryptOptions {
+  /** 回补时关闭附件预取；打开会话/历史分页时默认按需取回媒体。 */
+  readonly hydrateMedia?: boolean;
+  /** 回补时只解密出摘要与类型，不把正文写入会话明文缓存。 */
+  readonly cachePlaintext?: boolean;
+}
+
 export async function decryptDmMessageItem(
   item: DmMessageItem,
   passwordHash: string,
   client: WorkerAClient,
+  options?: DmDecryptOptions,
 ): Promise<DecryptedDmContent> {
   const cached = await getDmPlaintext(item.message_id);
   if (cached && (!item.envelope.media || (cached.media?.length ?? 0) > 0)) {
     return { kind: 'chat', text: cached.plaintext };
   }
   const header = { ...item.envelope };
-  const candidates = await listMessageKeyCandidates(item, passwordHash, client);
+  const { candidates, wrappedKeyUnavailable } = await listMessageKeyCandidates(item, passwordHash, client);
   let messageKey: Uint8Array | null = null;
   let matched: MessageKeyCandidate | null = null;
   let decryptedRaw: string | null = null;
@@ -858,7 +881,9 @@ export async function decryptDmMessageItem(
     }
   }
   if (!messageKey || !matched || decryptedRaw == null) {
-    throw lastError instanceof Error ? lastError : new Error('私信解密失败');
+    // 包裹加载失败时仍可能缺少可用会话钥，等待重试。
+    if (wrappedKeyUnavailable) throw new Error('私信会话密钥暂不可用');
+    throw new DmContentDecryptError(lastError instanceof Error ? lastError.message : '私信解密失败');
   }
   await cacheReceivedSessionKey(item, matched, client);
   const parsed = parseDmPlaintextPayload(decryptedRaw);
@@ -869,7 +894,8 @@ export async function decryptDmMessageItem(
   }
 
   let media: readonly DmMediaView[] | undefined = cached?.media;
-  if (item.envelope.media && parsed.mediaMeta?.[0]) {
+  // C：回补阶段不预取附件，媒体由用户打开会话/加载历史时按需取回。
+  if (options?.hydrateMedia !== false && item.envelope.media && parsed.mediaMeta?.[0]) {
     const view = await hydrateDmMediaView(
       client,
       item,
@@ -880,15 +906,21 @@ export async function decryptDmMessageItem(
     media = view ? [view] : undefined;
   }
 
-  await saveDmPlaintext({
-    message_id: item.message_id,
-    conversation_id: item.conversation_id,
-    peer_handle: item.peer_handle,
-    direction: item.direction,
-    plaintext: parsed.text,
-    created_at: item.created_at,
-    media,
-  });
+  if (options?.cachePlaintext !== false) {
+    await saveDmPlaintext({
+      message_id: item.message_id,
+      conversation_id: item.conversation_id,
+      peer_handle: item.peer_handle,
+      direction: item.direction,
+      plaintext: parsed.text,
+      created_at: item.created_at,
+      media,
+      // R6/D：新设备冷缓存首次解密也要带上发件箱投递态，不能只靠命中旧缓存补状态。
+      ...(item.direction === 'outbox'
+        ? { delivery_status: normalizeOutboxDeliveryStatus(item.delivery_status) }
+        : {}),
+    });
+  }
   return { kind: 'chat', text: parsed.text };
 }
 
@@ -910,6 +942,93 @@ export interface SendDmInput {
   /** M10-P3：1:1 语音条（与 imageFile 互斥）。 */
   readonly voiceFile?: File;
   readonly voiceDurationMs?: number;
+}
+
+/** D：统一出件箱三态；兼容历史 delivered。 */
+function normalizeOutboxDeliveryStatus(raw: unknown): 'pending' | 'sent' | 'failed' {
+  const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (s === 'sent' || s === 'delivered') return 'sent';
+  if (s === 'failed') return 'failed';
+  return 'pending';
+}
+
+/** 旧响应不得覆盖已确认的终态：sent 最高，failed 不被旧 pending 覆盖。 */
+function mergeOutboxDeliveryStatus(
+  existing: unknown,
+  incoming: unknown,
+): 'pending' | 'sent' | 'failed' {
+  const cur = normalizeOutboxDeliveryStatus(existing);
+  const next = normalizeOutboxDeliveryStatus(incoming);
+  if (cur === 'sent') return 'sent';
+  if (cur === 'failed' && next === 'pending') return 'failed';
+  return next;
+}
+
+/** 无响应/超时/5xx 视为结果未知，需要待核对；明确的 4xx 才是确定失败。 */
+function isUncertainDeliveryError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    if (err.status === 0 || err.status >= 500) return true;
+    if (
+      err.code === 'REQUEST_TIMEOUT' ||
+      err.code === 'DM_PEER_UNREACHABLE' ||
+      err.code === 'INTERNAL_ERROR'
+    ) {
+      return true;
+    }
+    return false;
+  }
+  return true;
+}
+
+async function saveDmPlaintextBestEffort(record: DmPlaintextRecord): Promise<boolean> {
+  try {
+    await saveDmPlaintext(record);
+    return true;
+  } catch {
+    // 明文缓存可降级；身份/密钥/签名/鉴权/存档失败仍在调用方中止流程。
+    return false;
+  }
+}
+
+async function patchOutboxStatusBestEffort(
+  client: WorkerAClient,
+  messageId: string,
+  status: 'pending' | 'sent' | 'failed',
+): Promise<boolean> {
+  try {
+    await client.patchDmOutboxDeliveryStatus(messageId, status);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export class DmArchiveFailedError extends Error {
+  readonly code = 'DM_ARCHIVE_FAILED';
+  readonly record: DmPlaintextRecord;
+  readonly envelope: DmEnvelope;
+  readonly causeError: unknown;
+
+  constructor(record: DmPlaintextRecord, envelope: DmEnvelope, causeError: unknown) {
+    super('发送记录未能确认写入本机发件箱，尚未投递。请重试。');
+    this.name = 'DmArchiveFailedError';
+    this.record = record;
+    this.envelope = envelope;
+    this.causeError = causeError;
+  }
+}
+
+export class DmTicketExpiredError extends Error {
+  readonly code = 'DM_RETRY_TICKET_EXPIRED';
+  readonly record: DmPlaintextRecord;
+  readonly envelope: DmEnvelope;
+
+  constructor(record: DmPlaintextRecord, envelope: DmEnvelope) {
+    super('原消息票据已过期，不能再自动重试投递。如需继续发送，请选择作为新消息发送；对方可能已收到原消息，存在重复风险。');
+    this.name = 'DmTicketExpiredError';
+    this.record = record;
+    this.envelope = envelope;
+  }
 }
 
 export async function sendDmMessage(input: SendDmInput): Promise<DmPlaintextRecord> {
@@ -1032,7 +1151,7 @@ export async function sendDmMessage(input: SendDmInput): Promise<DmPlaintextReco
   };
   const ciphertext = await encryptDmPlaintext(ciphertextPayload, messageKey, unsigned);
   const signed = await client.signDmEnvelope({ ...unsigned, ciphertext });
-  const record: DmPlaintextRecord = {
+  const baseRecord: DmPlaintextRecord = {
     message_id: signed.message_id,
     conversation_id: conversationId,
     peer_handle: recipientHandle,
@@ -1042,59 +1161,123 @@ export async function sendDmMessage(input: SendDmInput): Promise<DmPlaintextReco
     media: mediaViews,
     delivery_status: 'pending',
   };
-  // MSG-FIX-2 local-first：先落本机出件箱 + 明文，再投递（避免对端已收而本端超时变幽灵）
-  await client.saveDmOutbox(signed, { delivery_status: 'pending' });
-  await saveDmPlaintext(record);
+  // D-1：先确认原信封已写入本机发件箱；响应丢失时按同 ID 单条查询核对，未确认前不投递。
+  try {
+    await client.saveDmOutbox(signed, { delivery_status: 'pending' });
+  } catch (saveErr) {
+    let archived = false;
+    try {
+      const existing = await client.getDmOutboxMessage(signed.message_id);
+      archived = existing?.message_id === signed.message_id;
+    } catch {
+      archived = false;
+    }
+    if (!archived) throw new DmArchiveFailedError(baseRecord, signed, saveErr);
+  }
+  // D-2：pending 已存档，先关联原 ID 到本地明文；缓存写失败单独降级，不阻断投递。
+  await saveDmPlaintextBestEffort(baseRecord);
+
+  let outcome: 'sent' | 'failed' | 'uncertain' = 'sent';
+  let causeError: unknown = null;
   // DM-PEER-PUBKEY-1：由本机 Worker A 服务端转发到收件人 Worker B /dm/inbox，
   // 浏览器不再直连对端 workers.dev（绕开网络阻断与 CORS）。
   try {
     await client.deliverDmEnvelope(recipientWorkerBUrl, signed);
   } catch (err) {
-    // 对端已入库 → 同 nonce 重放视为幂等成功
     if (err instanceof ApiError && err.code === 'DM_NONCE_REPLAY') {
-      // 仅翻状态，避免对已落库信封再做全量 INSERT OR REPLACE
-      await client.patchDmOutboxDeliveryStatus(signed.message_id, 'sent');
-      const sent: DmPlaintextRecord = { ...record, delivery_status: 'sent' };
-      await saveDmPlaintext(sent);
-      return sent;
+      // 对端已入库 → 同 nonce 重放视为幂等成功
+      outcome = 'sent';
+    } else if (isUncertainDeliveryError(err)) {
+      // 无响应/超时/5xx：结果未知，保留 pending 原信封待核对，不当成确定失败，也不重新签发。
+      outcome = 'uncertain';
+      causeError = err;
+    } else {
+      outcome = 'failed';
+      causeError = err;
     }
-    await client.patchDmOutboxDeliveryStatus(signed.message_id, 'failed');
-    const failed: DmPlaintextRecord = { ...record, delivery_status: 'failed' };
-    await saveDmPlaintext(failed);
-    throw new DmDeliveryFailedError(failed, err);
   }
-  // 投递成功：同样只 PATCH 状态（信封已在 pending 时写入）
-  await client.patchDmOutboxDeliveryStatus(signed.message_id, 'sent');
-  const sent: DmPlaintextRecord = { ...record, delivery_status: 'sent' };
-  await saveDmPlaintext(sent);
-  return sent;
+  let statusSyncPending = false;
+  if (outcome === 'sent') {
+    const patched = await patchOutboxStatusBestEffort(client, signed.message_id, 'sent');
+    if (!patched) statusSyncPending = true;
+  } else if (outcome === 'failed') {
+    const patched = await patchOutboxStatusBestEffort(client, signed.message_id, 'failed');
+    if (!patched) statusSyncPending = true;
+  }
+  const deliveryStatus =
+    outcome === 'sent' ? 'sent' : outcome === 'failed' ? 'failed' : 'pending';
+  const coreRecord: DmPlaintextRecord = {
+    ...baseRecord,
+    delivery_status: deliveryStatus,
+    ...(outcome === 'uncertain' ? { delivery_uncertain: true } : {}),
+  };
+  // D-3：投递结果已确定/未知，状态回写或缓存异常都不能把主结果改写成另一种结果。
+  const finalCacheOk = await saveDmPlaintextBestEffort(coreRecord);
+  const secondaryErrors: readonly string[] = [
+    ...(finalCacheOk ? [] : ['LOCAL_CACHE_WRITE_FAILED']),
+    ...(statusSyncPending ? ['OUTBOX_STATUS_WRITE_FAILED'] : []),
+  ];
+  const finalRecord: DmPlaintextRecord = {
+    ...coreRecord,
+    ...(finalCacheOk ? {} : { local_cache_failed: true }),
+    ...(statusSyncPending ? { status_sync_pending: true } : {}),
+  };
+  if (outcome === 'sent') return finalRecord;
+  throw new DmDeliveryFailedError(finalRecord, causeError, {
+    uncertain: outcome === 'uncertain',
+    secondaryErrors,
+  });
 }
 
 /**
- * MSG-FIX-2：投递失败但本机已落出件箱时抛出；UI 可用 `record` 上屏并用 `message_id` 同信封重试。
+ * MSG-FIX-2 / D：投递失败或结果未知时抛出；UI 用 `record` 上屏并通过 `message_id` 同信封重试。
+ * `uncertain=true` 表示无响应/结果未知，须显示待核对；`secondaryErrors` 记录状态回写/缓存次错误。
  */
 export class DmDeliveryFailedError extends Error {
   readonly code = 'DM_DELIVERY_FAILED';
   readonly record: DmPlaintextRecord;
   readonly causeError: unknown;
+  readonly uncertain: boolean;
+  readonly secondaryErrors: readonly string[];
 
-  constructor(record: DmPlaintextRecord, causeError: unknown) {
-    const msg =
-      causeError instanceof ApiError ? causeError.displayMessage : '投递失败，请稍后重试';
+  constructor(
+    record: DmPlaintextRecord,
+    causeError: unknown,
+    opts?: { uncertain?: boolean; secondaryErrors?: readonly string[] },
+  ) {
+    const uncertain = opts?.uncertain === true;
+    const msg = uncertain
+      ? '网络异常，发送结果待核对；原信封已保留，请刷新确认后再决定是否操作'
+      : causeError instanceof ApiError
+        ? causeError.displayMessage
+        : '投递失败，请稍后重试';
     super(msg);
     this.name = 'DmDeliveryFailedError';
     this.record = record;
     this.causeError = causeError;
+    this.uncertain = uncertain;
+    this.secondaryErrors = opts?.secondaryErrors ?? [];
   }
 }
 
-/** MSG-FIX-2：把出件箱行 + 本地明文合并成带投递态的记录。 */
+/** MSG-FIX-2/D：把出件箱行 + 本地明文合并成带投递态的记录（保留原明文/媒体与已确认终态）。 */
 async function mergeOutboxPlaintextStatus(
   item: DmMessageItem,
   deliveryStatus: 'pending' | 'sent' | 'failed',
+  extra?: Partial<DmPlaintextRecord>,
 ): Promise<DmPlaintextRecord> {
   const cached = await getDmPlaintext(item.message_id);
-  if (cached) return { ...cached, delivery_status: deliveryStatus };
+  const mergedStatus = mergeOutboxDeliveryStatus(cached?.delivery_status, deliveryStatus);
+  if (cached) {
+    return {
+      ...cached,
+      ...extra,
+      delivery_status: mergedStatus,
+      ...(mergedStatus === 'sent'
+        ? { delivery_uncertain: false, status_sync_pending: false }
+        : {}),
+    };
+  }
   return {
     message_id: item.message_id,
     conversation_id: item.conversation_id,
@@ -1102,18 +1285,74 @@ async function mergeOutboxPlaintextStatus(
     direction: 'outbox',
     plaintext: '',
     created_at: item.created_at,
-    delivery_status: deliveryStatus,
+    delivery_status: mergedStatus,
+    ...extra,
   };
 }
 
-/** MSG-FIX-2：重放本机已存的同一 signed envelope（同 message_id / nonce）。 */
+/** D：同一消息 ID 的重试单飞，防止连续点击/并发调用重复投递同一信封。 */
+const outboxRetryInFlight = new Map<string, Promise<DmPlaintextRecord>>();
+
+/** MSG-FIX-2/D：重放本机已存的同一 signed envelope（同 message_id / nonce）。 */
 export async function retryDmOutbox(input: {
   readonly client: WorkerAClient;
   readonly senderHandle: string;
   readonly senderWorkerBUrl: string;
   readonly messageId: string;
+  /** 首次存档响应丢失时保存在页面内的原信封；用于先补存档再投递，同 ID 不重签。 */
+  readonly envelope?: DmEnvelope;
 }): Promise<DmPlaintextRecord> {
-  const item = await input.client.getDmOutboxMessage(input.messageId);
+  const existing = outboxRetryInFlight.get(input.messageId);
+  if (existing) return existing;
+  const task = retryDmOutboxOnce(input);
+  outboxRetryInFlight.set(input.messageId, task);
+  try {
+    return await task;
+  } finally {
+    outboxRetryInFlight.delete(input.messageId);
+  }
+}
+
+async function retryDmOutboxOnce(input: {
+  readonly client: WorkerAClient;
+  readonly senderHandle: string;
+  readonly senderWorkerBUrl: string;
+  readonly messageId: string;
+  readonly envelope?: DmEnvelope;
+}): Promise<DmPlaintextRecord> {
+  let item: DmMessageItem;
+  try {
+    item = await input.client.getDmOutboxMessage(input.messageId);
+  } catch (getErr) {
+    const rescueEnvelope = input.envelope;
+    if (!rescueEnvelope || rescueEnvelope.message_id !== input.messageId) throw getErr;
+    // 存档未确认：先补写原信封；仍失败则保留原 ID 让用户重试，不重新生成。
+    const rescueRecord: DmPlaintextRecord = {
+      message_id: rescueEnvelope.message_id,
+      conversation_id: rescueEnvelope.conversation_id,
+      peer_handle: rescueEnvelope.recipient_handle,
+      direction: 'outbox',
+      plaintext: '',
+      created_at: rescueEnvelope.created_at,
+      delivery_status: 'pending',
+    };
+    try {
+      await input.client.saveDmOutbox(rescueEnvelope, { delivery_status: 'pending' });
+    } catch (saveErr) {
+      throw new DmArchiveFailedError(rescueRecord, rescueEnvelope, saveErr);
+    }
+    item = {
+      message_id: rescueEnvelope.message_id,
+      conversation_id: rescueEnvelope.conversation_id,
+      direction: 'outbox',
+      peer_handle: rescueEnvelope.recipient_handle,
+      peer_worker_b_url: rescueEnvelope.send_ticket.recipient_worker_b_url,
+      envelope: rescueEnvelope,
+      created_at: rescueEnvelope.created_at,
+      read_at: null,
+      delivery_status: 'pending',
+    };
+  }
   const envelope = item.envelope;
   if (!envelope?.message_id) throw new Error('出件箱 envelope 无效');
   const peerUrl =
@@ -1121,25 +1360,74 @@ export async function retryDmOutbox(input: {
     envelope.send_ticket?.recipient_worker_b_url ||
     '';
   if (!peerUrl) throw new Error('缺少对端节点地址，无法重试投递');
-  await input.client.patchDmOutboxDeliveryStatus(envelope.message_id, 'pending');
+  const cachedBefore = await getDmPlaintext(item.message_id);
+  const priorStatus = mergeOutboxDeliveryStatus(
+    cachedBefore?.delivery_status,
+    item.delivery_status,
+  );
+  // 已确认成功是终态：不再重投，也不被旧响应改回失败/待核对。
+  if (priorStatus === 'sent') {
+    const sent = await mergeOutboxPlaintextStatus(item, 'sent');
+    await saveDmPlaintextBestEffort(sent);
+    return sent;
+  }
+  // 票据过期：停止自动重投，不延长有效期、不绕过收件端校验；由用户决定是否作为新消息发送。
+  const exp = Number(envelope.send_ticket?.exp ?? 0);
+  if (Number.isFinite(exp) && exp > 0 && exp <= Math.floor(Date.now() / 1000)) {
+    const expiredRecord = await mergeOutboxPlaintextStatus(item, 'pending');
+    throw new DmTicketExpiredError(expiredRecord, envelope);
+  }
+
+  const pendingPatchOk = await patchOutboxStatusBestEffort(
+    input.client,
+    envelope.message_id,
+    'pending',
+  );
+  let outcome: 'sent' | 'failed' | 'uncertain' = 'sent';
+  let causeError: unknown = null;
   try {
     await input.client.deliverDmEnvelope(peerUrl, envelope);
   } catch (err) {
     if (err instanceof ApiError && err.code === 'DM_NONCE_REPLAY') {
-      await input.client.patchDmOutboxDeliveryStatus(envelope.message_id, 'sent');
-      const sent = await mergeOutboxPlaintextStatus(item, 'sent');
-      await saveDmPlaintext(sent);
-      return sent;
+      outcome = 'sent';
+    } else if (isUncertainDeliveryError(err)) {
+      outcome = 'uncertain';
+      causeError = err;
+    } else {
+      outcome = 'failed';
+      causeError = err;
     }
-    await input.client.patchDmOutboxDeliveryStatus(envelope.message_id, 'failed');
-    const failed = await mergeOutboxPlaintextStatus(item, 'failed');
-    await saveDmPlaintext(failed);
-    throw new DmDeliveryFailedError(failed, err);
   }
-  await input.client.patchDmOutboxDeliveryStatus(envelope.message_id, 'sent');
-  const sent = await mergeOutboxPlaintextStatus(item, 'sent');
-  await saveDmPlaintext(sent);
-  return sent;
+  let statusSyncPending = false;
+  if (outcome === 'sent') {
+    const patched = await patchOutboxStatusBestEffort(input.client, envelope.message_id, 'sent');
+    if (!patched) statusSyncPending = true;
+  } else if (outcome === 'failed') {
+    const patched = await patchOutboxStatusBestEffort(input.client, envelope.message_id, 'failed');
+    if (!patched) statusSyncPending = true;
+  } else if (!pendingPatchOk) {
+    statusSyncPending = true;
+  }
+  const deliveryStatus =
+    outcome === 'sent' ? 'sent' : outcome === 'failed' ? 'failed' : 'pending';
+  const coreRecord = await mergeOutboxPlaintextStatus(item, deliveryStatus, {
+    ...(outcome === 'uncertain' ? { delivery_uncertain: true } : {}),
+  });
+  const finalCacheOk = await saveDmPlaintextBestEffort(coreRecord);
+  const secondaryErrors: readonly string[] = [
+    ...(finalCacheOk ? [] : ['LOCAL_CACHE_WRITE_FAILED']),
+    ...(statusSyncPending ? ['OUTBOX_STATUS_WRITE_FAILED'] : []),
+  ];
+  const finalRecord: DmPlaintextRecord = {
+    ...coreRecord,
+    ...(finalCacheOk ? {} : { local_cache_failed: true }),
+    ...(statusSyncPending ? { status_sync_pending: true } : {}),
+  };
+  if (outcome === 'sent') return finalRecord;
+  throw new DmDeliveryFailedError(finalRecord, causeError, {
+    uncertain: outcome === 'uncertain',
+    secondaryErrors,
+  });
 }
 
 export interface SendDmCallSignalInput {
@@ -1230,9 +1518,16 @@ export interface InboundCallSignal {
 export interface SyncInboxResult {
   readonly items: readonly DmMessageItem[];
   readonly callSignals: readonly InboundCallSignal[];
+  readonly expiredSignalIds: readonly string[];
+  readonly processingFailed: boolean;
+  readonly storageFull: boolean;
+  readonly identityUnavailable: boolean;
+  /** DM-RELIABILITY-B/C：首页响应是否还有更早页与下一页游标。 */
+  readonly hasMore: boolean;
+  readonly nextCursor: string | null;
   /** 收件箱中无法解密的未读消息数（对端仍用旧身份公钥/旧会话密钥时 > 0） */
   readonly undecryptableInboxCount: number;
-  /** 无法解密的未读入站消息 ID（供“关闭并忽略提示”标记已读，清掉永久未读角标） */
+  /** 无法解密的未读入站消息 ID（用于本次页面内隐藏提示） */
   readonly undecryptableInboxMessageIds: readonly string[];
 }
 
@@ -1263,13 +1558,124 @@ async function ensureDmIdentityOnce(
 /** 解密失败不再静默：只记录非敏感定位信息，便于多客户端排障。 */
 function warnDmDecryptFailure(
   scope: 'inbox' | 'outbox',
-  item: DmMessageItem,
   err: unknown,
 ): void {
   const reason = err instanceof Error ? err.name || 'Error' : typeof err;
   console.warn(
-    `[dm] ${scope} decrypt failed message_id=${item.message_id} conversation_id=${item.conversation_id} epoch=${item.envelope?.key_epoch} reason=${reason}`,
+    `[dm] ${scope} decrypt failed reason=${reason}`,
   );
+}
+
+interface ProcessInboxOptions {
+  readonly allowCallSignals: boolean;
+  readonly cachePlaintext: boolean;
+  readonly hydrateMedia: boolean;
+  readonly isCurrent?: () => boolean;
+}
+
+interface ProcessInboxResult {
+  readonly items: readonly DmMessageItem[];
+  readonly callSignals: readonly InboundCallSignal[];
+  readonly expiredSignalIds: readonly string[];
+  readonly processingFailed: boolean;
+  readonly storageFull: boolean;
+  readonly identityUnavailable: boolean;
+  readonly undecryptableInboxMessageIds: readonly string[];
+  readonly cancelled: boolean;
+}
+
+async function recordSummarySafely(
+  item: DmMessageItem,
+  opts: { preview?: string; isCurrent?: () => boolean },
+): Promise<void> {
+  if (opts.isCurrent && !opts.isCurrent()) return;
+  try {
+    await recordDmMessageSummary({
+      message_id: item.message_id,
+      conversation_id: item.conversation_id,
+      peer_handle: item.peer_handle,
+      direction: item.direction,
+      created_at: item.created_at,
+      read_at: item.read_at,
+      ...(opts.preview !== undefined ? { preview: opts.preview } : {}),
+    });
+  } catch {
+    // 摘要写入失败（如存储配额）不阻断单条消息，也不影响后续页。
+  }
+}
+
+async function processInboxItems(
+  sourceItems: readonly DmMessageItem[],
+  client: WorkerAClient,
+  passwordHash: string,
+  opts: ProcessInboxOptions,
+): Promise<ProcessInboxResult> {
+  const decrypted: DmMessageItem[] = [];
+  const expiredSignalIds: string[] = [];
+  let processingFailed = false;
+  let storageFull = false;
+  let identityUnavailable = false;
+  const callSignals: InboundCallSignal[] = [];
+  const undecryptableInboxMessageIds: string[] = [];
+  const nowMs = Date.now();
+  let cancelled = false;
+  for (const item of sourceItems) {
+    if (opts.isCurrent && !opts.isCurrent()) {
+      cancelled = true;
+      break;
+    }
+    try {
+      // 刷新/轮询会反复读到最近 50 条；只有「本次同步前未读」的来电才应触发振铃，
+      // 已读的旧 invite 不得重放，否则刷新页面会一直弹来电窗。
+      const wasUnreadInbox = item.direction === 'inbox' && !item.read_at;
+      const content = await decryptDmMessageItem(item, passwordHash, client, {
+        hydrateMedia: opts.hydrateMedia,
+        cachePlaintext: opts.cachePlaintext,
+      });
+      if (content.kind === 'call_signal') {
+        // 未读 + 足够新才投递：页面离线很久后重开，不应被过期 invite 拉起振铃。
+        const createdMs = Date.parse(item.created_at);
+        const ageMs = Number.isFinite(createdMs) ? nowMs - createdMs : Number.POSITIVE_INFINITY;
+        if (opts.allowCallSignals && wasUnreadInbox && ageMs <= CALL_SIGNAL_REPLAY_MAX_AGE_MS) {
+          callSignals.push({
+            message_id: item.message_id,
+            peer_handle: item.peer_handle,
+            direction: item.direction,
+            signal: content.signal,
+          });
+        } else if (wasUnreadInbox) {
+          expiredSignalIds.push(item.message_id);
+        }
+        continue;
+      }
+      await recordSummarySafely(item, { preview: content.text, isCurrent: opts.isCurrent });
+      decrypted.push(item);
+    } catch (err) {
+      if (!(err instanceof DmContentDecryptError)) {
+        if (isQuotaExceeded(err)) storageFull = true;
+        else if (err instanceof DmIdentityUnavailableError) identityUnavailable = true;
+        else processingFailed = true;
+        // 解密/缓存失败仍保留会话元数据，避免整段会话在列表消失。
+        await recordSummarySafely(item, { isCurrent: opts.isCurrent });
+        continue;
+      }
+      if (item.direction === 'inbox' && !item.read_at) {
+        undecryptableInboxMessageIds.push(item.message_id);
+      }
+      warnDmDecryptFailure('inbox', err);
+      await recordSummarySafely(item, { isCurrent: opts.isCurrent });
+    }
+  }
+  return {
+    items: decrypted,
+    callSignals,
+    expiredSignalIds,
+    processingFailed,
+    storageFull,
+    identityUnavailable,
+    undecryptableInboxMessageIds,
+    cancelled,
+  };
 }
 
 export async function syncInboxMessages(
@@ -1278,51 +1684,128 @@ export async function syncInboxMessages(
 ): Promise<SyncInboxResult> {
   await ensureDmIdentityOnce(client, passwordHash);
   const data = await client.listDmInbox({ limit: 50 });
-  const decrypted: DmMessageItem[] = [];
-  const callSignals: InboundCallSignal[] = [];
-  const undecryptableInboxMessageIds: string[] = [];
-  const nowMs = Date.now();
-  for (const item of data.items) {
-    try {
-      // 刷新/轮询会反复读到最近 50 条；只有「本次同步前未读」的来电才应触发振铃，
-      // 已读的旧 invite 不得重放，否则刷新页面会一直弹来电窗。
-      const wasUnreadInbox = item.direction === 'inbox' && !item.read_at;
-      const content = await decryptDmMessageItem(item, passwordHash, client);
-      if (wasUnreadInbox) {
-        await client.markDmMessageRead(item.message_id);
-      }
-      if (content.kind === 'call_signal') {
-        // 未读 + 足够新才投递：页面离线很久后重开，不应被过期 invite 拉起振铃。
-        const createdMs = Date.parse(item.created_at);
-        const ageMs = Number.isFinite(createdMs) ? nowMs - createdMs : Number.POSITIVE_INFINITY;
-        if (wasUnreadInbox && ageMs <= CALL_SIGNAL_REPLAY_MAX_AGE_MS) {
-          callSignals.push({
-            message_id: item.message_id,
-            peer_handle: item.peer_handle,
-            direction: item.direction,
-            signal: content.signal,
-          });
-        }
-        continue;
-      }
-      decrypted.push(item);
-    } catch (err) {
-      if (item.direction === 'inbox' && !item.read_at) {
-        undecryptableInboxMessageIds.push(item.message_id);
-      }
-      warnDmDecryptFailure('inbox', item, err);
-    }
-  }
-  return {
-    items: decrypted,
+  const {
+    items,
     callSignals,
+    expiredSignalIds,
+    processingFailed,
+    storageFull,
+    identityUnavailable,
+    undecryptableInboxMessageIds,
+  } = await processInboxItems(data.items, client, passwordHash, {
+    allowCallSignals: true,
+    cachePlaintext: true,
+    hydrateMedia: true,
+  });
+  const hasMore = data.has_more === true;
+  const nextCursor = hasMore && typeof data.cursor === 'string' ? data.cursor : null;
+  return {
+    items,
+    callSignals,
+    processingFailed,
+    storageFull,
+    identityUnavailable,
+    expiredSignalIds,
+    hasMore,
+    nextCursor,
     undecryptableInboxCount: undecryptableInboxMessageIds.length,
     undecryptableInboxMessageIds,
   };
 }
 
+export interface SyncInboxBackfillPageResult extends SyncInboxResult {
+  readonly cancelled: boolean;
+  readonly discardedLegacyCursor: boolean;
+}
+
+/** C：按游标读取收件箱更早一页，元数据摘要照常更新；正文不落缓存、附件不预取。 */
+export async function syncInboxBackfillPage(
+  client: WorkerAClient,
+  passwordHash: string,
+  cursor: string | null,
+  opts?: { isCurrent?: () => boolean },
+): Promise<SyncInboxBackfillPageResult> {
+  await ensureDmIdentityOnce(client, passwordHash);
+  const page = await client.listDmInbox({ limit: 50, cursor: cursor ?? undefined });
+  const step = advanceDmListPage(page, cursor);
+  const processed = await processInboxItems(step.items, client, passwordHash, {
+    allowCallSignals: false,
+    cachePlaintext: false,
+    hydrateMedia: false,
+    isCurrent: opts?.isCurrent,
+  });
+  return {
+    items: processed.items,
+    callSignals: processed.callSignals,
+    processingFailed: processed.processingFailed,
+    storageFull: processed.storageFull,
+    identityUnavailable: processed.identityUnavailable,
+    expiredSignalIds: processed.expiredSignalIds,
+    hasMore: step.hasMore,
+    nextCursor: step.nextCursor,
+    undecryptableInboxCount: processed.undecryptableInboxMessageIds.length,
+    undecryptableInboxMessageIds: processed.undecryptableInboxMessageIds,
+    cancelled: processed.cancelled,
+    discardedLegacyCursor: step.discardedLegacyCursor,
+  };
+}
+
 export interface SyncOutboxResult {
   readonly items: readonly DmMessageItem[];
+  readonly hasMore: boolean;
+  readonly nextCursor: string | null;
+}
+
+export interface SyncOutboxBackfillPageResult extends SyncOutboxResult {
+  readonly cancelled: boolean;
+  readonly discardedLegacyCursor: boolean;
+}
+
+interface ProcessOutboxResult {
+  readonly items: readonly DmMessageItem[];
+  readonly cancelled: boolean;
+}
+
+async function processOutboxItems(
+  sourceItems: readonly DmMessageItem[],
+  client: WorkerAClient,
+  passwordHash: string,
+  opts: { cachePlaintext: boolean; hydrateMedia: boolean; isCurrent?: () => boolean },
+): Promise<ProcessOutboxResult> {
+  const decrypted: DmMessageItem[] = [];
+  let cancelled = false;
+  for (const item of sourceItems) {
+    if (opts.isCurrent && !opts.isCurrent()) {
+      cancelled = true;
+      break;
+    }
+    try {
+      const cached = await getDmPlaintext(item.message_id);
+      if (!cached) {
+        const content = await decryptDmMessageItem(item, passwordHash, client, {
+          hydrateMedia: opts.hydrateMedia,
+          cachePlaintext: opts.cachePlaintext,
+        });
+        if (content.kind === 'call_signal') continue;
+        await recordSummarySafely(item, { preview: content.text, isCurrent: opts.isCurrent });
+      } else {
+        const mergedStatus = mergeOutboxDeliveryStatus(
+          cached.delivery_status,
+          item.delivery_status,
+        );
+        if (mergedStatus !== cached.delivery_status) {
+          // 回灌投递态（不覆盖已确认 sent；旧 pending 不降级 failed）
+          await saveDmPlaintext({ ...cached, delivery_status: mergedStatus });
+        }
+        await recordSummarySafely(item, { preview: cached.plaintext, isCurrent: opts.isCurrent });
+      }
+      decrypted.push(item);
+    } catch (err) {
+      warnDmDecryptFailure('outbox', err);
+      await recordSummarySafely(item, { isCurrent: opts.isCurrent });
+    }
+  }
+  return { items: decrypted, cancelled };
 }
 
 /**
@@ -1338,42 +1821,82 @@ export async function syncOutboxMessages(
 ): Promise<SyncOutboxResult> {
   await ensureDmIdentityOnce(client, passwordHash);
   const data = await client.listDmOutbox({ limit: 50 });
-  const decrypted: DmMessageItem[] = [];
-  for (const item of data.items) {
-    try {
-      const cached = await getDmPlaintext(item.message_id);
-      if (!cached) {
-        const content = await decryptDmMessageItem(item, passwordHash, client);
-        if (content.kind === 'call_signal') continue;
-      } else if (
-        item.delivery_status === 'pending' ||
-        item.delivery_status === 'sent' ||
-        item.delivery_status === 'failed'
-      ) {
-        // 回灌投递态，避免换客户端后仍显示 pending
-        await saveDmPlaintext({ ...cached, delivery_status: item.delivery_status });
-      }
-      decrypted.push(item);
-    } catch (err) {
-      warnDmDecryptFailure('outbox', item, err);
-    }
-  }
-  return { items: decrypted };
+  const processed = await processOutboxItems(data.items, client, passwordHash, {
+    cachePlaintext: true,
+    hydrateMedia: true,
+  });
+  const hasMore = data.has_more === true;
+  const nextCursor = hasMore && typeof data.cursor === 'string' ? data.cursor : null;
+  return { items: processed.items, hasMore, nextCursor };
+}
+
+/** C：按游标读取发件箱更早一页；同收件箱，元数据摘要独立于正文缓存。 */
+export async function syncOutboxBackfillPage(
+  client: WorkerAClient,
+  passwordHash: string,
+  cursor: string | null,
+  opts?: { isCurrent?: () => boolean },
+): Promise<SyncOutboxBackfillPageResult> {
+  await ensureDmIdentityOnce(client, passwordHash);
+  const page = await client.listDmOutbox({ limit: 50, cursor: cursor ?? undefined });
+  const step = advanceDmListPage(page, cursor);
+  const processed = await processOutboxItems(step.items, client, passwordHash, {
+    cachePlaintext: false,
+    hydrateMedia: false,
+    isCurrent: opts?.isCurrent,
+  });
+  return {
+    items: processed.items,
+    hasMore: step.hasMore,
+    nextCursor: step.nextCursor,
+    cancelled: processed.cancelled,
+    discardedLegacyCursor: step.discardedLegacyCursor,
+  };
 }
 
 export async function buildConversationSummaries(): Promise<DmConversationSummary[]> {
-  const rows = await listDmPlaintexts();
   const map = new Map<string, DmConversationSummary>();
+  // C：会话发现以轻量摘要为第一来源，即使正文缓存缺失仍能看到可恢复会话与未读数。
+  try {
+    const summaries = await listDmSummaryRecords();
+    for (const s of summaries) {
+      map.set(s.conversation_id, {
+        conversation_id: s.conversation_id,
+        peer_handle: s.peer_handle,
+        last_message_at: s.last_message_at,
+        last_preview: s.last_preview,
+        unread_count: s.unread_message_ids.length,
+      });
+    }
+  } catch {
+    // 摘要不可读时退回明文缓存派生
+  }
+  // 合并本地明文（新发出但尚未经 outbox 回灌的消息也能立即出现）
+  const rows = await listDmPlaintexts().catch(() => []);
   for (const row of rows) {
     const prev = map.get(row.conversation_id);
-    if (!prev || row.created_at > prev.last_message_at) {
+    const preview = row.plaintext.slice(0, 80) || dmMediaListPreview(row.media);
+    if (!prev) {
       map.set(row.conversation_id, {
         conversation_id: row.conversation_id,
         peer_handle: row.peer_handle,
         last_message_at: row.created_at,
-        last_preview: row.plaintext.slice(0, 80) || dmMediaListPreview(row.media),
+        last_preview: preview,
         unread_count: 0,
       });
+    } else if (row.created_at > prev.last_message_at) {
+      map.set(row.conversation_id, {
+        ...prev,
+        last_message_at: row.created_at,
+        last_preview: preview,
+      });
+    } else if (
+      row.created_at === prev.last_message_at &&
+      prev.peer_handle === row.peer_handle &&
+      !prev.last_preview &&
+      preview
+    ) {
+      map.set(row.conversation_id, { ...prev, last_preview: preview });
     }
   }
   return [...map.values()].sort((a, b) => b.last_message_at.localeCompare(a.last_message_at));
@@ -1441,43 +1964,78 @@ async function fetchAsFile(url: string, mime: string, name: string): Promise<Fil
   }
 }
 
-/** M-RT-3：游标分页 — cursor=null/空取首页（最近），cursor=字符串取更早一页（仅 inbox）。 */
+/**
+ * M-RT-3 / E：游标分页 — 收/发两侧分别处于 未开始 / 带游标继续 / 已结束。
+ * 已结束侧不再发请求；任一侧仍可继续时整体 hasMore=true。结束侧在游标中留空。
+ */
 export async function loadOlderDmMessages(
   client: WorkerAClient,
   passwordHash: string,
   conversationId: string,
   cursor: string | null,
 ): Promise<{ items: readonly DmPlaintextRecord[]; nextCursor: string | null; hasMore: boolean }> {
-  // 游标同时携带 inbox / outbox 两条分页（`inbox~outbox`），否则换客户端后
-  // “更早的我发出的消息”永远翻不到（它们不在 inbox 列表里）。
-  const [inboxCursor, outboxCursor] = (cursor ?? '').split('~');
-  const inboxPage = await client.listDmInbox({ limit: 50, cursor: inboxCursor || undefined });
-  const outboxPage = await client.listDmOutbox({ limit: 50, cursor: outboxCursor || undefined });
+  const state = parseDmHistoryCursor(cursor);
+
+  const fetchSide = async (
+    side: 'inbox' | 'outbox',
+    sideState: DmHistorySideState,
+  ): Promise<{ items: readonly DmMessageItem[]; next: DmHistorySideState }> => {
+    if (sideState.status === 'done') {
+      // 结束侧不再请求（旧组合游标每轮都探测两侧会重复读约一倍请求）。
+      return { items: [], next: sideState };
+    }
+    const useCursor = sideState.status === 'continuing' ? sideState.cursor : undefined;
+    const page =
+      side === 'inbox'
+        ? await client.listDmInbox({ limit: 50, cursor: useCursor })
+        : await client.listDmOutbox({ limit: 50, cursor: useCursor });
+    const step = advanceDmListPage(page, useCursor ?? null);
+    return {
+      items: step.items,
+      next:
+        step.hasMore && step.nextCursor
+          ? { status: 'continuing', cursor: step.nextCursor }
+          : { status: 'done' },
+    };
+  };
+
+  const inboxResult = await fetchSide('inbox', state.inbox);
+  const outboxResult = await fetchSide('outbox', state.outbox);
   const out: DmPlaintextRecord[] = [];
-  for (const item of [...inboxPage.items, ...outboxPage.items]) {
+  for (const item of [...inboxResult.items, ...outboxResult.items]) {
     if (item.conversation_id !== conversationId) continue;
     try {
       // 复用既有解密 + 落库；返回值仅用于 UI 即时插入
       await decryptDmMessageItem(item, passwordHash, client);
       const cached = await getDmPlaintext(item.message_id);
-      if (cached) out.push(cached);
+      if (cached) {
+        await recordSummarySafely(item, { preview: cached.plaintext });
+        out.push({ ...cached, unread: item.direction === 'inbox' && !item.read_at });
+      }
     } catch {
-      // 单条解密失败不阻断整页加载
+      // 单条解密失败不阻断整页加载；会话摘要仍记录元数据
+      await recordSummarySafely(item, {});
     }
   }
-  const nextInbox = inboxPage.has_more ? inboxPage.cursor : null;
-  const nextOutbox = outboxPage.has_more ? outboxPage.cursor : null;
-  const hasMore = Boolean(nextInbox || nextOutbox);
+  const nextCursor = serializeDmHistoryCursor({
+    inbox: inboxResult.next,
+    outbox: outboxResult.next,
+  });
   return {
     items: out
       .filter((row, index, rows) => rows.findIndex((r) => r.message_id === row.message_id) === index)
-      .sort((a, b) => a.created_at.localeCompare(b.created_at)),
-    nextCursor: hasMore ? `${nextInbox ?? ''}~${nextOutbox ?? ''}` : null,
-    hasMore,
+      .sort((a, b) =>
+        a.created_at === b.created_at
+          ? a.message_id.localeCompare(b.message_id)
+          : a.created_at.localeCompare(b.created_at),
+      ),
+    nextCursor,
+    hasMore: nextCursor !== null,
   };
 }
 
 export async function deleteLocalConversation(conversationId: string): Promise<void> {
   await deleteDmPlaintextByConversation(conversationId);
   await deleteDmSessionKeysByConversation(conversationId);
+  await deleteDmSummary(conversationId);
 }

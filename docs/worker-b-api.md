@@ -499,7 +499,7 @@ payload = { "v": 1, "k": "<storage_key>", "s": "<requester_sub>", "exp": <unix_s
 
 ### POST /dm/inbox（M10-2 公开私信投递入口 · MSG-FIX-1）
 
-**收件节点**公开入口：发送方浏览器必须把密文 envelope `POST` 到**收件人**的 Worker B `/dm/inbox`（按 `recipient_worker_b_url`），**禁止**误投到发送方本机 Worker B（本机 `recipient_handle !== 本站主` 会在 Worker A 拒绝）。
+**收件节点**公开入口。发送方 Web 通过本站 Owner Gateway 调用 `POST /api/dm/deliver`，由发送方 Worker A 经出站网关把已签名的密文 envelope 转发到**收件人**的 Worker B `/dm/inbox`（按 `recipient_worker_b_url`）。浏览器不直投对端，也不得误投到发送方本机 Worker B。
 
 接收其它节点投递的 E2EE 私信密文 envelope。Worker B 只做轻量外形校验和 64KB body 限制，然后通过 `WORKER_A` Service Binding 转发到 Worker A 内部 `POST /dm/inbox`；转发时使用 `INTERNAL_FORWARD_SECRET` 生成 `X-Internal-Forward: hmac-v2`、`X-Timestamp`、`X-Nonce`、`X-Signature`。Worker B 不解密、不落库、不写 KV/D1。
 

@@ -1,6 +1,8 @@
 /** @jsxImportSource preact */
+import type { DmEnvelope } from '@hailuo/shared-types';
+import { observeUnreadBubbles } from '../lib/dmReadVisibility';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import { AlertCircle, ChevronLeft, Loader2, MessageSquare, Mic, Paperclip, Phone, Square, Trash2, UserPlus, X } from 'lucide-preact';
+import { AlertCircle, ChevronLeft, Loader2, MessageSquare, Mic, Paperclip, Phone, RefreshCw, Square, Trash2, UserPlus, X } from 'lucide-preact';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Contacts } from './Contacts';
 import { AddFriendDialog } from './AddFriendDialog';
@@ -11,7 +13,9 @@ import { getDmKekMaterial, isDmLegacyIdentityPending } from '../lib/dmSession';
 import {
   buildConversationSummaries,
   deleteLocalConversation,
+  DmArchiveFailedError,
   DmDeliveryFailedError,
+  DmTicketExpiredError,
   listPlaintextsForConversation,
   loadOlderDmMessages,
   MAX_DM_VOICE_BYTES,
@@ -23,6 +27,7 @@ import {
   type DmConversationSummary,
 } from '../lib/dmService';
 import { resolveDmPeer } from '../lib/dmPeerResolve';
+import { DmListCursorError } from '../lib/dmListCursor';
 import { deriveConversationId } from '../lib/dmCrypto';
 import { callSession, createDmCallSignalTransport, describeRtcMediaError } from '../lib/rtc';
 import { resolvePublicWorkerBBaseUrlSync } from '../lib/deployEnv';
@@ -30,7 +35,15 @@ import { revokeDmMediaObjectUrls } from '../lib/messagingMediaClient';
 import { refreshUnreadDmCount } from '../lib/dmUnreadStore';
 // UX-MSG-LEFT-1：好友请求未读数提示在左栏「加好友」入口上（原通讯录 Tab 角标迁入）
 import { unreadFriendRequestCount } from '../lib/friendRequestUnreadStore';
-import type { DmMediaView, DmPlaintextRecord } from '../lib/dmLocalDb';
+import { emptyDmBackfillState, markDmSummaryRead, type DmBackfillStateRecord, type DmMediaView, type DmPlaintextRecord } from '../lib/dmLocalDb';
+import {
+  getDmBackfillPersistentError,
+  getDmBackfillSnapshot,
+  isDmBackfillComplete,
+  resetDmBackfillProgress,
+  runDmBackfillRound,
+  seedDmBackfillDirection,
+} from '../lib/dmBackfill';
 import { isQuotaExceeded } from '../lib/idbErrors';
 import { formatRelativeTime } from '../lib/timeFormat';
 import { senderAvatarColors, senderLetter } from '../lib/avatarIdentity';
@@ -47,6 +60,11 @@ const MAX_DM_IMAGE_BYTES = 10 * 1024 * 1024;
 const DM_BOTTOM_THRESHOLD_PX = 80;
 /** M-RT-3：滚到接近顶部时触发"加载更早"的容差阈值（像素）。 */
 const DM_TOP_THRESHOLD_PX = 80;
+
+/** DM-RELIABILITY-B：游标损坏/无进展或服务端返回 BAD_REQUEST 都属可恢复的历史分页错误。 */
+function isDmHistoryCursorFailure(err: unknown): boolean {
+  return err instanceof DmListCursorError || (err instanceof ApiError && err.code === 'BAD_REQUEST');
+}
 
 /**
  * M-RT-3 + MSG-FIX-2：发送中占位。
@@ -65,12 +83,15 @@ interface DmPendingOutbox {
   readonly voiceDurationMs: number | null;
   readonly voicePreviewUrl: string | null;
   readonly imagePreviewUrl: string | null;
-  status: 'sending' | 'failed';
+  /** D：结果未知显示待核对、票据过期保留原结果等用户决定是否新发。 */
+  status: 'sending' | 'failed' | 'pending_check' | 'expired';
   /**
    * UX-MSG-SEND-1：占位先上屏、后解析对端 → 网络阶段 input 仍为 null；
    * 解析成功再回填，重试时若仍未回填则按 handle 重新解析。
    */
   readonly input: SendDmInputLike | null;
+  /** D：首次存档响应丢失时保留原已签名信封，重试先补存档再投递，不新签第二封。 */
+  readonly envelope?: DmEnvelope;
 }
 
 /**
@@ -227,12 +248,26 @@ export function Messages() {
   const [olderCursorDm, setOlderCursorDm] = useState<string | null>(null);
   const [hasMoreHistoryDm, setHasMoreHistoryDm] = useState(true);
   const [loadingOlderDm, setLoadingOlderDm] = useState(false);
+  /** DM-RELIABILITY-B：历史分页游标异常的恢复提示；停止本轮自动加载，等待用户重试。 */
+  const [historyIssue, setHistoryIssue] = useState<string | null>(null);
+  /** DM-RELIABILITY-C：收发两侧回补进度；未完成时不能标为全部恢复。 */
+  const [backfillState, setBackfillState] = useState<DmBackfillStateRecord>(() => emptyDmBackfillState());
+  const [backfillIssue, setBackfillIssue] = useState<string | null>(null);
+  const mountedRef = useRef(true);
   /** M-RT-3：用户不在底部时累积"新消息"计数。 */
   const [newDmCount, setNewDmCount] = useState(0);
   /** 最近一次收件箱同步中无法解密的未读消息数（旧身份/旧会话密钥） */
   const [inboundDecryptFailures, setInboundDecryptFailures] = useState(0);
   const inboundDecryptFailureIdsRef = useRef<readonly string[]>([]);
-  const [inboundDecryptDismissing, setInboundDecryptDismissing] = useState(false);
+  const [syncIssue, setSyncIssue] = useState<string | null>(null);
+  const dismissedFailures = useRef(new Set<string>());
+  const unreadIds = useRef(new Set<string>());
+  const confirming = useRef(new Set<string>());
+  /** D：防止连续点击重试/过期新发按钮时同一占位并发发起两次投递。 */
+  const retryInFlightRef = useRef(new Set<string>());
+  const handledSignals = useRef(new Set<string>());
+  const polling = useRef(false);
+  const readOwner = useRef({ baseUrl: '', jwt: '' });
   /** M-RT-3：滚动 / 视口哨兵。 */
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -267,6 +302,17 @@ export function Messages() {
 
   useEffect(() => {
     initLanguage();
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    // 优先恢复当前会话内已保存的回补进度
+    void getDmBackfillSnapshot().then((snapshot) => {
+      if (mountedRef.current) setBackfillState(snapshot);
+    });
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
   const reloadConversations = useCallback(async () => {
@@ -321,23 +367,110 @@ export function Messages() {
     const client = createWorkerAClient({ baseUrl, getJwt: () => jwt });
     const conversationId = selectedIdRef.current;
     const sessionSeq = dmSessionSeqRef.current;
+    if (polling.current) return;
+    polling.current = true;
+    const isCurrentOwner = (): boolean =>
+      mountedRef.current && ownerJwt.value === jwt && ownerBaseUrl.value === baseUrl;
     try {
-      configureRtcTransport();
-      // 先回灌本端发出的历史（换客户端/重新登录后本地明文已清空），再同步收件箱
-      if (!outboxHydratedRef.current) {
-        await syncOutboxMessages(client, kek);
-        outboxHydratedRef.current = true;
+      const prevOwner = readOwner.current;
+      if (prevOwner.jwt !== jwt || prevOwner.baseUrl !== baseUrl) {
+        // 换账号时丢弃上一账号的回补进度；同账号重新进入页面则沿用当前会话内进度。
+        if (prevOwner.jwt && prevOwner.jwt !== jwt) {
+          const reset = await resetDmBackfillProgress();
+          if (!isCurrentOwner()) return;
+          setBackfillState(reset);
+          setBackfillIssue(null);
+        }
+        // 本页可能在重新登录后继续复用，未读、信令和提示按登录态清理。
+        readOwner.current = { baseUrl, jwt };
+        unreadIds.current = new Set();
+        confirming.current = new Set();
+        handledSignals.current = new Set();
+        dismissedFailures.current = new Set();
+        outboxHydratedRef.current = false;
       }
+      configureRtcTransport();
+      // 先回灌本端发出的历史（换客户端/重新登录后本地明文已清空），再同步收件箱；
+      // 发件箱首次失败不阻断收件同步，下一轮继续重试。
+      if (!outboxHydratedRef.current) {
+        try {
+          const outboxSynced = await syncOutboxMessages(client, kek);
+          if (!isCurrentOwner()) return;
+          outboxHydratedRef.current = true;
+          try {
+            const seeded = await seedDmBackfillDirection('outbox', outboxSynced);
+            if (isCurrentOwner()) setBackfillState(seeded);
+          } catch {
+            if (isCurrentOwner()) setBackfillIssue(t('messagesBackfillFailed'));
+          }
+        } catch {
+          // 发件箱暂不可用：本轮仍继续收件箱
+        }
+      }
+      if (!isCurrentOwner()) return;
       const synced = await syncInboxMessages(client, kek);
-      inboundDecryptFailureIdsRef.current = synced.undecryptableInboxMessageIds;
-      setInboundDecryptFailures(synced.undecryptableInboxMessageIds.length);
+      if (!isCurrentOwner()) return;
+      if (synced.storageFull) setSyncIssue(t('localStorageQuotaExceeded'));
+      else if (synced.identityUnavailable) setSyncIssue(t('messagesDmReloginRequired'));
+      else setSyncIssue(synced.processingFailed ? t('messagesDmProcessingFailed') : null);
+      for (const item of synced.items) {
+        if (item.read_at) unreadIds.current.delete(item.message_id);
+        else unreadIds.current.add(item.message_id);
+      }
+      try {
+        const seeded = await seedDmBackfillDirection('inbox', synced);
+        if (isCurrentOwner()) setBackfillState(seeded);
+      } catch {
+        if (isCurrentOwner()) setBackfillIssue(t('messagesBackfillFailed'));
+      }
+      const failures = synced.undecryptableInboxMessageIds.filter(id => !dismissedFailures.current.has(id));
+      inboundDecryptFailureIdsRef.current = failures;
+      setInboundDecryptFailures(failures.length);
+      // 确认失败时只重试确认，不重放已处理的信令。
+      const consumed = [...synced.expiredSignalIds];
       for (const cs of synced.callSignals) {
-        await callSession.handleInboundSignal({
-          messageId: cs.message_id,
-          peerHandle: cs.peer_handle,
-          direction: cs.direction,
-          signal: cs.signal,
-        });
+        if (!isCurrentOwner()) return;
+        if (!handledSignals.current.has(cs.message_id)) {
+          await callSession.handleInboundSignal({
+            messageId: cs.message_id, peerHandle: cs.peer_handle,
+            direction: cs.direction, signal: cs.signal,
+          });
+          handledSignals.current.add(cs.message_id);
+        }
+        consumed.push(cs.message_id);
+      }
+      for (const id of consumed) {
+        if (!isCurrentOwner()) return;
+        try {
+          await client.markDmMessageRead(id);
+          handledSignals.current.delete(id);
+        } catch { /* 下一轮继续确认 */ }
+      }
+      // C：页面可见时每轮收/发各补一页更早历史；隐藏时暂停，恢复可见后继续。
+      if (document.visibilityState === 'visible' && isCurrentOwner()) {
+        const round = await runDmBackfillRound(client, kek, { isCurrent: isCurrentOwner });
+        if (!isCurrentOwner()) return;
+        if (!round.busy && !round.cancelled) {
+          setBackfillState(round.state);
+          if (getDmBackfillPersistentError(round.state)) {
+            setBackfillIssue(t('messagesBackfillFailed'));
+          } else if (!round.errors.inbox && !round.errors.outbox) {
+            setBackfillIssue(null);
+          }
+          for (const item of round.inboxItems) {
+            if (item.read_at) unreadIds.current.delete(item.message_id);
+            else unreadIds.current.add(item.message_id);
+          }
+          for (const id of round.inboxUndecryptableIds) unreadIds.current.add(id);
+          // 回补页里的旧未读信令/过期邀请只补确认，不重复振铃。
+          for (const id of round.inboxExpiredSignalIds) {
+            if (!isCurrentOwner()) return;
+            try {
+              await client.markDmMessageRead(id);
+              unreadIds.current.delete(id);
+            } catch { /* 下轮继续确认 */ }
+          }
+        }
       }
       await reloadConversations();
       // 轮询期间用户可能已切换好友：只把结果写回「仍选中同一会话」的当前视图。
@@ -355,32 +488,48 @@ export function Messages() {
         }
       }
       void refreshUnreadDmCount();
-    } catch {
-      // 轮询静默
+    } catch (err) {
+      if (ownerJwt.value === jwt) setSyncIssue(err instanceof ApiError ? err.displayMessage : t('messagesLoadFailed'));
+    } finally {
+      polling.current = false;
     }
   }, [configureRtcTransport, reloadConversations]);
 
   /** 关闭无法解密提示：把这些永久无法解密的未读入站消息标记为已读，清掉未读角标且后续不再提示 */
-  const dismissInboundDecryptWarning = useCallback(async () => {
-    if (inboundDecryptDismissing) return;
-    const baseUrl = ownerBaseUrl.value;
+  const dismissInboundDecryptWarning = () => {
+    for (const id of inboundDecryptFailureIdsRef.current) dismissedFailures.current.add(id);
+    setInboundDecryptFailures(0);
+  };
+
+  // 仅确认已解密、属于当前会话且确实进入可视区域的收件气泡。
+  useEffect(() => {
     const jwt = ownerJwt.value;
-    if (!baseUrl || !jwt) return;
-    const ids = inboundDecryptFailureIdsRef.current.slice();
-    setInboundDecryptDismissing(true);
-    try {
-      const client = createWorkerAClient({ baseUrl, getJwt: () => jwt });
-      const results = await Promise.all(
-        ids.map((id) => client.markDmMessageRead(id).then(() => true).catch(() => false)),
-      );
-      const remaining = ids.filter((_, idx) => !results[idx]);
-      inboundDecryptFailureIdsRef.current = remaining;
-      setInboundDecryptFailures(remaining.length);
-      void refreshUnreadDmCount();
-    } finally {
-      setInboundDecryptDismissing(false);
-    }
-  }, [inboundDecryptDismissing]);
+    const baseUrl = ownerBaseUrl.value;
+    const root = chatScrollRef.current;
+    if (!jwt || !baseUrl || !selectedId || !root) return;
+    const client = createWorkerAClient({ baseUrl, getJwt: () => jwt });
+    const seq = dmSessionSeqRef.current;
+    let active = true;
+    const current = () => active && selectedIdRef.current === selectedId &&
+      seq === dmSessionSeqRef.current && ownerJwt.value === jwt && ownerBaseUrl.value === baseUrl &&
+      document.visibilityState === 'visible';
+    const disconnect = observeUnreadBubbles(root, selectedId, current, unreadIds.current, confirming.current,
+      async id => {
+        await client.markDmMessageRead(id);
+        if (ownerJwt.value === jwt && ownerBaseUrl.value === baseUrl) {
+          unreadIds.current.delete(id);
+          // C：已读成功后同步扣减会话摘要未读，避免列表角标等待很久才回落
+          try {
+            await markDmSummaryRead(selectedId, [id]);
+          } catch {
+            // 摘要写失败不阻断已读确认
+          }
+          void refreshUnreadDmCount();
+          void reloadConversations();
+        }
+      });
+    return () => { active = false; disconnect(); };
+  }, [selectedId, messages, mobilePane, reloadConversations]);
 
   const startPollInterval = useCallback(() => {
     if (pollRef.current) clearInterval(pollRef.current);
@@ -442,6 +591,23 @@ export function Messages() {
       if (pollRef.current) clearInterval(pollRef.current);
     };
   }, [pollInbox, startPollInterval]);
+
+  // C：断线重连后重新扫描对账（发现离线/延迟投递的旧消息）
+  useEffect(() => {
+    const onOnline = () => {
+      if (!ownerJwt.value) return;
+      void (async () => {
+        const reset = await resetDmBackfillProgress();
+        if (!mountedRef.current) return;
+        setBackfillState(reset);
+        setBackfillIssue(null);
+        outboxHydratedRef.current = false;
+        await pollInbox();
+      })();
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [pollInbox]);
 
   // M-RT-1：可见时订 SSE；NEW(dm) 立刻 poll，少打空请求
   useEffect(() => {
@@ -518,32 +684,56 @@ export function Messages() {
     const kek = getDmKekMaterial();
     if (!baseUrl || !jwt || !kek) return;
     const isCurrent = (): boolean =>
+      ownerJwt.value === jwt && ownerBaseUrl.value === baseUrl &&
       dmSessionSeqRef.current === sessionSeq && selectedIdRef.current === conversationId;
     try {
       const client = createWorkerAClient({ baseUrl, getJwt: () => jwt });
-      // 复用 listPlaintextsForConversation 读 IDB 已有 row
+      // 复用 listPlaintextsForConversation 读当前标签会话缓存
       const local = await listPlaintextsForConversation(conversationId);
       if (!isCurrent()) return;
       setMessages(local);
-      // 取首页 + 后续 cursor；走与 loadOlderDmHistory 同样的链路便于共用状态
-      const page = await loadOlderDmMessages(client, kek, conversationId, null);
-      // 快速切换好友时旧请求可能晚返回：序号/选中会话已变则丢弃，禁止覆盖当前聊天
-      if (!isCurrent()) return;
-      const merged = page.items.length > 0 ? page.items : local;
+      // C：本地无该会话正文时，按页向更早历史查找直到命中（正文按需解密，不预取其他会话/附件）。
+      let cursor: string | null = null;
+      let hasMore = true;
+      let pageItems: Awaited<ReturnType<typeof loadOlderDmMessages>>['items'] = [];
+      let nextCursor: string | null = null;
+      const maxPages = 50;
+      for (let pageNo = 0; pageNo < maxPages; pageNo += 1) {
+        const page = await loadOlderDmMessages(client, kek, conversationId, cursor);
+        // 快速切换好友时旧请求可能晚返回：序号/选中会话已变则丢弃，禁止覆盖当前聊天
+        if (!isCurrent()) return;
+        if (page.items.length > 0) {
+          pageItems = page.items;
+          nextCursor = page.nextCursor;
+          hasMore = page.hasMore;
+          break;
+        }
+        cursor = page.nextCursor;
+        hasMore = page.hasMore;
+        nextCursor = page.nextCursor;
+        if (!hasMore) break;
+        // 本地已有该会话正文时无需为首次打开继续扫更早全局页
+        if (local.length > 0) break;
+      }
+      for (const item of pageItems) if (item.unread) unreadIds.current.add(item.message_id);
+      const merged = pageItems.length > 0 ? pageItems : local;
       setMessages(merged);
-      setOlderCursorDm(page.nextCursor);
-      setHasMoreHistoryDm(page.hasMore);
+      setOlderCursorDm(nextCursor);
+      setHasMoreHistoryDm(hasMore);
+      setHistoryIssue(null);
       setNewDmCount(0);
       atBottomRef.current = true;
       requestAnimationFrame(() => scrollDmToBottom(false));
-    } catch {
-      // 静默：失败不阻断 UI（poll 后续会兜底）
+    } catch (err) {
+      if (!isCurrent()) return;
+      // 游标异常提示可恢复错误；其余失败保持静默（poll 后续会兜底）
+      if (isDmHistoryCursorFailure(err)) setHistoryIssue(t('messagesHistoryPageError'));
     }
   }
 
   /** M-RT-3：滚动到顶时按 cursor 取更早一页；保留滚动位置避免视觉跳变。 */
   async function loadOlderDmHistory(): Promise<void> {
-    if (loadingOlderDm || !hasMoreHistoryDm) return;
+    if (loadingOlderDm || !hasMoreHistoryDm || historyIssue) return;
     const baseUrl = ownerBaseUrl.value;
     const jwt = ownerJwt.value;
     const kek = getDmKekMaterial();
@@ -551,6 +741,7 @@ export function Messages() {
     if (!baseUrl || !jwt || !kek || !conversationId) return;
     const sessionSeq = dmSessionSeqRef.current;
     const isCurrent = (): boolean =>
+      ownerJwt.value === jwt && ownerBaseUrl.value === baseUrl &&
       dmSessionSeqRef.current === sessionSeq && selectedIdRef.current === conversationId;
     const scrollEl = chatScrollRef.current;
     const prevScrollHeight = scrollEl?.scrollHeight ?? 0;
@@ -561,6 +752,7 @@ export function Messages() {
       const page = await loadOlderDmMessages(client, kek, conversationId, olderCursorDm);
       // 切换好友后旧会话的「更早历史」不得并入新会话
       if (!isCurrent()) return;
+      for (const item of page.items) if (item.unread) unreadIds.current.add(item.message_id);
       if (page.items.length > 0) {
         setMessages((prev) => {
           const map = new Map(prev.map((m) => [m.message_id, m]));
@@ -570,6 +762,7 @@ export function Messages() {
       }
       setOlderCursorDm(page.nextCursor);
       setHasMoreHistoryDm(page.hasMore);
+      setHistoryIssue(null);
       // 维持滚动位置：新内容在顶部，旧内容整体下移 → scrollTop += 新增量
       requestAnimationFrame(() => {
         if (!isCurrent()) return;
@@ -582,8 +775,12 @@ export function Messages() {
         }
       });
     } catch (err) {
-      // 失败仅记录，不弹 toast（M7-13 toast 通道仅用于 quota / 致命错误）
-      if (!isQuotaExceeded(err)) {
+      if (dmSessionSeqRef.current !== sessionSeq) return;
+      // 游标损坏/无进展：停止本轮并显示可恢复提示，由用户重试从首页重新同步
+      if (isDmHistoryCursorFailure(err)) {
+        setHistoryIssue(t('messagesHistoryPageError'));
+      } else if (!isQuotaExceeded(err)) {
+        // 失败仅记录，不弹 toast（M7-13 toast 通道仅用于 quota / 致命错误）
         console.warn('[m-rt-3] 加载更早私信失败', err);
       }
     } finally {
@@ -591,10 +788,34 @@ export function Messages() {
     }
   }
 
-  /** MSG-FIX-2：失败重试 — 优先同信封 retryDmOutbox；无 messageId 时才回落重新签发。 */
-  async function handleRetryDmPending(tempId: string): Promise<void> {
+  /** DM-RELIABILITY-B：丢弃异常游标，从首页重新加载当前会话历史。 */
+  async function retryDmHistory(): Promise<void> {
+    const conversationId = selectedIdRef.current;
+    if (!conversationId || loadingOlderDm) return;
+    setHistoryIssue(null);
+    setOlderCursorDm(null);
+    await loadInitialDmHistory(conversationId, dmSessionSeqRef.current);
+  }
+
+  /** DM-RELIABILITY-C：重新扫描入口 — 丢弃游标从首页重走全部历史页，发现迟到旧消息并对账。 */
+  async function rescanDmHistory(): Promise<void> {
+    if (!ownerJwt.value) return;
+    setBackfillIssue(null);
+    const reset = await resetDmBackfillProgress();
+    if (!mountedRef.current) return;
+    setBackfillState(reset);
+    outboxHydratedRef.current = false;
+    await pollInbox();
+  }
+
+  /**
+   * MSG-FIX-2 / D：失败重试 — 有效期内用原 ID/原信封；存档未确认时补存档同一信封；
+   * 票据过期不自动重投，只有用户明确点「作为新消息发送」才新签。
+   */
+  async function handleRetryDmPending(tempId: string, asNew = false): Promise<void> {
     const entry = pendingDm.find((p) => p.tempId === tempId);
-    if (!entry) return;
+    if (!entry || entry.status === 'sending' || retryInFlightRef.current.has(tempId)) return;
+    retryInFlightRef.current.add(tempId);
     setPendingDm((prev) =>
       prev.map((p) => (p.tempId === tempId ? { ...p, status: 'sending' } : p)),
     );
@@ -603,15 +824,16 @@ export function Messages() {
       let record: DmPlaintextRecord;
       // UX-MSG-SEND-1：对端解析阶段就失败的占位 input 仍为空 → 重试时按 handle 重新解析
       const input = entry.input ?? (await buildSendInput(entry.peerHandle));
-      if (entry.messageId) {
+      if (entry.messageId && !asNew) {
         record = await retryDmOutbox({
           client: input.client,
           senderHandle: input.senderHandle,
           senderWorkerBUrl: input.senderWorkerBUrl,
           messageId: entry.messageId,
+          envelope: entry.envelope,
         });
       } else {
-        // 兼容：占位尚未落库就失败（极少）→ 仍走新签发
+        // 占位尚未落库或用户明确选择新发（过期票据）→ 重新签发新消息
         const imageFile = await fetchImageFileFromPreview(entry.imagePreviewUrl);
         record = await sendDmMessage({
           ...input,
@@ -624,17 +846,50 @@ export function Messages() {
       revokePendingPreviewUrls([entry]);
       setPendingDm((prev) => prev.filter((p) => p.tempId !== tempId));
       setMessages((prev) => upsertDmMessage(prev, record));
+      if (record.local_cache_failed || record.status_sync_pending) {
+        setError(t('messagesDeliveryLocalDegraded'));
+      }
       await reloadConversations();
       void pollInbox();
       void refreshUnreadDmCount();
     } catch (err) {
+      if (err instanceof DmArchiveFailedError) {
+        setPendingDm((prev) =>
+          prev.map((p) =>
+            p.tempId === tempId
+              ? {
+                  ...p,
+                  status: 'failed',
+                  messageId: err.record.message_id,
+                  conversationId: err.record.conversation_id,
+                  envelope: err.envelope,
+                }
+              : p,
+          ),
+        );
+        setError(err.message);
+        return;
+      }
+      if (err instanceof DmTicketExpiredError) {
+        setMessages((prev) => upsertDmMessage(prev, err.record));
+        setPendingDm((prev) =>
+          prev.map((p) =>
+            p.tempId === tempId
+              ? { ...p, status: 'expired', messageId: err.record.message_id }
+              : p,
+          ),
+        );
+        setError(err.message);
+        return;
+      }
       const failedRecord = err instanceof DmDeliveryFailedError ? err.record : null;
+      const uncertain = err instanceof DmDeliveryFailedError && err.uncertain;
       setPendingDm((prev) =>
         prev.map((p) =>
           p.tempId === tempId
             ? {
                 ...p,
-                status: 'failed',
+                status: uncertain ? 'pending_check' : 'failed',
                 messageId: failedRecord?.message_id ?? p.messageId,
               }
             : p,
@@ -648,6 +903,8 @@ export function Messages() {
             ? err.message
             : t('messagesSendFailed'),
       );
+    } finally {
+      retryInFlightRef.current.delete(tempId);
     }
   }
 
@@ -665,6 +922,7 @@ export function Messages() {
       setOlderCursorDm(null);
       setHasMoreHistoryDm(true);
       setLoadingOlderDm(false);
+      setHistoryIssue(null);
       setNewDmCount(0);
       lastDmMessageIdRef.current = null;
       return;
@@ -674,6 +932,7 @@ export function Messages() {
     setOlderCursorDm(null);
     setHasMoreHistoryDm(true);
     setLoadingOlderDm(false);
+    setHistoryIssue(null);
     // 发送流程会把 selectedId 设为本条会话：保留该会话的待发占位，只清掉其它会话的
     setPendingDm((prev) => {
       const keep = prev.filter((p) => p.conversationId === selectedId);
@@ -902,7 +1161,8 @@ export function Messages() {
   }
 
   /**
-   * MSG-FIX-1：按 handle 解析对端并组装发送所需输入（投递直接打对端 Worker B）。
+   * MSG-FIX-1：按 handle 解析对端并组装发送所需输入；实际投递经本机 Worker A `/api/dm/deliver`
+   * 服务端转发到对端 Worker B，浏览器不直连任何投递端点。
    * 从 handleSend 抽出：失败重试时若占位仍未回填 input，也能按 handle 重新解析。
    */
   async function buildSendInput(handle: string): Promise<SendDmInputLike> {
@@ -997,13 +1257,35 @@ export function Messages() {
       setMessages((prev) => upsertDmMessage(prev, record));
       revokePendingPreviewUrls([sendingNow]);
       setPendingDm((prev) => prev.filter((p) => p.tempId !== tempId));
+      if (record.local_cache_failed || record.status_sync_pending) {
+        setError(t('messagesDeliveryLocalDegraded'));
+      }
       await reloadConversations();
       void pollInbox();
       void refreshUnreadDmCount();
     } catch (err) {
-      // MSG-FIX-2：本机已落库时把真 message 上屏，重试用同信封
-      if (err instanceof DmDeliveryFailedError) {
-        const { record } = err;
+      // D：存档未确认：保留原已签名信封，不投递、不新签；重试先补存档。
+      if (err instanceof DmArchiveFailedError) {
+        const { record, envelope } = err;
+        selectedIdRef.current = record.conversation_id;
+        setSelectedId(record.conversation_id);
+        setMobilePane('chat');
+        setPendingDm((prev) =>
+          prev.map((p) =>
+            p.tempId === tempId
+              ? {
+                  ...p,
+                  status: 'failed',
+                  messageId: record.message_id,
+                  conversationId: record.conversation_id,
+                  envelope,
+                }
+              : p,
+          ),
+        );
+        setError(err.message);
+      } else if (err instanceof DmDeliveryFailedError) {
+        const { record, uncertain } = err;
         selectedIdRef.current = record.conversation_id;
         setSelectedId(record.conversation_id);
         setMobilePane('chat');
@@ -1012,7 +1294,12 @@ export function Messages() {
         setPendingDm((prev) =>
           prev.map((p) =>
             p.tempId === tempId
-              ? { ...p, status: 'failed', messageId: record.message_id, conversationId: record.conversation_id }
+              ? {
+                  ...p,
+                  status: uncertain ? 'pending_check' : 'failed',
+                  messageId: record.message_id,
+                  conversationId: record.conversation_id,
+                }
               : p,
           ),
         );
@@ -1086,7 +1373,7 @@ export function Messages() {
   return (
     <div class="flex h-full min-h-0 w-full flex-col bg-gradient-to-br from-zinc-100/90 via-slate-100/70 to-sky-50/40 dark:from-zinc-950 dark:to-zinc-950">
       <RtcCallOverlay />
-      {(isDmLegacyIdentityPending() || inboundDecryptFailures > 0 || error) && (
+      {(isDmLegacyIdentityPending() || inboundDecryptFailures > 0 || syncIssue || error) && (
         <div class="mx-3 mt-3 space-y-2 md:mx-4">
           {isDmLegacyIdentityPending() && (
             <p
@@ -1096,6 +1383,7 @@ export function Messages() {
               {t('messagesLegacyIdentityWarning')}
             </p>
           )}
+          {syncIssue && <p role="status">{syncIssue}</p>}
           {inboundDecryptFailures > 0 && (
             <div
               class="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
@@ -1110,7 +1398,6 @@ export function Messages() {
                 aria-label={t('messagesInboundDecryptDismiss')}
                 title={t('messagesInboundDecryptDismiss')}
                 data-testid="messages-inbound-decrypt-dismiss"
-                disabled={inboundDecryptDismissing}
                 onClick={() => void dismissInboundDecryptWarning()}
               >
                 <X size={16} strokeWidth={2.5} aria-hidden="true" />
@@ -1138,9 +1425,34 @@ export function Messages() {
           >
             <section class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-gradient-to-b from-slate-50 to-white dark:from-zinc-900 dark:to-zinc-950">
               <div class="border-b border-zinc-200/80 px-2 py-2 dark:border-zinc-700">
-                <div class="mb-1.5 flex items-baseline justify-between gap-1.5 px-0.5">
+                <div class="mb-1.5 flex items-center justify-between gap-1.5 px-0.5">
                   <h1 class="text-sm font-bold text-zinc-950 dark:text-white">{t('navMessages')}</h1>
+                  {/* C：保留手动重新扫描入口，发现延迟到达或旧的离线消息 */}
+                  <button
+                    type="button"
+                    class="rounded-md p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                    title={t('messagesRescanHistory')}
+                    aria-label={t('messagesRescanHistory')}
+                    data-testid="messages-rescan-history"
+                    onClick={() => void rescanDmHistory()}
+                  >
+                    <RefreshCw size={14} aria-hidden="true" />
+                  </button>
                 </div>
+                {(!isDmBackfillComplete(backfillState) || backfillIssue) && (
+                  <p
+                    class={`mb-1.5 rounded-lg px-2 py-1 text-[10px] leading-snug ${
+                      backfillIssue
+                        ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                    role="status"
+                    data-testid="messages-backfill-status"
+                    data-backfill-complete={String(isDmBackfillComplete(backfillState))}
+                  >
+                    {backfillIssue ?? t('messagesRecoveringHistory')}
+                  </p>
+                )}
                 {/* UX-MSG-LEFT-1：加好友入口（左栏只有「好友」与「加好友」，其它按钮一律不要） */}
                 <button
                   type="button"
@@ -1254,8 +1566,21 @@ export function Messages() {
                   onScroll={handleDmChatScroll}
                   class="relative min-h-0 flex-1 space-y-2 overflow-y-auto bg-gradient-to-br from-[#e8f5ec] via-[#eef6f1] to-[#e4eef8] p-3 dark:from-zinc-900 dark:via-zinc-900/90 dark:to-zinc-950 md:p-4"
                 >
+                  {/* DM-RELIABILITY-B：分页游标异常时停止自动加载，提供可恢复重试入口 */}
+                  {selected && historyIssue && (
+                    <div class="flex flex-col items-center gap-1 pb-2 text-center" role="alert">
+                      <p class="text-xs text-rose-600 dark:text-rose-400">{historyIssue}</p>
+                      <button
+                        type="button"
+                        class="rounded-full border border-rose-300 bg-white/80 px-3 py-1 text-xs font-medium text-rose-700 hover:bg-white dark:border-rose-700 dark:bg-zinc-900/70 dark:text-rose-300 dark:hover:bg-zinc-900"
+                        onClick={() => void retryDmHistory()}
+                      >
+                        {t('messagesHistoryRetry')}
+                      </button>
+                    </div>
+                  )}
                   {/* M-RT-3：顶部加载更早按钮 — 滚到顶时自动触发；显式按钮给键盘 / 触屏备用 */}
-                  {selected && (hasMoreHistoryDm || loadingOlderDm) && (
+                  {selected && !historyIssue && (hasMoreHistoryDm || loadingOlderDm) && (
                     <div class="flex justify-center pb-2">
                       <button
                         type="button"
@@ -1314,6 +1639,16 @@ export function Messages() {
                               <p class="mt-1 text-right text-[10px] text-sky-100">
                                 {formatRelativeTime(m.created_at)}
                               </p>
+                              {m.delivery_status === 'pending' && (
+                                <p class="mt-0.5 text-right text-[10px] text-amber-100" data-delivery-status="pending">
+                                  {t('messagesPendingCheck')}
+                                </p>
+                              )}
+                              {m.delivery_status === 'failed' && (
+                                <p class="mt-0.5 text-right text-[10px] text-rose-100" data-delivery-status="failed">
+                                  {t('messagesDeliveryFailedShort')}
+                                </p>
+                              )}
                             </div>
                             <SenderAvatar handle={handle} visible={showAvatar} />
                           </div>
@@ -1323,6 +1658,8 @@ export function Messages() {
                       return (
                         <div
                           key={m.message_id}
+                          data-inbound-id={m.message_id}
+                          data-conversation={m.conversation_id}
                           class={`flex items-end gap-2 ${showAvatar ? 'mt-1' : ''}`}
                         >
                           <SenderAvatar handle={handle} visible={showAvatar} />
@@ -1345,19 +1682,33 @@ export function Messages() {
                         </div>
                       );
                       })}
-                      {/* M-RT-3：pendingDm 临时占位（发送中灰显 / 失败红角 + 重试按钮） */}
-                      {pendingDm.map((p) => (
+                      {/* M-RT-3 / D：pendingDm 临时占位（发送中 / 失败重试 / 待核对 / 票据过期） */}
+                      {pendingDm.map((p) => {
+                        const pFailed = p.status === 'failed';
+                        const pWarn = p.status === 'pending_check' || p.status === 'expired';
+                        const pSending = p.status === 'sending';
+                        const statusText =
+                          p.status === 'failed'
+                            ? t('messagesRetryFailed')
+                            : p.status === 'pending_check'
+                              ? t('messagesPendingCheck')
+                              : p.status === 'expired'
+                                ? t('messagesTicketExpiredShort')
+                                : t('messagesSendingInChat');
+                        return (
                         <div
                           key={p.tempId}
                           class={`mt-1 flex items-end justify-end gap-2 ${
-                            p.status === 'failed' ? 'opacity-100' : 'opacity-70'
+                            pSending ? 'opacity-70' : 'opacity-100'
                           }`}
                         >
                           <div
                             class={`hailuo-chat-bubble rounded-br-md border ${
-                              p.status === 'failed'
+                              pFailed
                                 ? 'border-rose-400 bg-rose-50 text-rose-900 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-100'
-                                : 'border-sky-300 bg-sky-100 text-sky-900 dark:border-sky-700 dark:bg-sky-950/40 dark:text-sky-100'
+                                : pWarn
+                                  ? 'border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-100'
+                                  : 'border-sky-300 bg-sky-100 text-sky-900 dark:border-sky-700 dark:bg-sky-950/40 dark:text-sky-100'
                             }`}
                           >
                             {p.imagePreviewUrl && (
@@ -1386,23 +1737,21 @@ export function Messages() {
                             )}
                             <p
                               class={`mt-1 inline-flex items-center justify-end gap-1 text-right text-[10px] ${
-                                p.status === 'failed'
+                                pFailed
                                   ? 'text-rose-700 dark:text-rose-300'
-                                  : 'text-sky-700 dark:text-sky-300'
+                                  : pWarn
+                                    ? 'text-amber-800 dark:text-amber-200'
+                                    : 'text-sky-700 dark:text-sky-300'
                               }`}
                             >
-                              {p.status === 'failed' ? (
-                                <AlertCircle size={10} aria-hidden="true" />
-                              ) : (
+                              {pSending ? (
                                 <Loader2 size={10} class="animate-spin" aria-hidden="true" />
+                              ) : (
+                                <AlertCircle size={10} aria-hidden="true" />
                               )}
-                              <span>
-                                {p.status === 'failed'
-                                  ? t('messagesRetryFailed')
-                                  : t('messagesSendingInChat')}
-                              </span>
+                              <span data-pending-status={p.status}>{statusText}</span>
                             </p>
-                            {p.status === 'failed' && (
+                            {pFailed && (
                               <button
                                 type="button"
                                 class="mt-1 inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
@@ -1412,10 +1761,20 @@ export function Messages() {
                                 {t('messagesRetry')}
                               </button>
                             )}
+                            {p.status === 'expired' && (
+                              <button
+                                type="button"
+                                class="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
+                                onClick={() => void handleRetryDmPending(p.tempId, true)}
+                              >
+                                {t('messagesResendAsNew')}
+                              </button>
+                            )}
                           </div>
                           <SenderAvatar handle={meDisplay} visible={true} />
                         </div>
-                      ))}
+                        );
+                      })}
                       <div ref={chatEndRef} aria-hidden="true" />
                     </>
                   )}

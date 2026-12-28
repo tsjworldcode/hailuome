@@ -5,6 +5,7 @@
 import { derivePasswordHash, PBKDF2_ITERATIONS } from '@hailuo/shared-crypto/password';
 import { encodeText } from '@hailuo/shared-utils';
 import type { createWorkerAClient, DmMessageItem } from './workerA';
+import { advanceDmListPage, DmListCursorError } from './dmListCursor';
 
 export const DM_BACKUP_FORMAT = 'hailuo-dm-backup-v1' as const;
 export const DM_BACKUP_ENCRYPTED_FORMAT = 'hailuo-dm-backup-v1-encrypted' as const;
@@ -189,12 +190,40 @@ async function fetchAllDmMessages(
   listFn: (params: { limit?: number; cursor?: string }) => Promise<{ items: readonly DmMessageItem[]; has_more: boolean; cursor: string | null }>,
 ): Promise<DmMessageItem[]> {
   const byId = new Map<string, DmMessageItem>();
+  const seenCursors = new Set<string>();
   let cursor: string | undefined;
   for (;;) {
     const page = await listFn({ limit: 50, cursor });
-    for (const item of page.items) byId.set(item.message_id, item);
-    if (!page.has_more || !page.cursor) break;
-    cursor = page.cursor;
+    let progress;
+    try {
+      progress = advanceDmListPage(page, cursor ?? null);
+    } catch (err) {
+      if (err instanceof DmListCursorError) {
+        // 游标损坏/无进展时停止本轮，不产出残缺备份。
+        throw new DmBackupError(
+          'DM_BACKUP_PAGINATION_FAILED',
+          '私信分页游标无效或没有进展，导出已停止，请重试；若仍失败请刷新页面后重新导出。',
+        );
+      }
+      throw err;
+    }
+    if (progress.discardedLegacyCursor) {
+      // 旧版节点返回不兼容的 ISO 游标；备份必须完整，明确报错而不是静默截断。
+      throw new DmBackupError(
+        'DM_BACKUP_CURSOR_INCOMPATIBLE',
+        '节点返回的分页游标版本不兼容，请先更新节点后重新导出备份。',
+      );
+    }
+    for (const item of progress.items) byId.set(item.message_id, item);
+    if (!progress.hasMore || !progress.nextCursor) break;
+    if (seenCursors.has(progress.nextCursor)) {
+      throw new DmBackupError(
+        'DM_BACKUP_PAGINATION_FAILED',
+        '私信分页游标重复出现，导出已停止，请重试；若仍失败请刷新页面后重新导出。',
+      );
+    }
+    seenCursors.add(progress.nextCursor);
+    cursor = progress.nextCursor;
   }
   return [...byId.values()];
 }

@@ -22,6 +22,7 @@ import { isNodeBlacklisted } from '../lib/blacklistLookup';
 import { fetchOutboundPeer, resolveSafeOutboundPeerUrl } from '../lib/fetchOutboundPeer';
 import { normalizeWorkerBOrigin } from '@hailuo/shared-utils';
 import { messagingDb } from '../lib/messagingDb';
+import { encodeDmListCursor, parseDmListCursor, type DmListCursor } from '../lib/dmMessageCursor';
 import { mirrorDmMediaFromSender } from '../lib/dmMediaMirror';
 import {
   decodeDmMediaFetchTicketParam,
@@ -114,51 +115,83 @@ function parseLimit(c: DmContext): number {
   return Math.min(Math.max(raw, 1), DM_PAGE_LIMIT_MAX);
 }
 
-async function listMessages(c: DmContext, direction: 'inbox' | 'outbox') {
-  const limit = parseLimit(c);
-  const cursor = c.req.query('cursor')?.trim();
-  const rows = await messagingDb(c.env)
-    .prepare(
-      `SELECT message_id, conversation_id, direction, peer_handle, peer_worker_b_url,
+interface DmMessageRow {
+  message_id: string;
+  conversation_id: string;
+  direction: 'inbox' | 'outbox';
+  peer_handle: string;
+  peer_worker_b_url: string;
+  envelope_json: string;
+  created_at: string;
+  read_at: string | null;
+  delivery_status: string;
+}
+
+async function queryDmMessagesPage(
+  c: DmContext,
+  direction: 'inbox' | 'outbox',
+  cursor: DmListCursor | null,
+  limit: number,
+) {
+  const baseSql = `SELECT message_id, conversation_id, direction, peer_handle, peer_worker_b_url,
               envelope_json, created_at, read_at, delivery_status
          FROM dm_messages
-        WHERE direction = ? AND (? IS NULL OR created_at < ?)
-        ORDER BY created_at DESC
-        LIMIT ?`,
-    )
-    .bind(direction, cursor || null, cursor || null, limit + 1)
-    .all<{
-      message_id: string;
-      conversation_id: string;
-      direction: 'inbox' | 'outbox';
-      peer_handle: string;
-      peer_worker_b_url: string;
-      envelope_json: string;
-      created_at: string;
-      read_at: string | null;
-      delivery_status: string;
-    }>();
-  const items = (rows.results ?? []).slice(0, limit).map((row: NonNullable<(typeof rows.results)[number]>) => {
-    if (!row) return undefined;
-    return {
-      message_id: row.message_id,
-      conversation_id: row.conversation_id,
-      direction: row.direction,
-      peer_handle: row.peer_handle,
-      peer_worker_b_url: row.peer_worker_b_url,
-      envelope: JSON.parse(row.envelope_json) as DmEnvelope,
-      created_at: row.created_at,
-      read_at: row.read_at,
-      delivery_status: row.delivery_status,
-    };
-  }).filter(Boolean);
-  const hasMore = (rows.results ?? []).length > limit;
+        WHERE direction = ?`;
+  const orderSql = ` ORDER BY created_at DESC, message_id DESC LIMIT ?`;
+  const db = messagingDb(c.env);
+  if (!cursor) {
+    // 首页：按 (created_at DESC, message_id DESC) 稳定排序，保证同时间戳顺序可复现。
+    return db
+      .prepare(`${baseSql}${orderSql}`)
+      .bind(direction, limit + 1)
+      .all<DmMessageRow>();
+  }
+  if (cursor.kind === 'keyset') {
+    // 新键集边界：时间更早，或时间相同且 message_id 更小。
+    return db
+      .prepare(
+        `${baseSql} AND (created_at < ? OR (created_at = ? AND message_id < ?))${orderSql}`,
+      )
+      .bind(direction, cursor.created_at, cursor.created_at, cursor.message_id, limit + 1)
+      .all<DmMessageRow>();
+  }
+  // 旧客户端 ISO 游标：保留旧边界（缺 message_id），同时间戳记录需从首页重新补齐。
+  return db
+    .prepare(`${baseSql} AND created_at < ?${orderSql}`)
+    .bind(direction, cursor.created_at, limit + 1)
+    .all<DmMessageRow>();
+}
+
+async function listMessages(c: DmContext, direction: 'inbox' | 'outbox') {
+  const limit = parseLimit(c);
+  const parsedCursor = parseDmListCursor(c.req.query('cursor'));
+  if (!parsedCursor.ok) {
+    // 非法游标明确报错，禁止静默回到首页掩盖客户端故障。
+    return errorJson(c, 400, 'BAD_REQUEST', 'cursor 无效，请从首页重新加载');
+  }
+  const rows = await queryDmMessagesPage(c, direction, parsedCursor.cursor, limit);
+  const allRows = rows.results ?? [];
+  const pageRows = allRows.slice(0, limit);
+  const items = pageRows.map((row: DmMessageRow) => ({
+    message_id: row.message_id,
+    conversation_id: row.conversation_id,
+    direction: row.direction,
+    peer_handle: row.peer_handle,
+    peer_worker_b_url: row.peer_worker_b_url,
+    envelope: JSON.parse(row.envelope_json) as DmEnvelope,
+    created_at: row.created_at,
+    read_at: row.read_at,
+    delivery_status: row.delivery_status,
+  }));
+  const hasMore = allRows.length > limit;
+  const last = pageRows[pageRows.length - 1];
   return c.json({
     ok: true,
     data: {
       items,
       has_more: hasMore,
-      cursor: hasMore ? items[items.length - 1]?.created_at ?? null : null,
+      // 新游标编码末条返回记录的 (created_at, message_id)；尾页固定 null。
+      cursor: hasMore && last ? encodeDmListCursor(last.created_at, last.message_id) : null,
     },
   });
 }

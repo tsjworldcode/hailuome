@@ -3357,7 +3357,15 @@ MSG-FIX-2：仅更新出件箱 `delivery_status`（`pending` | `sent` | `failed`
 
 分页读取本节点收件箱密文。
 
-**Query**：`cursor=<created_at>` 可选，`limit` 默认 20，最大 50。
+**Query**：`cursor=<opaque>` 可选，`limit` 默认 20，最大 50。
+
+**排序与游标（DM-RELIABILITY-B）**：
+
+- 按 `created_at DESC, message_id DESC` 排序；同一时间戳跨页时按 `message_id` 继续向更小方向翻页，不再跳过同时间戳记录。
+- 新游标是不透明字符串 `dm1.<base64url>`，仅编码本页最后一条返回记录的 `(created_at, message_id)`；`has_more = true` 时返回，尾页固定 `cursor: null`。客户端必须原样传回，不要解析或拼接内部格式；游标不含 `~`，旧版 Web 的 `inbox~outbox` 组合游标仍可兼容。
+- 兼容旧客户端传入的 ISO 8601 `created_at` 游标：按旧边界 `created_at < ?`（缺少 `message_id`）处理；同时间戳已被旧边界跳过的记录需升级后从首页重新补齐。
+- 非法、损坏或无法解码的游标返回 `400 BAD_REQUEST`，不会静默回到首页。
+- 响应字段、JWT 鉴权、方向过滤与每页最多 50 条保持不变。
 
 **响应**：
 ```json
@@ -3385,7 +3393,7 @@ MSG-FIX-2：仅更新出件箱 `delivery_status`（`pending` | `sent` | `failed`
 
 ### GET /api/dm/outbox `[JWT]`
 
-分页读取本节点发件箱密文副本。Query 与响应结构同 `GET /api/dm/inbox`，`direction = "outbox"`。
+分页读取本节点发件箱密文副本。Query、排序、`dm1.` 不透明游标语义、旧 ISO 游标兼容与 `400 BAD_REQUEST` 非法游标错误同 `GET /api/dm/inbox`，`direction = "outbox"`。
 
 ### GET /api/dm/unread-count `[JWT]`
 

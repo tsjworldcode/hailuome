@@ -41,6 +41,7 @@
 | `ALREADY_FOLLOWING` | 已关注该节点 | 无需重复关注 |
 | `FOLLOW_LIMIT_EXCEEDED` | 超过关注上限 | 取关一些再关注 |
 | `BLACKLISTED` | 目标节点在黑名单中 | 无法为其签发 Token |
+| `BAD_REQUEST` | 请求参数有误（含非法/损坏的分页游标） | 修正参数；私信列表游标错误时从首页重新同步 |
 | `INTERNAL_ERROR` | 服务器内部错误 | 检查 Cloudflare Workers 日志 |
 
 ### Worker B 错误码
