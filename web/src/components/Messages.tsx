@@ -227,6 +227,8 @@ function SenderAvatar({
 
 /** UX-MSG-3：私信页对齐群聊 — 单框中线、960 互斥、电报气泡/输入栏。 */
 export function Messages() {
+  // 首次加载凭证由 refreshOwnerCredentials 异步写入；订阅/轮询 effect 需跟随该信号重跑，否则硬刷新后 SSE 永远不连。
+  const credentialsReady = ownerCredentialsReady.value;
   const [conversations, setConversations] = useState<readonly DmConversationSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<readonly DmPlaintextRecord[]>([]);
@@ -652,7 +654,7 @@ export function Messages() {
       sub?.stop();
       sseLiveRef.current = false;
     };
-  }, [pollInbox, startPollInterval]);
+  }, [pollInbox, startPollInterval, credentialsReady]);
 
   /** M-RT-3：滚到聊天区底部；用户主动点击「跳到最新」时 smooth=true。 */
   function scrollDmToBottom(smooth = false): void {
@@ -1351,7 +1353,7 @@ export function Messages() {
     }
   }
 
-  if (!ownerCredentialsReady.value) {
+  if (!credentialsReady) {
     return <p class="text-sm text-zinc-500">{t('commonCheckingLogin')}</p>;
   }
   if (loading) {
