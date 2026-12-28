@@ -137,6 +137,9 @@ export function PostCard({
 
   const images = rewriteImageUrlsForBrowser(item.image_urls);
   const videos = rewriteImageUrlsForBrowser(item.video_urls ?? []);
+  // 外部视频卡片（YouTube/Vimeo/Bilibili/直链）或原生视频已占据媒体位时，不再重复渲染下方图片（避免同一封面显示两次）
+  const externalVideo = findExternalVideo(item.content, item.link_preview?.url ?? null);
+  const hasVideoCard = Boolean(externalVideo) || videos.length > 0;
   const extraCount = images.length > 4 ? images.length - 4 : 0;
   const visibleImages = images.slice(0, 4);
   const gridCols = visibleImages.length <= 1 ? 'grid-cols-1' : 'grid-cols-2';
@@ -202,6 +205,10 @@ export function PostCard({
     isRepostCard,
     onReposted,
   });
+  // 转发原帖同样：原帖有外部视频/原生视频时不再渲染原帖图片网格
+  const originExternalVideo = originPost
+    ? findExternalVideo(originPost.content, originPost.link_preview?.url ?? null)
+    : null;
 
   const { hidden, negativeBusy, handleNegativeFeedback } = usePostNegativeFeedback({
     isOfficialPost,
@@ -445,7 +452,7 @@ export function PostCard({
             </div>
           )}
 
-          {!isRepostCard && visibleImages.length > 0 && (
+          {!isRepostCard && visibleImages.length > 0 && !hasVideoCard && (
             <div
               class={`mt-3 grid gap-0.5 overflow-hidden rounded-2xl ring-1 ring-[#eff3f4] dark:ring-[#2f3336] ${gridCols} ${
                 visibleImages.length === 1
@@ -518,7 +525,7 @@ export function PostCard({
                       />
                     </div>
                   )}
-                  {originPost.image_urls.length > 0 && (
+                  {originPost.image_urls.length > 0 && (originPost.video_urls?.length ?? 0) === 0 && !originExternalVideo && (
                     <div
                       class={`mt-2 grid gap-0.5 overflow-hidden rounded-2xl ring-1 ring-[#eff3f4] dark:ring-[#2f3336] ${
                         originPost.image_urls.length === 1 ? 'grid-cols-1 max-h-[510px]' : 'grid-cols-2 h-[min(510px,70vw)] max-h-[510px]'
