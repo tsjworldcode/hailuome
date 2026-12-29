@@ -365,9 +365,8 @@ export function registerGroupsMediaRoutes(app: Hono<AppEnv>): void {
         epoch,
         member_worker_b_url: targetUrl,
         key_fingerprint: result.data.key_fingerprint,
-        // 当前 epoch 自传无 fingerprint；helper 已把 key_state 置 active
-        key_state:
-          targetUrl === localUrl && result.data.key_fingerprint == null ? 'active' : undefined,
+        // 历史重包也可能没有指纹，只有写入分支实际执行激活时才报告。
+        key_state: result.selfCurrent ? 'active' : undefined,
       },
     });
   });

@@ -4322,10 +4322,11 @@ nonce 沿用 7 天清理；补钥小时桶在超过 1 天后由既有 `gcGroupRe
 ```
 
 - `member_worker_b_url` 可选，默认本节点；**群主或管理员**可为其他在册成员上传
-- `epoch` 仅允许**当前**或**当前+1**（预传下一轮）；其它值 → `400 GROUP_ENVELOPE_INVALID`
+- `epoch` 仅允许**当前**、**当前+1**（预传下一轮），或**小于当前的历史 epoch**；其它值（如大于 `current+1`）→ `400 GROUP_ENVELOPE_INVALID`
+- **历史 epoch** 是改密迁移专用例外：仅允许成员本人重包自己**已存在**的历史包裹（不得为他人写、不得新建、不得跳写未来钥），只更新 `wrapped_key_json` 并保留原 `key_fingerprint`；不改 `key_state`
 - 为他人预传 **epoch = current+1** 时，目标须已登记 `member_dh_pubkey`，否则 `409 GROUP_REKEY_NOT_READY`
 - **下一 epoch** 须带 `key_fingerprint`；若库中已有不同指纹的 wraps → `409 GROUP_REKEY_KEY_MISMATCH`（请改走 batch + `replace_key`）
-- 本节点成员为自己上传**当前 epoch** 成功后，`group_members.key_state` 置 `active`
+- 本节点成员为自己上传**当前 epoch** 成功后，`group_members.key_state` 置 `active`，单条 PUT 返回 `key_state: "active"`。历史重包、下一轮预传及代传均省略该字段。
 - wrap JSON：自包常用 **v1**（vault/password KEK）；为他人密封用 **v2**（`kdf=X25519-HKDF-v1` + `ephemeral_pubkey`）
 
 **成功**：
@@ -4434,6 +4435,7 @@ nonce 沿用 7 天清理；补钥小时桶在超过 1 天后由既有 `gcGroupRe
 ```
 
 - `items` 长度 1～32；同批 URL 不得重复
+- **历史 epoch**（`< current`）：仅允许本人重包自己已有行，只更新 `wrapped_key_json` 并保留原 `key_fingerprint`，不改 `key_state`；为他人写或无已有行 → `400 GROUP_ENVELOPE_INVALID`
 - **下一 epoch**：`key_fingerprint` 必填；`replace_key=true`（仅主/管）会先删该群该 epoch 全部 wraps 再写入——用于重试换钥清异源残留
 - 未 `replace_key` 且库中已有不同 fingerprint → `409 GROUP_REKEY_KEY_MISMATCH`
 - 为他人密封下一 epoch 仍须对方已登 `member_dh_pubkey`

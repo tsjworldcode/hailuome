@@ -25,9 +25,22 @@ export async function preflightPasswordChange(
   client: WorkerAClient,
   oldPasswordHash: string,
 ): Promise<PasswordChangePreflightResult> {
+  // 未登记新节点：业务接口返回 409 USER_NOT_REGISTERED 属预期，只跳过这类不适用检查；
+  // getMe 本身失败仍按无法确认处理，避免网络/DB 异常时误放行。
+  let unregistered = false;
+  try {
+    const me = await client.getMe();
+    // 旧端缺字段或响应类型异常时，不能把状态未知当成未登记。
+    if (typeof me.registered !== 'boolean') return 'unknown';
+    unregistered = me.registered === false;
+  } catch {
+    return 'unknown';
+  }
+  const scanOptions = { unregistered };
+
   let before;
   try {
-    before = await inspectLegacyWraps(client);
+    before = await inspectLegacyWraps(client, scanOptions);
   } catch {
     return 'unknown';
   }
@@ -42,7 +55,7 @@ export async function preflightPasswordChange(
     }
     let after;
     try {
-      after = await inspectLegacyWraps(client);
+      after = await inspectLegacyWraps(client, scanOptions);
     } catch {
       return 'unknown';
     }

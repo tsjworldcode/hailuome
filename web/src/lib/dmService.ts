@@ -32,6 +32,7 @@ import {
   deleteDmPlaintextByConversation,
   deleteDmSessionKeysByConversation,
   deleteDmSummary,
+  getDmBackfillState,
   getDmIdentity,
   getDmPlaintext,
   getDmSessionKey,
@@ -41,12 +42,13 @@ import {
   messageKeyFromHex,
   messageKeyToHex,
   recordDmMessageSummary,
+  saveDmBackfillState,
   saveDmIdentity,
   saveDmPlaintext,
   saveDmSessionKey,
+  type DmBackfillDirectionRecord,
   type DmMediaView,
   type DmPlaintextRecord,
-  type DmSessionKeyRecord,
 } from './dmLocalDb';
 import { createWorkerBClient } from './api';
 import type { createWorkerAClient, DmMessageItem, DmWrappedKeyItem } from './workerA';
@@ -56,6 +58,7 @@ import {
   parseDmHistoryCursor,
   serializeDmHistoryCursor,
   type DmHistorySideState,
+  type DmListPageProgress,
 } from './dmListCursor';
 import { businessUnwrapMaterials, requireVaultWrapMaterial } from './vaultWrapMaterial';
 import {
@@ -1698,27 +1701,194 @@ async function processInboxItems(
   };
 }
 
+interface DmSyncPosition {
+  readonly created_at: string;
+  readonly message_id: string;
+}
+
+/** 与 Worker A `ORDER BY created_at DESC, message_id DESC` 同序比较 */
+function compareDmSyncPosition(a: DmSyncPosition, b: DmSyncPosition): number {
+  if (a.created_at === b.created_at) return a.message_id.localeCompare(b.message_id);
+  return a.created_at.localeCompare(b.created_at);
+}
+
+function newerDmSyncPosition(
+  a: DmSyncPosition | null,
+  b: DmSyncPosition | null,
+): DmSyncPosition | null {
+  if (!a) return b;
+  if (!b) return a;
+  return compareDmSyncPosition(a, b) >= 0 ? a : b;
+}
+
+function dmItemPosition(item: DmMessageItem): DmSyncPosition | null {
+  if (typeof item?.created_at !== 'string' || !item.created_at) return null;
+  if (typeof item?.message_id !== 'string' || !item.message_id) return null;
+  return { created_at: item.created_at, message_id: item.message_id };
+}
+
+async function readInboxSyncState(): Promise<DmBackfillDirectionRecord | null> {
+  try {
+    return (await getDmBackfillState()).inbox;
+  } catch {
+    return null;
+  }
+}
+
+async function writeInboxSyncState(inbox: DmBackfillDirectionRecord): Promise<void> {
+  try {
+    const state = await getDmBackfillState();
+    state.inbox = inbox;
+    await saveDmBackfillState(state);
+  } catch {
+    // 本地同步进度写失败不阻断本轮消息展示；下次轮询会重新追赶
+  }
+}
+
+/** 每轮首屏之外最多补拉的页数，避免后台很久回来后一轮打满请求 */
+const DM_INBOX_CATCHUP_MAX_EXTRA_PAGES = 4;
+
 export async function syncInboxMessages(
   client: WorkerAClient,
   passwordHash: string,
 ): Promise<SyncInboxResult> {
   await ensureDmIdentityOnce(client, passwordHash);
   const data = await client.listDmInbox({ limit: 50 });
-  const {
-    items,
-    callSignals,
-    expiredSignalIds,
-    processingFailed,
-    storageFull,
-    identityUnavailable,
-    undecryptableInboxMessageIds,
-  } = await processInboxItems(data.items, client, passwordHash, {
+  const first = await processInboxItems(data.items, client, passwordHash, {
     allowCallSignals: true,
     cachePlaintext: true,
     hydrateMedia: true,
   });
+
+  let items: DmMessageItem[] = [...first.items];
+  let callSignals: InboundCallSignal[] = [...first.callSignals];
+  let expiredSignalIds: string[] = [...first.expiredSignalIds];
+  let processingFailed = first.processingFailed;
+  let storageFull = first.storageFull;
+  let identityUnavailable = first.identityUnavailable;
+  const undecryptableSet = new Set<string>(first.undecryptableInboxMessageIds);
+  const mergeProcessed = (p: ProcessInboxResult): void => {
+    items = items.concat(p.items);
+    callSignals = callSignals.concat(p.callSignals);
+    expiredSignalIds = expiredSignalIds.concat(p.expiredSignalIds);
+    processingFailed = processingFailed || p.processingFailed;
+    storageFull = storageFull || p.storageFull;
+    identityUnavailable = identityUnavailable || p.identityUnavailable;
+    for (const id of p.undecryptableInboxMessageIds) undecryptableSet.add(id);
+  };
+
+  let firstNewest: DmSyncPosition | null = null;
+  let firstOldest: DmSyncPosition | null = null;
+  for (const item of data.items) {
+    const pos = dmItemPosition(item);
+    if (!pos) continue;
+    if (!firstNewest || compareDmSyncPosition(pos, firstNewest) > 0) firstNewest = pos;
+    if (!firstOldest || compareDmSyncPosition(pos, firstOldest) < 0) firstOldest = pos;
+  }
+
+  const state = await readInboxSyncState();
+  if (state) {
+    let boundary: DmSyncPosition | null = null;
+    if (state.synced_head_created_at && state.synced_head_message_id) {
+      boundary = {
+        created_at: state.synced_head_created_at,
+        message_id: state.synced_head_message_id,
+      };
+    }
+
+    // 续追期间首页仍可展示新消息，但只提交本段起点，后来到达的消息留给下一段核对。
+    const target: DmSyncPosition | null =
+      state.catchup_cursor && state.catchup_target_created_at && state.catchup_target_message_id
+        ? {
+            created_at: state.catchup_target_created_at,
+            message_id: state.catchup_target_message_id,
+          }
+        : firstNewest;
+
+    let gapCursor = state.catchup_cursor;
+    let gapActive = Boolean(gapCursor);
+    if (
+      !gapActive &&
+      firstOldest &&
+      data.has_more === true &&
+      (boundary ? compareDmSyncPosition(firstOldest, boundary) > 0 : state.started && state.done)
+    ) {
+      // 初次加载交给历史回补；已完成但无边界（空箱或旧进度）须追到末页，不能以本轮缓存作边界。
+      const cursor = typeof data.cursor === 'string' && data.cursor ? data.cursor : null;
+      if (cursor) {
+        gapActive = true;
+        gapCursor = cursor;
+      }
+    }
+
+    let reachedBoundary = !gapActive;
+    if (gapActive && gapCursor) {
+      let cursor: string | null = gapCursor;
+      let pagesFetched = 0;
+      while (cursor && pagesFetched < DM_INBOX_CATCHUP_MAX_EXTRA_PAGES) {
+        const page: Awaited<ReturnType<WorkerAClient['listDmInbox']>> = await client.listDmInbox({
+          limit: 50,
+          cursor,
+        });
+        const step: DmListPageProgress<DmMessageItem> = advanceDmListPage<DmMessageItem>(page, cursor);
+        pagesFetched += 1;
+        mergeProcessed(
+          await processInboxItems(step.items, client, passwordHash, {
+            allowCallSignals: true,
+            cachePlaintext: true,
+            hydrateMedia: true,
+          }),
+        );
+        let pageOldest: DmSyncPosition | null = null;
+        for (const item of step.items) {
+          const pos = dmItemPosition(item);
+          if (!pos) continue;
+          if (!pageOldest || compareDmSyncPosition(pos, pageOldest) < 0) pageOldest = pos;
+        }
+        if (step.discardedLegacyCursor) {
+          reachedBoundary = true;
+          cursor = null;
+          break;
+        }
+        if (!step.hasMore) {
+          reachedBoundary = true;
+          cursor = null;
+          break;
+        }
+        if (boundary && pageOldest && compareDmSyncPosition(pageOldest, boundary) <= 0) {
+          reachedBoundary = true;
+          cursor = null;
+          break;
+        }
+        cursor = step.nextCursor;
+      }
+      gapCursor = reachedBoundary ? null : cursor;
+    } else if (!gapActive) {
+      reachedBoundary = true;
+    }
+
+    const nextState: DmBackfillDirectionRecord = { ...state };
+    if (!gapActive || reachedBoundary) {
+      const nextHead = newerDmSyncPosition(boundary, target);
+      if (nextHead) {
+        nextState.synced_head_created_at = nextHead.created_at;
+        nextState.synced_head_message_id = nextHead.message_id;
+      }
+      nextState.catchup_cursor = null;
+      nextState.catchup_target_created_at = null;
+      nextState.catchup_target_message_id = null;
+      await writeInboxSyncState(nextState);
+    } else {
+      nextState.catchup_cursor = gapCursor;
+      nextState.catchup_target_created_at = target?.created_at ?? null;
+      nextState.catchup_target_message_id = target?.message_id ?? null;
+      await writeInboxSyncState(nextState);
+    }
+  }
+
   const hasMore = data.has_more === true;
   const nextCursor = hasMore && typeof data.cursor === 'string' ? data.cursor : null;
+  const undecryptableInboxMessageIds = [...undecryptableSet];
   return {
     items,
     callSignals,

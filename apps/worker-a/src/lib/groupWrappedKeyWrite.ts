@@ -38,6 +38,8 @@ export type PutGroupWrappedKeysInput = {
 export type PutGroupWrappedKeysResult =
   | {
       ok: true;
+      /** 仅单条路由据此报告激活状态，不改变批量响应。 */
+      selfCurrent: boolean;
       data: {
         group_id: string;
         epoch: number;
@@ -88,13 +90,15 @@ export async function putGroupWrappedKeysBatch(
     return { ok: false, status: 404, error_code: 'GROUP_NOT_FOUND', message: '群不存在' };
   }
 
-  // 仅允许当前或下一 epoch，禁止跳写假未来钥
-  if (epoch !== group.epoch && epoch !== group.epoch + 1) {
+  // 允许当前/下一 epoch；历史 epoch 仅允许本人重包已有包裹（改密迁移旧密钥），
+  // 禁止跳写假未来钥或借历史 epoch 为他人/新建包裹。
+  const isHistoricalEpoch = epoch < group.epoch;
+  if (epoch !== group.epoch && epoch !== group.epoch + 1 && !isHistoricalEpoch) {
     return {
       ok: false,
       status: 400,
       error_code: 'GROUP_ENVELOPE_INVALID',
-      message: `epoch 须为当前 ${group.epoch} 或下一轮 ${group.epoch + 1}`,
+      message: `epoch 须为当前 ${group.epoch}、下一轮 ${group.epoch + 1} 或本人已有历史 epoch`,
     };
   }
 
@@ -193,6 +197,34 @@ export async function putGroupWrappedKeysBatch(
     }
     seen.add(url);
 
+    if (isHistoricalEpoch && url !== actorUrl) {
+      return {
+        ok: false,
+        status: 400,
+        error_code: 'GROUP_ENVELOPE_INVALID',
+        message: '历史 epoch 仅允许重包本人的已有包裹',
+      };
+    }
+    if (isHistoricalEpoch) {
+      // 历史 epoch 只做原地重包：必须有本人已有行，禁止借迁移新建历史包裹
+      const existingHistory = await db
+        .prepare(
+          `SELECT 1 AS found FROM group_wrapped_keys
+            WHERE group_id = ? AND epoch = ? AND member_worker_b_url = ?
+            LIMIT 1`,
+        )
+        .bind(groupId, epoch, url)
+        .first<{ found: number }>();
+      if (!existingHistory) {
+        return {
+          ok: false,
+          status: 400,
+          error_code: 'GROUP_ENVELOPE_INVALID',
+          message: '历史 epoch 没有本人已有包裹，禁止新建',
+        };
+      }
+    }
+
     if (url !== actorUrl) {
       if (!canUploadForOthers) {
         return {
@@ -239,15 +271,28 @@ export async function putGroupWrappedKeysBatch(
     );
   }
   for (const row of normalized) {
-    statements.push(
-      db
-        .prepare(
-          `INSERT OR REPLACE INTO group_wrapped_keys
-           (group_id, epoch, member_worker_b_url, wrapped_key_json, updated_at, key_fingerprint)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(groupId, epoch, row.url, row.json, now, isNextEpoch ? fingerprint : null),
-    );
+    if (isHistoricalEpoch) {
+      // 历史重包只改密文列，保留原 key_fingerprint / updated_at 语义所需字段
+      statements.push(
+        db
+          .prepare(
+            `UPDATE group_wrapped_keys
+                SET wrapped_key_json = ?, updated_at = ?
+              WHERE group_id = ? AND epoch = ? AND member_worker_b_url = ?`,
+          )
+          .bind(row.json, now, groupId, epoch, row.url),
+      );
+    } else {
+      statements.push(
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO group_wrapped_keys
+             (group_id, epoch, member_worker_b_url, wrapped_key_json, updated_at, key_fingerprint)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(groupId, epoch, row.url, row.json, now, isNextEpoch ? fingerprint : null),
+      );
+    }
   }
 
   // 为自己上传当前 epoch → 标记 key_state active（与单条 PUT 一致）
@@ -267,6 +312,7 @@ export async function putGroupWrappedKeysBatch(
 
   return {
     ok: true,
+    selfCurrent,
     data: {
       group_id: groupId,
       epoch,

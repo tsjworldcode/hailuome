@@ -69,7 +69,26 @@ export async function loadGroupMembersSnapshot(
   }));
 }
 
-/** 把成员快照写入本机镜像；自己保留本地 key_state（只有拿到并落库包裹后才翻 active）。 */
+const GROUP_MEMBER_SNAPSHOT_CHUNK = 50;
+
+interface LocalGroupMemberRow {
+  member_worker_b_url: string;
+  member_handle: string;
+  role: string;
+  is_admin: number;
+  status: string;
+  key_state: string;
+  joined_at: string;
+  member_dh_pubkey: string | null;
+}
+
+/**
+ * 把成员快照写入本机镜像；自己保留本地 key_state（只有拿到并落库包裹后才翻 active）。
+ *
+ * - 与本地行做差集，只写变化成员，名录稳定时零 D1 写入；
+ * - 删除先算本地差集再按批 IN 清理（每句参数 ≤ 51），避免 NOT IN 全量成员触发 D1 单句 100 参数上限；
+ * - 禁止把 NOT IN 直接分批，否则会误删其他批次里的正常成员。
+ */
 export async function applyGroupMembersSnapshotLocally(
   db: ReturnType<typeof messagingDb>,
   groupId: string,
@@ -78,19 +97,68 @@ export async function applyGroupMembersSnapshotLocally(
   nowIso: string,
 ): Promise<void> {
   if (members.length === 0) return;
-  const urls: string[] = [];
-  const stmts: ReturnType<ReturnType<typeof messagingDb>['prepare']>[] = [];
+  const normalizedSelf = normalizeGroupMemberUrl(selfUrl);
+  const snapshots = new Map<
+    string,
+    {
+      handle: string;
+      role: string;
+      status: string;
+      keyState: string;
+      joinedAt: string;
+      isAdmin: number;
+      dh: string | null;
+    }
+  >();
   for (const m of members) {
     const url = normalizeGroupMemberUrl(m.member_worker_b_url);
     if (!url) continue;
-    urls.push(url);
-    const handle = (m.member_handle || '').trim().toLowerCase() || 'member';
-    const role = m.role === 'owner' ? 'owner' : m.role === 'seed' ? 'seed' : 'member';
-    const status = m.status === 'pending' ? 'pending' : 'active';
-    const keyState = typeof m.key_state === 'string' && m.key_state ? m.key_state : 'active';
-    const joinedAt = typeof m.joined_at === 'string' && m.joined_at ? m.joined_at : nowIso;
-    const isAdmin = m.is_admin ? 1 : 0;
-    const dh = typeof m.member_dh_pubkey === 'string' ? m.member_dh_pubkey.trim().toLowerCase() : null;
+    snapshots.set(url, {
+      handle: (m.member_handle || '').trim().toLowerCase() || 'member',
+      role: m.role === 'owner' ? 'owner' : m.role === 'seed' ? 'seed' : 'member',
+      status: m.status === 'pending' ? 'pending' : 'active',
+      keyState: typeof m.key_state === 'string' && m.key_state ? m.key_state : 'active',
+      joinedAt: typeof m.joined_at === 'string' && m.joined_at ? m.joined_at : nowIso,
+      isAdmin: m.is_admin ? 1 : 0,
+      dh: typeof m.member_dh_pubkey === 'string' ? m.member_dh_pubkey.trim().toLowerCase() || null : null,
+    });
+  }
+  if (snapshots.size === 0) return;
+
+  const { results: existingRows } = await db
+    .prepare(
+      `SELECT member_worker_b_url, member_handle, role, is_admin, status, key_state, joined_at,
+              member_dh_pubkey
+         FROM group_members
+        WHERE group_id = ?`,
+    )
+    .bind(groupId)
+    .all<LocalGroupMemberRow>();
+  const rows = existingRows ?? [];
+  const existingByUrl = new Map<string, LocalGroupMemberRow>();
+  for (const row of rows) {
+    const normalized = normalizeGroupMemberUrl(row.member_worker_b_url);
+    if (normalized) existingByUrl.set(normalized, row);
+  }
+
+  const stmts: ReturnType<ReturnType<typeof messagingDb>['prepare']>[] = [];
+  for (const [url, s] of snapshots) {
+    const local = existingByUrl.get(url);
+    if (local) {
+      const isSelf = url === normalizedSelf;
+      // 与下方 ON CONFLICT 语义保持一致：自己保留本地 key_state；DH 自己优先本地、别人优先快照
+      const nextKeyState = isSelf ? local.key_state : s.keyState;
+      const nextDh = isSelf ? (local.member_dh_pubkey ?? s.dh) : (s.dh ?? local.member_dh_pubkey);
+      const unchanged =
+        local.member_handle === s.handle &&
+        local.role === s.role &&
+        local.key_state === nextKeyState &&
+        local.status === s.status &&
+        local.joined_at === s.joinedAt &&
+        Number(local.is_admin) === s.isAdmin &&
+        (local.member_dh_pubkey ?? null) === (nextDh ?? null);
+      if (unchanged) continue;
+    }
     stmts.push(
       db
         .prepare(
@@ -114,20 +182,33 @@ export async function applyGroupMembersSnapshotLocally(
                ELSE COALESCE(excluded.member_dh_pubkey, group_members.member_dh_pubkey)
              END`,
         )
-        .bind(groupId, url, handle, role, keyState, status, joinedAt, isAdmin, dh || null, selfUrl, selfUrl),
+        .bind(groupId, url, s.handle, s.role, s.keyState, s.status, s.joinedAt, s.isAdmin, s.dh, selfUrl, selfUrl),
     );
   }
-  if (stmts.length > 0) await db.batch(stmts);
-  const uniqueUrls = [...new Set(urls)];
-  if (uniqueUrls.length > 0) {
-    const placeholders = uniqueUrls.map(() => '?').join(',');
+  for (let i = 0; i < stmts.length; i += GROUP_MEMBER_SNAPSHOT_CHUNK) {
+    await db.batch(stmts.slice(i, i + GROUP_MEMBER_SNAPSHOT_CHUNK));
+  }
+
+  // 本地差集删除：只删快照里不存在的本地行（self 行始终保留）
+  const deleteUrls: string[] = [];
+  const seenDelete = new Set<string>();
+  for (const row of rows) {
+    const normalized = normalizeGroupMemberUrl(row.member_worker_b_url);
+    if (!normalized || normalized === normalizedSelf) continue;
+    if (snapshots.has(normalized)) continue;
+    if (seenDelete.has(row.member_worker_b_url)) continue;
+    seenDelete.add(row.member_worker_b_url);
+    deleteUrls.push(row.member_worker_b_url);
+  }
+  for (let i = 0; i < deleteUrls.length; i += GROUP_MEMBER_SNAPSHOT_CHUNK) {
+    const chunk = deleteUrls.slice(i, i + GROUP_MEMBER_SNAPSHOT_CHUNK);
+    const placeholders = chunk.map(() => '?').join(',');
     await db
       .prepare(
         `DELETE FROM group_members
-          WHERE group_id = ? AND member_worker_b_url != ?
-            AND member_worker_b_url NOT IN (${placeholders})`,
+          WHERE group_id = ? AND member_worker_b_url IN (${placeholders})`,
       )
-      .bind(groupId, selfUrl, ...uniqueUrls)
+      .bind(groupId, ...chunk)
       .run();
   }
 }

@@ -71,6 +71,7 @@
 | `GROUP_WRAP_UNAVAILABLE` / 503 | 权威存储或内部转发暂不可用 | 核查绑定、密钥配置与 D1 状态；恢复后使用新信封重试，禁止打印私钥、签名或完整成员 URL |
 | `GROUP_MODERATION_FORBIDDEN` / 403 | 跨节点管理签名、活跃管理员资格或本机群主权威不符 | 以群主成员表为准核对 pin 和 is_admin，不依赖管理员本地镜像授权 |
 | `GROUP_MODERATION_UNAVAILABLE` / 503 | 管理请求出站、内部转发或权威存储失败 | 刷新成员名单确认是否已生效；恢复后用新 nonce 重试，不透传原始异常 |
+| `GROUP_ENVELOPE_INVALID`（wrapped-keys）/ 400 | 历史 epoch 重包仅允许本人已有包裹；已登记节点仍出现 `USER_NOT_REGISTERED` / 异常时改密门禁按阻断处理 | 确认节点登记状态与本地已有 wrap；网络/DB 抖动恢复后重试，不要新建或替他人伪造历史包裹 |
 | `GROUP_RATE_LIMITED` / 429（管理信令） | 每群每管理员 UTC 小时 30 次独立额度用尽 | 停止密集重试，等待下个小时；nonce 重放不扣额度 |
 
 无需先启用 `enforced` 或获取粉丝 Token；内部 HMAC 不能代替成员签名。频控桶和 nonce 不写 KV，清理规则与资源预算见 [`epoch-offline-rotate-2026-10-plan.md`](./epoch-offline-rotate-2026-10-plan.md)「NET-2 落地」。

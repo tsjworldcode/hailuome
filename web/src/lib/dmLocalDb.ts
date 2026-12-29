@@ -312,6 +312,13 @@ export interface DmBackfillDirectionRecord {
   cursor: string | null;
   /** 游标错误（需重新同步）与瞬时网络失败分开：瞬时失败不落盘 */
   error: string;
+  /** 已连续同步到的最新消息位置：后台恢复后增量追赶时作为“已同步过”的边界 */
+  synced_head_created_at: string | null;
+  synced_head_message_id: string | null;
+  /** 增量追赶未完成时的下一页游标与目标最新位置（completed 后清空） */
+  catchup_cursor: string | null;
+  catchup_target_created_at: string | null;
+  catchup_target_message_id: string | null;
 }
 
 export interface DmBackfillStateRecord {
@@ -320,7 +327,17 @@ export interface DmBackfillStateRecord {
 }
 
 function emptyBackfillDirection(): DmBackfillDirectionRecord {
-  return { started: false, done: false, cursor: null, error: '' };
+  return {
+    started: false,
+    done: false,
+    cursor: null,
+    error: '',
+    synced_head_created_at: null,
+    synced_head_message_id: null,
+    catchup_cursor: null,
+    catchup_target_created_at: null,
+    catchup_target_message_id: null,
+  };
 }
 
 export function emptyDmBackfillState(): DmBackfillStateRecord {
@@ -329,11 +346,18 @@ export function emptyDmBackfillState(): DmBackfillStateRecord {
 
 function normalizeBackfillDirection(raw: unknown): DmBackfillDirectionRecord {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<DmBackfillDirectionRecord>;
+  const nullableString = (v: unknown): string | null =>
+    typeof v === 'string' && v ? v : null;
   return {
     started: r.started === true,
     done: r.done === true,
-    cursor: typeof r.cursor === 'string' && r.cursor ? r.cursor : null,
+    cursor: nullableString(r.cursor),
     error: typeof r.error === 'string' ? r.error : '',
+    synced_head_created_at: nullableString(r.synced_head_created_at),
+    synced_head_message_id: nullableString(r.synced_head_message_id),
+    catchup_cursor: nullableString(r.catchup_cursor),
+    catchup_target_created_at: nullableString(r.catchup_target_created_at),
+    catchup_target_message_id: nullableString(r.catchup_target_message_id),
   };
 }
 

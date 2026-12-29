@@ -486,10 +486,11 @@ export async function rewrapAllGroupKeys(
   const vault = requireVaultWrapMaterial();
   const groups = await listGroups(client);
   for (const g of groups) {
-    if (g.key_state !== 'active') continue;
-    const { items } = await client.listGroupWrappedKeys(g.group_id, g.epoch);
+    // 与改密门禁一致：覆盖全部历史 epoch 及非 active 状态，v2 DH 密封不在此路径重包
+    const { items } = await client.listGroupWrappedKeys(g.group_id);
     for (const item of items) {
       const wrapped = JSON.parse(item.wrapped_key_json) as GroupWrappedKeyJson;
+      if (isGroupWrappedKeyV2(wrapped)) continue;
       const groupKey = await unwrapGroupKeyFlexible(wrapped, g.group_id, oldPasswordHash);
       const next = await wrapGroupKey(groupKey, vault, g.group_id, item.epoch);
       await client.putGroupWrappedKey(g.group_id, {

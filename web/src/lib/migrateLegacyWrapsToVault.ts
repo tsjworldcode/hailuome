@@ -62,6 +62,18 @@ function isVaultKdf(kdf: unknown): boolean {
   return kdf === DM_WRAP_KDF_VAULT || kdf === GROUP_WRAP_KDF_VAULT || kdf === NOTES_WRAP_KDF_VAULT;
 }
 
+/** 确认未登记的新节点：相关业务接口固定 409 USER_NOT_REGISTERED，不是数据损坏 */
+function isUserNotRegisteredError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const e = err as { code?: unknown; status?: unknown };
+  return e.code === 'USER_NOT_REGISTERED' && e.status === 409;
+}
+
+export interface LegacyWrapInspectionOptions {
+  /** 已确认节点尚未登记：跳过不适用接口的 USER_NOT_REGISTERED，其它异常仍按无法检查处理 */
+  readonly unregistered?: boolean;
+}
+
 export interface LegacyWrapInspection {
   readonly dmIdentity: boolean;
   readonly dmKeys: number;
@@ -80,12 +92,17 @@ export function legacyWrapInspectionBlocksChange(inspection: LegacyWrapInspectio
  * 只读检查当前账号是否还有非 vault 的旧业务包裹（不需要解开密码，也不修改任何数据）。
  * 改密门禁先跑 inspect → 有旧包裹才尝试 migrate → 再 inspect，避免改密后旧材料丢失。
  */
-export async function inspectLegacyWraps(client: WorkerAClient): Promise<LegacyWrapInspection> {
+export async function inspectLegacyWraps(
+  client: WorkerAClient,
+  options?: LegacyWrapInspectionOptions,
+): Promise<LegacyWrapInspection> {
   let uninspectable = false;
   let dmIdentity = false;
   let dmKeys = 0;
   let groupKeys = 0;
   let notes = false;
+  const ignoreUnregistered = (err: unknown): boolean =>
+    options?.unregistered === true && isUserNotRegisteredError(err);
 
   try {
     const remote = await client.getDmWrappedIdentity();
@@ -97,8 +114,8 @@ export async function inspectLegacyWraps(client: WorkerAClient): Promise<LegacyW
         uninspectable = true;
       }
     }
-  } catch {
-    uninspectable = true;
+  } catch (err) {
+    if (!ignoreUnregistered(err)) uninspectable = true;
   }
 
   try {
@@ -111,16 +128,17 @@ export async function inspectLegacyWraps(client: WorkerAClient): Promise<LegacyW
         uninspectable = true;
       }
     }
-  } catch {
-    uninspectable = true;
+  } catch (err) {
+    if (!ignoreUnregistered(err)) uninspectable = true;
   }
 
   try {
     const groups = await listGroups(client);
     for (const g of groups) {
-      if (g.key_state !== 'active') continue;
+      // 不按 key_state 过滤：pending_key/epoch_rotation_pending 等异常态仍可能保留历史旧包裹
       try {
-        const { items } = await client.listGroupWrappedKeys(g.group_id, g.epoch);
+        // 不传 epoch：读取该成员全部历史 epoch，避免只检查当前版本漏掉旧群聊密钥
+        const { items } = await client.listGroupWrappedKeys(g.group_id);
         for (const item of items) {
           try {
             const wrapped = JSON.parse(item.wrapped_key_json) as GroupWrappedKeyJson;
@@ -131,12 +149,12 @@ export async function inspectLegacyWraps(client: WorkerAClient): Promise<LegacyW
             uninspectable = true;
           }
         }
-      } catch {
-        uninspectable = true;
+      } catch (err) {
+        if (!ignoreUnregistered(err)) uninspectable = true;
       }
     }
-  } catch {
-    uninspectable = true;
+  } catch (err) {
+    if (!ignoreUnregistered(err)) uninspectable = true;
   }
 
   try {
@@ -149,8 +167,8 @@ export async function inspectLegacyWraps(client: WorkerAClient): Promise<LegacyW
         uninspectable = true;
       }
     }
-  } catch {
-    uninspectable = true;
+  } catch (err) {
+    if (!ignoreUnregistered(err)) uninspectable = true;
   }
 
   return {
@@ -277,10 +295,10 @@ async function migrateGroupKeys(
     return { migrated: 0, failed: 0, already: 0 };
   }
   for (const g of groups) {
-    if (g.key_state !== 'active') continue;
+    // 不按 key_state 过滤，且不传 epoch：历史版本的 password 包裹也要迁到 vault
     let items: Awaited<ReturnType<WorkerAClient['listGroupWrappedKeys']>>['items'];
     try {
-      ({ items } = await client.listGroupWrappedKeys(g.group_id, g.epoch));
+      ({ items } = await client.listGroupWrappedKeys(g.group_id));
     } catch {
       failed += 1;
       continue;

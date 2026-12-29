@@ -61,15 +61,17 @@ export async function seedDmBackfillDirection(
 ): Promise<DmBackfillStateRecord> {
   const state = await getDmBackfillState();
   if (state[direction].started) return state;
+  // 保留 syncInboxMessages 写入的增量同步位置/追赶字段，只初始化回补进度
+  const prev = state[direction];
   if (!page.hasMore) {
-    state[direction] = { started: true, done: true, cursor: null, error: '' };
+    state[direction] = { ...prev, started: true, done: true, cursor: null, error: '' };
   } else {
     const cursor = (page.nextCursor ?? '').trim();
     if (DM_KEYSET_CURSOR_RE.test(cursor)) {
-      state[direction] = { started: true, done: false, cursor, error: '' };
+      state[direction] = { ...prev, started: true, done: false, cursor, error: '' };
     } else if (LEGACY_ISO_CURSOR_RE.test(cursor)) {
       // 旧版 Worker A 回滚场景：不兼容游标丢弃，停止继续翻页（正文已由首屏展示）。
-      state[direction] = { started: true, done: true, cursor: null, error: '' };
+      state[direction] = { ...prev, started: true, done: true, cursor: null, error: '' };
     } else {
       throw new DmListCursorError('DM_LIST_CURSOR_CORRUPT', '首屏分页游标格式无效');
     }
@@ -184,6 +186,7 @@ export async function runDmBackfillRound(
             processedInbox = page.items.length + page.expiredSignalIds.length +
               page.undecryptableInboxMessageIds.length;
             state.inbox = {
+              ...inboxState,
               started: true,
               done: !page.hasMore || page.discardedLegacyCursor,
               cursor: page.hasMore && !page.discardedLegacyCursor ? page.nextCursor : null,
@@ -226,6 +229,7 @@ export async function runDmBackfillRound(
               outboxItems = page.items;
               processedOutbox = page.items.length;
               state.outbox = {
+                ...outboxState,
                 started: true,
                 done: !page.hasMore || page.discardedLegacyCursor,
                 cursor: page.hasMore && !page.discardedLegacyCursor ? page.nextCursor : null,
