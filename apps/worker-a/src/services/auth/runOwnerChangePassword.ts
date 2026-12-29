@@ -1,6 +1,11 @@
 /**
  * NCF-2B-2：站主改密核心（窄 deps，无 Env / Hono）。
  * Worker 零 PBKDF2；日志禁止 dump 密码/hash。
+ *
+ * OWNER-SINGLE-CHANGE：正式路径支持两种单独操作：
+ *   - 只改登录用户名：new_password_hash 留空，校验旧密码后仅重命名凭证（密码 verifier 原样保留）；
+ *   - 只改密码：new_username 留空，仅更新 password verifier。
+ * 首次强制设置 / 老 secret 迁移仍要求新用户名 + 新密码同时填写。
  */
 import type {
   OwnerChangePasswordCommand,
@@ -28,6 +33,7 @@ export async function runOwnerChangePassword(
   const credEmpty = await deps.credentialsRepo.isEmpty();
 
   if (credEmpty) {
+    // 老 secret 迁移路径：必须先设新密码
     if (!oldPassword || !newPasswordHash) {
       return {
         status: 'invalid',
@@ -36,16 +42,30 @@ export async function runOwnerChangePassword(
         message: '迁移路径须 old_password 与 new_password_hash',
       };
     }
-  } else if (!oldPasswordHash || !newPasswordHash) {
+  } else if (!oldPasswordHash) {
+    // 正式路径：无论只改用户名还是只改密码，都必须先用当前密码证明身份
     return {
       status: 'invalid',
       httpStatus: 400,
       error_code: 'AUTH_INVALID',
-      message: 'old_password_hash 与 new_password_hash 均必填',
+      message: '请填写当前登录密码',
     };
   }
 
-  if (!credEmpty && deps.passwordProof.compare(oldPasswordHash, newPasswordHash)) {
+  // 是否真的改密码：正式路径 new_password_hash 可留空（只改用户名）
+  const passwordChanging = newPasswordHash.length > 0;
+
+  // 正式路径至少改一样：只改用户名或只改密码均可，但不能两项都空（防无意义写库）
+  if (!credEmpty && !newUsernameRaw && !passwordChanging) {
+    return {
+      status: 'invalid',
+      httpStatus: 400,
+      error_code: 'AUTH_INVALID',
+      message: '请填写新用户名或新密码（至少一项）',
+    };
+  }
+
+  if (!credEmpty && passwordChanging && deps.passwordProof.compare(oldPasswordHash, newPasswordHash)) {
     return {
       status: 'same_password',
       httpStatus: 400,
@@ -54,14 +74,16 @@ export async function runOwnerChangePassword(
     };
   }
 
-  const newHashFormat = deps.passwordFormat.validateNewHash(newPasswordHash);
-  if (!newHashFormat.ok) {
-    return {
-      status: 'weak_password',
-      httpStatus: 400,
-      error_code: 'WEAK_PASSWORD',
-      message: newHashFormat.reason ?? 'new_password_hash 无效',
-    };
+  if (passwordChanging) {
+    const newHashFormat = deps.passwordFormat.validateNewHash(newPasswordHash);
+    if (!newHashFormat.ok) {
+      return {
+        status: 'weak_password',
+        httpStatus: 400,
+        error_code: 'WEAK_PASSWORD',
+        message: newHashFormat.reason ?? 'new_password_hash 无效',
+      };
+    }
   }
 
   if (credEmpty && newPassword) {
@@ -87,13 +109,21 @@ export async function runOwnerChangePassword(
   const handle = deps.bootstrap.bootstrapHandle(command.jwtSub);
   const mustChange = await deps.mustChangeRepo.get();
 
-  // OWNER-RENAME：首次强制设置必须给新用户名；普通改密时也允许一并改名（留空 = 不改）
+  // OWNER-RENAME：首次强制设置必须给新用户名与新密码；普通场景允许分别单独修改
   if (mustChange && !newUsernameRaw) {
     return {
       status: 'invalid',
       httpStatus: 400,
       error_code: 'AUTH_INVALID',
       message: '首次设置须填写新用户名',
+    };
+  }
+  if (mustChange && !passwordChanging) {
+    return {
+      status: 'invalid',
+      httpStatus: 400,
+      error_code: 'AUTH_INVALID',
+      message: '首次设置须填写新密码',
     };
   }
   if (newUsernameRaw) {
@@ -179,14 +209,18 @@ export async function runOwnerChangePassword(
     };
   }
 
-  const parsedNew = deps.passwordFormat.parseHash(newPasswordHash);
-  if (!parsedNew) {
-    return {
-      status: 'weak_password',
-      httpStatus: 400,
-      error_code: 'WEAK_PASSWORD',
-      message: 'new_password_hash 格式无效',
-    };
+  // 只有确认改密码时才解析新 hash；只改用户名时沿用原 verifier
+  let parsedNew: { iterations: number; saltHex: string } | null = null;
+  if (passwordChanging) {
+    parsedNew = deps.passwordFormat.parseHash(newPasswordHash);
+    if (!parsedNew) {
+      return {
+        status: 'weak_password',
+        httpStatus: 400,
+        error_code: 'WEAK_PASSWORD',
+        message: 'new_password_hash 格式无效',
+      };
+    }
   }
 
   const targetUsername = newUsernameRaw || cred.username;
@@ -203,17 +237,28 @@ export async function runOwnerChangePassword(
     }
   }
 
+  const usernameChanging = targetUsername !== cred.username;
   try {
-    if (targetUsername !== cred.username) {
-      await deps.credentialsRepo.replaceUsername({
-        fromUsername: cred.username,
-        toUsername: targetUsername,
-        passwordHash: newPasswordHash,
-        iterations: parsedNew.iterations,
-        saltHex: parsedNew.saltHex,
-      });
+    if (usernameChanging) {
+      if (passwordChanging && parsedNew) {
+        // 同时改用户名与密码：以新 verifier 重建凭证行
+        await deps.credentialsRepo.replaceUsername({
+          fromUsername: cred.username,
+          toUsername: targetUsername,
+          passwordHash: newPasswordHash,
+          iterations: parsedNew.iterations,
+          saltHex: parsedNew.saltHex,
+        });
+      } else {
+        // 只改登录名：保留原 password_hash / iterations / salt，不触碰密码
+        await deps.credentialsRepo.renameUsername({
+          fromUsername: cred.username,
+          toUsername: targetUsername,
+        });
+      }
       await deps.totpMigration.migrateUsername(cred.username, targetUsername);
-    } else {
+    } else if (passwordChanging && parsedNew) {
+      // 只改密码（用户名不变）
       await deps.credentialsRepo.updatePassword({
         username: cred.username,
         passwordHash: newPasswordHash,
@@ -227,7 +272,7 @@ export async function runOwnerChangePassword(
       status: 'internal_error',
       httpStatus: 500,
       error_code: 'INTERNAL_ERROR',
-      message: '密码更新失败，请稍后重试',
+      message: passwordChanging ? '密码更新失败，请稍后重试' : '用户名更新失败，请稍后重试',
     };
   }
 
@@ -238,8 +283,10 @@ export async function runOwnerChangePassword(
   return {
     status: 'ok',
     httpStatus: 200,
-    data: await deps.rewrapHints.buildSuccessData(
-      targetUsername !== cred.username ? { username_changed_to: targetUsername } : {},
-    ),
+    data: await deps.rewrapHints.buildSuccessData({
+      ...(usernameChanging ? { username_changed_to: targetUsername } : {}),
+      // 只改用户名时密码未变，adapter 跳过 D1 计数并返回全部 requires_*=false
+      passwordChanged: passwordChanging,
+    }),
   };
 }

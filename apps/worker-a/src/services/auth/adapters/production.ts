@@ -29,6 +29,7 @@ import { migrateOwnerTotpUsername, evaluateLoginTotpStep } from '../../../lib/ow
 import { validateOwnerUsername } from '../changePasswordUtils';
 import type {
   OwnerChangePasswordDeps,
+  OwnerChangePasswordSuccessData,
   OwnerLoginDeps,
   OwnerLoginParamsDeps,
   OwnerMeDeps,
@@ -121,11 +122,27 @@ export function createProductionOwnerLoginDeps(env: Env): OwnerLoginDeps {
   };
 }
 
+type ChangePasswordHintExtra =
+  Partial<Pick<OwnerChangePasswordSuccessData, 'migrated_from_legacy' | 'username_changed_to'>> & {
+    passwordChanged?: boolean;
+  };
+
 /** M10-3 / M10-5c / M11-6：改密成功 re-wrap 提示（adapter 查库，核心不碰 Env） */
 async function buildChangePasswordRewrapHints(
   env: Env,
-  extra: Record<string, unknown> = {},
-) {
+  extra: ChangePasswordHintExtra = {},
+): Promise<OwnerChangePasswordSuccessData> {
+  const { passwordChanged = true, ...extraFields } = extra;
+  // 只改登录名时密码与 KEK 都未变：跳过三次 D1 计数，直接返回无需重包
+  if (!passwordChanged) {
+    return {
+      rotated_at: new Date().toISOString(),
+      requires_dm_key_rewrap: false,
+      requires_notes_key_rewrap: false,
+      requires_group_key_rewrap: false,
+      ...extraFields,
+    };
+  }
   const [dmRow, notesRow, groupRow] = await Promise.all([
     env.MESSAGING_DB.prepare(
       `SELECT
@@ -147,7 +164,7 @@ async function buildChangePasswordRewrapHints(
     requires_dm_key_rewrap: (dmRow?.dm_n ?? 0) > 0,
     requires_notes_key_rewrap: (notesRow?.notes_n ?? 0) > 0,
     requires_group_key_rewrap: (groupRow?.group_n ?? 0) > 0,
-    ...extra,
+    ...extraFields,
   };
 }
 
@@ -190,6 +207,18 @@ export function createProductionOwnerChangePasswordDeps(env: Env): OwnerChangePa
              VALUES (?, ?, 'PBKDF2-SHA256', ?, ?)`,
           ).bind(toUsername, verifier, iterations, saltHex),
         ]);
+      },
+      async renameUsername({ fromUsername, toUsername }) {
+        // 只改登录名：password_hash / algo / iterations / salt 原样保留
+        await identityDb
+          .prepare(
+            `UPDATE owner_credentials
+                SET username = ?,
+                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+              WHERE username = ?`,
+          )
+          .bind(toUsername, fromUsername)
+          .run();
       },
       async usernameExists(username) {
         const row = await loadOwnerCredential(identityDb, username);

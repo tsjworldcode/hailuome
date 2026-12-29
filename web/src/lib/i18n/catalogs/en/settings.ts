@@ -53,7 +53,7 @@ export default {
   settingsAccountCollapse: 'Collapse',
   settingsAccountExpand: 'Expand',
   settingsAccountFirstTitle: 'Initial setup (required)',
-  settingsAccountTitle: 'Change username and password',
+  settingsAccountTitle: 'Change login username and password',
   settingsAvatarAlt: 'Avatar preview',
   settingsAvatarChoose: 'Choose avatar',
   settingsAvatarClear: 'Clear avatar',
@@ -69,9 +69,14 @@ export default {
   settingsBioTooLong: 'Bio must be at most 280 characters',
   settingsBirthDate: 'Birth date',
   settingsChangePwdFailed: 'Failed to change password. Please try again later',
-  settingsChangePwdFillBoth: 'Enter both old and new passwords',
+  settingsChangePwdFillBoth: 'Enter your current login password (old password) and new password',
   settingsChangePwdMismatch: 'New passwords do not match',
   settingsChangePwdNeedUsername: 'First setup requires a new username',
+  settingsChangePwdNeedNewPassword: 'First setup or credential migration requires a new password',
+  settingsChangePwdNeedOld: 'Enter your current login password (old password) first',
+  settingsChangePwdAtLeastOne: 'Fill at least one: a new username or a new password',
+  settingsAccountSingleChangeHint:
+    'You can change either one alone: leave the new password blank to change only the username, or leave the username blank to change only the password. Your current login password is required in both cases.',
   settingsChangePwdNoAdmin: 'Cannot keep the default username admin; choose another',
   settingsChangePwdSameAsOld: 'New password cannot match the old password',
   settingsChangePwdUsernameInvalid: 'Username allows only 1–64 letters, digits, _, or -',
@@ -163,12 +168,14 @@ export default {
   settingsVaultRebuildCancel: 'Cancel',
   settingsVaultOuterRebuildDone: 'Vault rebuilt; old encrypted records (if any) cannot be recovered. You may sign out and sign in again.',
   settingsVaultOuterRebuildFailed: 'Vault repair failed. Please try again later.',
-  // OWNER-RENAME: change login name together with password
+  // OWNER-RENAME / OWNER-SINGLE-CHANGE: change together or one at a time
   settingsLoginUsernameLabel: 'Username (optional)',
   settingsLoginUsernameHint:
-    'Leave blank to keep it. Current username: {username}. If you change it, you will be signed in again with the new username.',
+    'Leave blank to change only the password. Current username: {username}. To change only the username, leave the new password blank; you will be signed in again with the new username.',
   settingsUsernameReloginNeeded:
     'Username changed to {username}; automatic re-login failed. Sign out and sign in with the new username.',
+  settingsUsernameChanged:
+    'Login username updated to "{username}". Password unchanged. Use the new username to sign in from now on.',
   // OWNER-OLD-PWD: "old password" here is the password you currently sign in with, not the deploy-card default
   settingsOldPasswordIncorrect:
     'Old password is incorrect. Enter the password you currently sign in with; the deploy-card admin only works on first deploy.',
@@ -502,7 +509,7 @@ export default {
   settingsRememberTokenOn: 'Remember browsing token enabled: posts stay readable after closing the browser (do not enable on shared devices)',
   settingsSaveEndpointFirst: 'Save the node API endpoint first',
   settingsSaveFirstAccount: 'Save new username and password',
-  settingsSavePassword: 'Update username and password',
+  settingsSavePassword: 'Update login username and password',
   settingsSaving: 'Saving…',
   settingsSessionExpired: 'Session expired. Please log in again',
   settingsUrlChangeDescription: 'Migrate the public Worker B URL (node_url) registered at the registry to a new HTTPS domain. Only the primary registry is updated; backups are separate. Keep the old domain route for about 14 days after changing.',

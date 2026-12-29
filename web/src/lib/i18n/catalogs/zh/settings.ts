@@ -53,7 +53,7 @@ export default {
   settingsAccountCollapse: '收起',
   settingsAccountExpand: '展开',
   settingsAccountFirstTitle: '首次设置（必做）',
-  settingsAccountTitle: '修改用户名密码',
+  settingsAccountTitle: '修改登录用户名和密码',
   settingsAvatarAlt: '头像预览',
   settingsAvatarChoose: '选择头像',
   settingsAvatarClear: '清除头像',
@@ -69,9 +69,14 @@ export default {
   settingsBioTooLong: '简介不能超过 280 个字符',
   settingsBirthDate: '出生日期',
   settingsChangePwdFailed: '修改密码失败，请稍后再试',
-  settingsChangePwdFillBoth: '请填写旧密码与新密码',
+  settingsChangePwdFillBoth: '请填写当前登录密码（旧密码）与新密码',
   settingsChangePwdMismatch: '两次输入的新密码不一致',
   settingsChangePwdNeedUsername: '首次设置须填写新用户名',
+  settingsChangePwdNeedNewPassword: '首次设置或迁移凭证须填写新密码',
+  settingsChangePwdNeedOld: '请先填写当前登录密码（旧密码）',
+  settingsChangePwdAtLeastOne: '请至少填写一项：新用户名或新密码（只改哪项就填哪项）',
+  settingsAccountSingleChangeHint:
+    '支持单独修改：只改用户名时留空新密码；只改密码时留空用户名。修改任一项都需填写当前登录密码。',
   settingsChangePwdNoAdmin: '不能使用默认用户名 admin，请另设用户名',
   settingsChangePwdSameAsOld: '新密码不能与旧密码相同',
   settingsChangePwdUsernameInvalid: '用户名仅允许 1-64 个字母/数字/_/-',
@@ -163,11 +168,14 @@ export default {
   settingsVaultRebuildCancel: '取消',
   settingsVaultOuterRebuildDone: '保险箱已重建；旧加密记录（如有）无法恢复。可安全退出后重新登录。',
   settingsVaultOuterRebuildFailed: '修复保险箱失败，请稍后重试',
-  // OWNER-RENAME：登录名与密码一起改
+  // OWNER-RENAME / OWNER-SINGLE-CHANGE：登录名与密码可一起改，也可只改其中一项
   settingsLoginUsernameLabel: '用户名（可选）',
-  settingsLoginUsernameHint: '留空则不改；当前用户名：{username}。改名后会立即用新用户名重新登录。',
+  settingsLoginUsernameHint:
+    '留空则只改密码；当前用户名：{username}。只改用户名时请留空新密码，改完会立即用新用户名重新登录。',
   settingsUsernameReloginNeeded:
     '用户名已改为 {username}；自动重新登录未成功，请退出后用新用户名登录。',
+  settingsUsernameChanged:
+    '登录用户名已更新为「{username}」，密码未变更。之后请用新用户名登录。',
   // OWNER-OLD-PWD：改密表单里「旧密码」= 当前登录用的密码，不是部署卡片的默认密码
   settingsOldPasswordIncorrect:
     '旧密码不正确。这里要填你当前登录用的密码；部署卡片上的 admin 只对首次部署有效。',
@@ -499,7 +507,7 @@ export default {
   settingsRememberTokenOn: '已开启「记住浏览令牌」：关闭浏览器后仍可读帖（公共设备请勿开启）',
   settingsSaveEndpointFirst: '请先保存节点 API 入口',
   settingsSaveFirstAccount: '保存新用户名与密码',
-  settingsSavePassword: '修改用户名密码',
+  settingsSavePassword: '修改登录用户名和密码',
   settingsSaving: '保存中…',
   settingsSessionExpired: '登录已失效，请重新登录',
   settingsUrlChangeDescription: '将注册中心登记的公开 Worker B 地址（node_url）迁移到新 HTTPS 域名。仅更新主注册中心；备用中心需单独处理。换域后须保留约 14 天旧域名路由。',

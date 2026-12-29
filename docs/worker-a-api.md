@@ -528,13 +528,16 @@ TOTP 管理接口均需站主 JWT。启用、禁用、刷新恢复码还必须�
 {
   "old_password_hash": "v1:PBKDF2:...",
   "new_password_hash": "v1:PBKDF2:...",
-  "new_username": "<新登录用户名：首次必填；普通改密可选（留空不改），不可为 admin>"
+  "new_username": "<新登录用户名：首次必填；普通场景可选（留空不改），不可为 admin>"
 }
 ```
 
-- `new_password_hash` 须含**新随机 salt**（浏览器 `hashPassword` 生成）。
-- `new_username`（OWNER-RENAME）：首次强制设置**必填**；普通改密**可选**（留空 = 不改登录名，填了且与当前不同则改名）。合法性与首次一致：`^[A-Za-z0-9_-]{1,64}$`、不可为 `admin`、不得与已有用户名重复；改名时 TOTP 绑定同步迁移。
-- 改名成功后当前 JWT 的 `oun` 已过期：浏览器应用新用户名 + 新密码**静默重新登录**；自动重登失败时提示站主退出后用新登录名登录。
+- `old_password_hash`（正式路径**必填**）：无论只改用户名还是只改密码，都必须先用当前登录密码派生 proof 证明身份。
+- **OWNER-SINGLE-CHANGE 单独修改**：正式路径允许 `new_password_hash` 留空只改登录用户名（保留原 `password_hash` / `iterations` / `salt` 不变，TOTP 绑定同步迁移），或 `new_username` 留空只改密码；二者不能同时留空（400 `AUTH_INVALID`）。首次强制设置（`must_change_credentials`）仍要求新用户名 + 新密码同时填写。
+- `new_password_hash` 非空时须含**新随机 salt**（浏览器 `hashPassword` 生成）；只改用户名时不解析也不校验该字段。
+- `new_username`（OWNER-RENAME）：首次强制设置**必填**；普通场景**可选**（留空 = 不改登录名，填了且与当前不同则改名）。合法性与首次一致：`^[A-Za-z0-9_-]{1,64}$`、不可为 `admin`、不得与已有用户名重复；改名时 TOTP 绑定同步迁移。
+- 改名成功后当前 JWT 的 `oun` 已过期：浏览器用新用户名 + 当前有效密码（只改名用旧密码，同时改密用新密码）**静默重新登录**；自动重登失败时提示站主退出后用新登录名登录。
+- 只改用户名（未改密码）属于非改密操作：响应 `requires_dm_key_rewrap` / `requires_notes_key_rewrap` / `requires_group_key_rewrap` 均为 `false`，浏览器不需要重包保险箱 / 私信 / 群聊 / 笔记密钥（也不执行改密 preflight）。
 - 新密码强度由**浏览器** `checkPasswordStrength` 前置校验（≥ 8 字符 + 字母 + 数字；不强制符号）；Worker 正式路径仅校验 hash 格式（`validatePasswordHashFormat`），兼容明文路径仍走服务端 `checkPasswordStrength`。
 
 **请求体（兼容迁移路径）**：
@@ -566,7 +569,7 @@ TOTP 管理接口均需站主 JWT。启用、禁用、刷新恢复码还必须�
 
 `requires_group_key_rewrap`：当 D1 存在 `group_wrapped_keys` 时为 `true`，前端须用旧 `password_hash` 解包再以新 hash 重包；漏做会导致发群消息失败。
 
-`username_changed_to` 仅在本次请求同时更换了 `owner_credentials.username` 时返回。
+`username_changed_to` 仅在本次请求更换了 `owner_credentials.username` 时返回（只改用户名或同时改用户名与密码都会返回）。只改用户名时三个 `requires_*_key_rewrap` 均为 `false`。
 
 **响应（兼容迁移路径，首次将 JWT_SECRET 换为 PBKDF2 hash）**：
 ```json

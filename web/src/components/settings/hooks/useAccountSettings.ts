@@ -9,6 +9,7 @@ import {
 import { createWorkerAClient } from '../../../lib/workerA';
 import {
   buildChangePasswordHashes,
+  buildCurrentPasswordHash,
   buildNewPasswordHashForMigration,
 } from '../../../lib/ownerPassword';
 import { ApiError, getErrorMessage } from '../../../lib/errors';
@@ -238,16 +239,28 @@ export async function handleChangePassword(e: Event): Promise<void> {
   const confirmPassword = newPwdConfirmInput.value;
   const newUsername = newUsernameInput.value.trim();
 
-  if (!oldPassword || !newPassword) {
-    setStatus('error', t('settingsChangePwdFillBoth'));
+  // OWNER-SINGLE-CHANGE：旧密码必填；新用户名与新密码可分别单独修改，但至少填一项
+  const hasNewUsername = Boolean(newUsername);
+  const hasNewPassword = Boolean(newPassword);
+  if (!oldPassword) {
+    setStatus('error', t('settingsChangePwdNeedOld'));
     return;
   }
-  if (mustChangeCredentials.value && !newUsername) {
+  if (!hasNewUsername && !hasNewPassword) {
+    setStatus('error', t('settingsChangePwdAtLeastOne'));
+    return;
+  }
+  if (mustChangeCredentials.value && !hasNewUsername) {
     setStatus('error', t('settingsChangePwdNeedUsername'));
     return;
   }
+  // 首次强制设置 / 老 secret 迁移必须同时设置新密码
+  if ((mustChangeCredentials.value || legacyMode.value) && !hasNewPassword) {
+    setStatus('error', t('settingsChangePwdNeedNewPassword'));
+    return;
+  }
   // OWNER-RENAME：普通改密也可选填登录名；留空不改，填了必须合法且不能回退到默认 admin
-  if (newUsername) {
+  if (hasNewUsername) {
     if (newUsername === 'admin') {
       setStatus('error', t('settingsChangePwdNoAdmin'));
       return;
@@ -257,17 +270,23 @@ export async function handleChangePassword(e: Event): Promise<void> {
       return;
     }
   }
-  if (newPassword !== confirmPassword) {
+  if (hasNewPassword) {
+    if (newPassword !== confirmPassword) {
+      setStatus('error', t('settingsChangePwdMismatch'));
+      return;
+    }
+    if (oldPassword === newPassword) {
+      setStatus('error', t('settingsChangePwdSameAsOld'));
+      return;
+    }
+    const strength = checkPasswordStrengthClient(newPassword);
+    if (!strength.ok) {
+      setStatus('error', t('settingsChangePwdWeak', undefined, { reason: strength.reason }));
+      return;
+    }
+  } else if (confirmPassword) {
+    // 只改用户名时不应填「再次输入新密码」
     setStatus('error', t('settingsChangePwdMismatch'));
-    return;
-  }
-  if (oldPassword === newPassword) {
-    setStatus('error', t('settingsChangePwdSameAsOld'));
-    return;
-  }
-  const strength = checkPasswordStrengthClient(newPassword);
-  if (!strength.ok) {
-    setStatus('error', t('settingsChangePwdWeak', undefined, { reason: strength.reason }));
     return;
   }
 
@@ -292,44 +311,57 @@ export async function handleChangePassword(e: Event): Promise<void> {
         setStatus('error', t('settingsSessionExpired'));
         return;
       }
-      const { oldPasswordHash, newPasswordHash } = await buildChangePasswordHashes(
-        baseUrl,
-        jwt,
-        oldPassword,
-        newPassword,
-      );
-      oldPasswordHashForVault = oldPasswordHash;
-      newPasswordHashForVault = newPasswordHash;
-      // P0 改密门禁：先确保旧 password 包裹已迁到 vault 且外层可重包；
-      // 任一未满足都必须在 client.changePassword 之前阻断，避免改完密码旧聊天记录解不开。
-      const preflight = await preflightPasswordChange(client, oldPasswordHash);
-      if (preflight !== 'ok') {
-        setStatus(
-          'error',
-          t(
-            preflight === 'legacy_blocked'
-              ? 'settingsChangePwdLegacyBlocked'
-              : preflight === 'vault_locked'
-                ? 'settingsChangePwdVaultLocked'
-                : 'settingsChangePwdPreflightFailed',
-          ),
+      if (hasNewPassword) {
+        const { oldPasswordHash, newPasswordHash } = await buildChangePasswordHashes(
+          baseUrl,
+          jwt,
+          oldPassword,
+          newPassword,
         );
-        return;
+        oldPasswordHashForVault = oldPasswordHash;
+        newPasswordHashForVault = newPasswordHash;
+        // P0 改密门禁：先确保旧 password 包裹已迁到 vault 且外层可重包；
+        // 任一未满足都必须在 client.changePassword 之前阻断，避免改完密码旧聊天记录解不开。
+        const preflight = await preflightPasswordChange(client, oldPasswordHash);
+        if (preflight !== 'ok') {
+          setStatus(
+            'error',
+            t(
+              preflight === 'legacy_blocked'
+                ? 'settingsChangePwdLegacyBlocked'
+                : preflight === 'vault_locked'
+                  ? 'settingsChangePwdVaultLocked'
+                  : 'settingsChangePwdPreflightFailed',
+            ),
+          );
+          return;
+        }
+        res = await client.changePassword({
+          oldPasswordHash,
+          newPasswordHash,
+          ...(newUsername ? { newUsername } : {}),
+        });
+      } else {
+        // OWNER-SINGLE-CHANGE：只改登录用户名 —— 只派生当前密码 proof 验证身份，
+        // 不改密码、不碰保险箱外层（密码 hash / KEK 均保持不变）。
+        const oldPasswordHash = await buildCurrentPasswordHash(baseUrl, jwt, oldPassword);
+        res = await client.changePassword({
+          oldPasswordHash,
+          newUsername,
+        });
       }
-      res = await client.changePassword({
-        oldPasswordHash,
-        newPasswordHash,
-        ...(newUsername ? { newUsername } : {}),
-      });
     }
 
     let successMsg = res.username_changed_to
-      ? t('settingsPasswordChangedWithUsername', undefined, { username: res.username_changed_to })
+      ? hasNewPassword
+        ? t('settingsPasswordChangedWithUsername', undefined, { username: res.username_changed_to })
+        : t('settingsUsernameChanged', undefined, { username: res.username_changed_to })
       : res.migrated_from_legacy
         ? t('settingsPasswordMigrated')
         : t('settingsPasswordChanged');
 
-    // OWNER-RENAME：改了登录名 → 旧 JWT 的 oun 已过期，立即用新用户名 + 新密码静默重登。
+    // OWNER-RENAME：改了登录名 → 旧 JWT 的 oun 已过期，立即用新用户名 + 当前有效密码静默重登。
+    // 只改用户名时密码仍是旧密码；同时改密码时用新密码。
     // skipVaultBootstrap：此刻保险箱外层仍用旧密码包裹，不能让 loginOwner 在这里自动重建
     // （会换掉 vault 主密钥，旧私信/群密钥永久解不开）；外层重包由下方改密流程完成后再用新密码恢复。
     if (res.username_changed_to) {
@@ -337,7 +369,7 @@ export async function handleChangePassword(e: Event): Promise<void> {
       try {
         await loginOwner({
           username: res.username_changed_to,
-          password: newPassword,
+          password: hasNewPassword ? newPassword : oldPassword,
           skipVaultBootstrap: true,
         });
         relogged = true;

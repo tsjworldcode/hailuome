@@ -122,7 +122,9 @@ export type OwnerChangePasswordCommand = {
   /** @deprecated 迁移路径明文新密码强度校验 */
   newPassword?: string;
   oldPasswordHash?: string;
+  /** 留空 = 只改登录用户名（不改密码）；首次强制设置/老 secret 迁移仍必填 */
   newPasswordHash?: string;
+  /** 留空 = 只改密码（不改登录名）；首次强制设置仍必填 */
   newUsername?: string;
 };
 
@@ -167,6 +169,11 @@ export type OwnerChangePasswordDeps = {
       iterations: number;
       saltHex: string;
     }): Promise<void>;
+    /** 只改登录名：保留原 password_hash / iterations / salt 不变 */
+    renameUsername(input: {
+      fromUsername: string;
+      toUsername: string;
+    }): Promise<void>;
     usernameExists(username: string): Promise<boolean>;
   };
   mustChangeRepo: {
@@ -193,7 +200,10 @@ export type OwnerChangePasswordDeps = {
   };
   rewrapHints: {
     buildSuccessData(
-      extra?: Partial<Pick<OwnerChangePasswordSuccessData, 'migrated_from_legacy' | 'username_changed_to'>>,
+      extra?: Partial<Pick<OwnerChangePasswordSuccessData, 'migrated_from_legacy' | 'username_changed_to'>> & {
+        /** false = 本次只改登录名、未改密码，无需任何 re-wrap 提示 */
+        passwordChanged?: boolean;
+      },
     ): Promise<OwnerChangePasswordSuccessData>;
   };
   usernameRules: {

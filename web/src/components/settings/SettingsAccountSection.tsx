@@ -104,6 +104,11 @@ export function SettingsAccountSection(): VNode | null {
           })()}
           {(showChangePassword.value || mustChangeCredentials.value) && (
             <form class="mt-3 space-y-2" onSubmit={handleChangePassword}>
+              {!mustChangeCredentials.value && (
+                <p class="rounded-md border border-sky-200 bg-sky-50/60 px-3 py-2 text-xs text-slate-600 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-zinc-300">
+                  {t('settingsAccountSingleChangeHint')}
+                </p>
+              )}
               <label class="block text-sm font-medium text-slate-700 dark:text-zinc-300" for="owner-new-username-input">
                 {mustChangeCredentials.value ? t('settingsNewUsername') : t('settingsLoginUsernameLabel')}
               </label>
