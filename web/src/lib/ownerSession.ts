@@ -28,7 +28,7 @@ import { purgeLegacyDmIdbStores } from './dmLocalDb';
 import { buildLoginPasswordHash } from './ownerPassword';
 import { createWorkerAClient, type OwnerProfile } from './workerA';
 import { hydrateDmWrappedIdentity, hydrateDmWrappedKeys } from './dmService';
-import { ensureVault, rebuildVaultOuter, VaultUnrecoverableError } from './ensureVault';
+import { ensureVault, VaultUnrecoverableError } from './ensureVault';
 import { setVaultUnlockFailed } from './vaultSession';
 import { migrateLegacyWrapsToVault } from './migrateLegacyWrapsToVault';
 import { OWNER_SESSION_WORKER_B_URL_KEY } from './deployEnv';
@@ -253,15 +253,10 @@ export async function loginOwner(input: LoginOwnerInput): Promise<OwnerSession> 
       await ensureVault(authed, passwordHash);
       setVaultUnlockFailed(false);
     } catch (err) {
-      // VAULT-REPAIR-AUTO：旧外层与当前凭证不匹配（重部署/凭证重播种换 salt）时，
-      // 旧外层已不可恢复；直接静默重建，站主无需理解或点击。失败才在设置页留一个重试入口。
+      // P0：旧外层打不开时绝不自动 rebuildVaultOuter（那会生成新 vault 主密钥并永久覆盖旧密钥）。
+      // 保留旧外层与历史密文，只标记解锁失败，由设置页提示用户显式确认后再走破坏性重建。
       if (err instanceof VaultUnrecoverableError) {
-        try {
-          await rebuildVaultOuter(authed, passwordHash);
-          setVaultUnlockFailed(false);
-        } catch {
-          setVaultUnlockFailed(true);
-        }
+        setVaultUnlockFailed(true);
       } else {
         // 网络/API 抖动：不重建（可能只是暂时读不到），保持静默
         setVaultUnlockFailed(false);

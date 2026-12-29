@@ -62,6 +62,107 @@ function isVaultKdf(kdf: unknown): boolean {
   return kdf === DM_WRAP_KDF_VAULT || kdf === GROUP_WRAP_KDF_VAULT || kdf === NOTES_WRAP_KDF_VAULT;
 }
 
+export interface LegacyWrapInspection {
+  readonly dmIdentity: boolean;
+  readonly dmKeys: number;
+  readonly groupKeys: number;
+  readonly notes: boolean;
+  /** 网络/解析异常导致无法确认是否仍有旧包裹；安全起见按需阻断改密 */
+  readonly uninspectable: boolean;
+  readonly total: number;
+}
+
+export function legacyWrapInspectionBlocksChange(inspection: LegacyWrapInspection): boolean {
+  return inspection.uninspectable || inspection.total > 0;
+}
+
+/**
+ * 只读检查当前账号是否还有非 vault 的旧业务包裹（不需要解开密码，也不修改任何数据）。
+ * 改密门禁先跑 inspect → 有旧包裹才尝试 migrate → 再 inspect，避免改密后旧材料丢失。
+ */
+export async function inspectLegacyWraps(client: WorkerAClient): Promise<LegacyWrapInspection> {
+  let uninspectable = false;
+  let dmIdentity = false;
+  let dmKeys = 0;
+  let groupKeys = 0;
+  let notes = false;
+
+  try {
+    const remote = await client.getDmWrappedIdentity();
+    if (remote) {
+      try {
+        const wrapped = JSON.parse(remote.wrapped_identity_json) as DmWrappedIdentityJson;
+        if (!isVaultKdf(wrapped.kdf)) dmIdentity = true;
+      } catch {
+        uninspectable = true;
+      }
+    }
+  } catch {
+    uninspectable = true;
+  }
+
+  try {
+    const { items } = await client.listDmWrappedKeys();
+    for (const item of items) {
+      try {
+        const wrapped = JSON.parse(item.wrapped_key_json) as DmWrappedKeyJson;
+        if (!isVaultKdf(wrapped.kdf)) dmKeys += 1;
+      } catch {
+        uninspectable = true;
+      }
+    }
+  } catch {
+    uninspectable = true;
+  }
+
+  try {
+    const groups = await listGroups(client);
+    for (const g of groups) {
+      if (g.key_state !== 'active') continue;
+      try {
+        const { items } = await client.listGroupWrappedKeys(g.group_id, g.epoch);
+        for (const item of items) {
+          try {
+            const wrapped = JSON.parse(item.wrapped_key_json) as GroupWrappedKeyJson;
+            // REKEY-2 的 v2 是成员 DH 密封，不属于 password→vault 迁移对象。
+            if (isGroupWrappedKeyV2(wrapped)) continue;
+            if (!isVaultKdf(wrapped.kdf)) groupKeys += 1;
+          } catch {
+            uninspectable = true;
+          }
+        }
+      } catch {
+        uninspectable = true;
+      }
+    }
+  } catch {
+    uninspectable = true;
+  }
+
+  try {
+    const remote = await client.getPrivateNotesWrappedKey();
+    if (remote.enabled && remote.wrapped_key_json) {
+      try {
+        const wrapped = JSON.parse(remote.wrapped_key_json) as PrivateNotesWrappedKeyJson;
+        if (!isVaultKdf(wrapped.kdf)) notes = true;
+      } catch {
+        uninspectable = true;
+      }
+    }
+  } catch {
+    uninspectable = true;
+  }
+
+  return {
+    dmIdentity,
+    dmKeys,
+    groupKeys,
+    notes,
+    uninspectable,
+    total: (dmIdentity ? 1 : 0) + dmKeys + groupKeys + (notes ? 1 : 0),
+  };
+}
+
 async function unwrapWithMaterials<T>(
   materials: readonly string[],
   tryOne: (material: string) => Promise<T>,

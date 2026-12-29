@@ -76,6 +76,14 @@ export default {
   settingsChangePwdSameAsOld: '新密码不能与旧密码相同',
   settingsChangePwdUsernameInvalid: '用户名仅允许 1-64 个字母/数字/_/-',
   settingsChangePwdWeak: '新密码强度不足：{reason}',
+  settingsChangePwdNoImpactHint:
+    '修改密码只重新包裹保险箱外层，不会更换私信、群聊、笔记的密钥，历史记录仍可解密。',
+  settingsChangePwdLegacyBlocked:
+    '还有旧密钥包裹未迁移到保险箱，已停止改密以保护历史私信/群聊/笔记。请保持当前密码，重新登录后再试。',
+  settingsChangePwdVaultLocked:
+    '保险箱尚未打开，已停止改密以保护历史加密数据。请先解决保险箱解锁问题（不要重置凭证），再修改密码。',
+  settingsChangePwdPreflightFailed:
+    '无法确认旧密钥迁移状态，已停止改密以保护历史数据。请检查网络后重试。',
   settingsConfirmPassword: '再次输入新密码',
   settingsContactEmail: '公开联系邮箱',
   settingsContactEmailHint: '可选。填写后会在个人主页显示给访问者。',
@@ -142,13 +150,18 @@ export default {
   settingsVaultOuterRewrapFailed: '密码已更新，但保险箱外层更新失败。请勿退出登录；点「重试更新保险箱」后再退出。',
   settingsVaultOuterRewrapMissingMaterial: '密码已更新，但保险箱外层未能更新（缺少旧密钥材料）。请勿退出登录，保持本页并点「重试更新保险箱」。',
   settingsVaultOuterRewrapRetry: '重试更新保险箱',
-  // VAULT-REPAIR-AUTO：解不开的旧外层由程序静默重建；只有自动修复失败才提示
+  // P0：旧外层解不开时保留旧密文，不自动重建；手动重建必须二次确认
   settingsVaultUnlockFailed:
-    '保险箱没能自动重建（网络或服务暂时不可用）。点「重试修复保险箱」即可；不影响登录与发帖。',
+    '当前密码打不开旧保险箱；旧加密聊天记录仍保留，请先尝试用原密码/原设备恢复，不要直接重置凭证。确认不再需要旧记录时才可重建保险箱。',
   settingsVaultRepairAutoFailed:
-    '密码已更新，但保险箱没能自动重建（网络或服务暂时不可用）。请保持登录，点「重试修复保险箱」。',
-  settingsVaultRepairRetry: '重试修复保险箱',
-  settingsVaultOuterRebuildDone: '保险箱已重建，可安全退出后重新登录。',
+    '密码已更新，但旧保险箱外层未能解开；旧聊天记录仍保留，请勿退出登录。确认不再需要旧加密记录后，可手动重建保险箱。',
+  settingsVaultRepairRetry: '重建保险箱',
+  settingsVaultRebuildConfirmTitle: '确认重建保险箱？',
+  settingsVaultRebuildConfirmBody:
+    '重建会生成新的保险箱主密钥，旧私信、群聊、笔记的加密记录将无法再解密。此操作不可撤销，请确认已备份或不再需要旧记录。',
+  settingsVaultRebuildConfirmLabel: '确认重建',
+  settingsVaultRebuildCancel: '取消',
+  settingsVaultOuterRebuildDone: '保险箱已重建；旧加密记录（如有）无法恢复。可安全退出后重新登录。',
   settingsVaultOuterRebuildFailed: '修复保险箱失败，请稍后重试',
   // OWNER-RENAME：登录名与密码一起改
   settingsLoginUsernameLabel: '用户名（可选）',

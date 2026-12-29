@@ -10,6 +10,7 @@ import {
 } from '../../lib/settingsSectionStyles';
 import { SettingsSectionHeader } from './SettingsSectionHeader';
 import { PasswordField } from '../PasswordField';
+import { ConfirmDialog } from '../ConfirmDialog';
 import {
   loggedInHandle,
   legacyMode,
@@ -29,9 +30,12 @@ import {
   vaultOuterRetryBusy,
   vaultOuterUnopenable,
   vaultOuterRebuildBusy,
+  vaultRebuildConfirmOpen,
   handleChangePassword,
   handleRetryVaultOuterRewrap,
-  handleRebuildVaultOuter,
+  openVaultRebuildConfirm,
+  cancelVaultRebuildConfirm,
+  confirmVaultRebuildOuter,
   currentLoginUsername,
 } from './hooks/useAccountSettings';
 import { vaultUnlockFailed } from '../../lib/vaultSession';
@@ -70,7 +74,7 @@ export function SettingsAccountSection(): VNode | null {
               {t('settingsLegacyWarning')}
             </p>
           )}
-          {/* VAULT-REPAIR-AUTO：保险箱已自动重建；只有自动修复失败才在这里给一次重试 */}
+          {/* P0：保险箱解不开时保留旧密文，不自动重建；重建必须走 ConfirmDialog 二次确认 */}
           {(vaultOuterRetryPending.value || vaultUnlockFailed.value) && (() => {
             const needsRebuild = vaultOuterUnopenable.value || vaultUnlockFailed.value;
             const message = vaultOuterRetryPending.value
@@ -79,7 +83,6 @@ export function SettingsAccountSection(): VNode | null {
                 : t('settingsVaultOuterRewrapFailed')
               : t('settingsVaultUnlockFailed');
             const busy = needsRebuild ? vaultOuterRebuildBusy.value : vaultOuterRetryBusy.value;
-            const onClick = needsRebuild ? handleRebuildVaultOuter : handleRetryVaultOuterRewrap;
             return (
               <div class="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
                 <p>{message}</p>
@@ -87,7 +90,10 @@ export function SettingsAccountSection(): VNode | null {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => { void onClick(); }}
+                    onClick={() => {
+                      if (needsRebuild) openVaultRebuildConfirm();
+                      else void handleRetryVaultOuterRewrap();
+                    }}
                     class={SETTINGS_PRIMARY_BTN_CLASS}
                   >
                     {busy ? t('settingsSaving') : t('settingsVaultRepairRetry')}
@@ -149,6 +155,9 @@ export function SettingsAccountSection(): VNode | null {
                 onToggle={() => { newPwdVisible.value = !newPwdVisible.value; }}
               />
               <p class="mt-1 text-xs text-slate-500 dark:text-zinc-500">{t('settingsNewPasswordHint')}</p>
+              <p class="mt-1 text-xs text-slate-500 dark:text-zinc-500">
+                {t('settingsChangePwdNoImpactHint')}
+              </p>
               <label class="block text-sm font-medium text-slate-700 dark:text-zinc-300" for="owner-new-pwd-confirm-input">{t('settingsConfirmPassword')}</label>
               <PasswordField
                 id="owner-new-pwd-confirm-input"
@@ -170,6 +179,18 @@ export function SettingsAccountSection(): VNode | null {
             </form>
           )}
         </section>
+        <ConfirmDialog
+          open={vaultRebuildConfirmOpen.value}
+          pending={vaultOuterRebuildBusy.value}
+          title={t('settingsVaultRebuildConfirmTitle')}
+          body={t('settingsVaultRebuildConfirmBody')}
+          confirmLabel={t('settingsVaultRebuildConfirmLabel')}
+          cancelLabel={t('settingsVaultRebuildCancel')}
+          confirmPendingLabel={t('settingsSaving')}
+          confirmClassName="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700 disabled:cursor-wait disabled:opacity-70"
+          onCancel={cancelVaultRebuildConfirm}
+          onConfirm={() => { void confirmVaultRebuildOuter(); }}
+        />
     </>
   );
 }

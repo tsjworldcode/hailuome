@@ -76,6 +76,14 @@ export default {
   settingsChangePwdSameAsOld: 'New password cannot match the old password',
   settingsChangePwdUsernameInvalid: 'Username allows only 1–64 letters, digits, _, or -',
   settingsChangePwdWeak: 'New password is too weak: {reason}',
+  settingsChangePwdNoImpactHint:
+    'Changing the password only re-wraps the vault outer layer; DM, group and notes keys stay unchanged and old history remains decryptable.',
+  settingsChangePwdLegacyBlocked:
+    'Some legacy key wraps have not migrated into the vault yet. Password change was stopped to protect old DM/group/notes history. Keep your current password, sign in again, and retry.',
+  settingsChangePwdVaultLocked:
+    'The vault is not unlocked. Password change was stopped to protect old encrypted data. Resolve vault unlock first (do not reset credentials), then change the password.',
+  settingsChangePwdPreflightFailed:
+    'Could not verify legacy key migration status. Password change was stopped to protect old data. Check the network and retry.',
   settingsConfirmPassword: 'Enter new password again',
   settingsContactEmail: 'Public contact email',
   settingsContactEmailHint: 'Optional. If filled, it appears on your profile.',
@@ -142,13 +150,18 @@ export default {
   settingsVaultOuterRewrapFailed: 'Password updated, but vault outer wrap failed. Do not log out; tap Retry vault wrap before leaving.',
   settingsVaultOuterRewrapMissingMaterial: 'Password updated, but vault outer wrap could not run (missing old key material). Do not log out; stay on this page and tap Retry vault wrap.',
   settingsVaultOuterRewrapRetry: 'Retry vault wrap',
-  // VAULT-REPAIR-AUTO: the app silently rebuilds an unreadable vault; only auto-repair failure surfaces
+  // P0: keep old ciphertext if vault cannot be opened; never auto-rebuild, require explicit confirmation
   settingsVaultUnlockFailed:
-    'The vault could not be rebuilt automatically (network or service temporarily unavailable). Tap Retry vault repair; sign-in and posting are unaffected.',
+    'The current password cannot open the old vault. Old encrypted history is preserved; try the old password/device first and do not reset credentials. Rebuild the vault only if you no longer need old records.',
   settingsVaultRepairAutoFailed:
-    'Password updated, but the vault could not be rebuilt automatically (network or service temporarily unavailable). Stay signed in and tap Retry vault repair.',
-  settingsVaultRepairRetry: 'Retry vault repair',
-  settingsVaultOuterRebuildDone: 'Vault rebuilt. It is safe to log out and sign in again.',
+    'Password updated, but the old vault outer layer could not be opened. Old encrypted history is preserved; do not log out. Rebuild the vault only after confirming old encrypted records are no longer needed.',
+  settingsVaultRepairRetry: 'Rebuild vault',
+  settingsVaultRebuildConfirmTitle: 'Rebuild the vault?',
+  settingsVaultRebuildConfirmBody:
+    'Rebuilding generates a new vault master key. Old encrypted DM, group and notes history will become permanently undecryptable. This cannot be undone; continue only if old records are no longer needed.',
+  settingsVaultRebuildConfirmLabel: 'Rebuild vault',
+  settingsVaultRebuildCancel: 'Cancel',
+  settingsVaultOuterRebuildDone: 'Vault rebuilt; old encrypted records (if any) cannot be recovered. You may sign out and sign in again.',
   settingsVaultOuterRebuildFailed: 'Vault repair failed. Please try again later.',
   // OWNER-RENAME: change login name together with password
   settingsLoginUsernameLabel: 'Username (optional)',

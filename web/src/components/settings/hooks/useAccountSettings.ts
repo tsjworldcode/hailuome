@@ -20,6 +20,7 @@ import {
 } from '../../../lib/ensureVault';
 import { setDmKekMaterial, getDmKekMaterial } from '../../../lib/dmSession';
 import { setVaultUnlockFailed } from '../../../lib/vaultSession';
+import { preflightPasswordChange } from '../../../lib/passwordChangeSafety';
 import { loginOwner } from '../../../lib/ownerSession';
 import { t } from '../../../lib/i18n';
 import { checkPasswordStrengthClient } from '../settingsUtils';
@@ -45,6 +46,8 @@ export const vaultOuterRetryPending = signal<boolean>(false);
 export const vaultOuterUnopenable = signal<boolean>(false);
 export const vaultOuterRetryBusy = signal<boolean>(false);
 export const vaultOuterRebuildBusy = signal<boolean>(false);
+/** P0：重建保险箱是破坏性操作，必须二次确认，不能由登录/改密自动触发 */
+export const vaultRebuildConfirmOpen = signal<boolean>(false);
 
 /** 改密成功后暂存，供外层重试（不落盘） */
 let pendingNewPasswordHash: string | undefined;
@@ -101,25 +104,10 @@ export function currentLoginUsername(): string {
   return getOwnerLoginUsername();
 }
 
-/**
- * VAULT-REPAIR-AUTO：旧外层已确定解不开时直接静默重建。
- * 不重建的情况：网络/401/500 等瞬时错误（可能只是暂时读不到，不能误毁）。
- */
-async function tryAutoRebuildVault(
-  client: ReturnType<typeof createWorkerAClient>,
-  material: string,
-): Promise<boolean> {
-  try {
-    await rebuildVaultOuter(client, material);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function finishChangePasswordSuccess(message: string): void {
   vaultOuterRetryPending.value = false;
   vaultOuterUnopenable.value = false;
+  vaultRebuildConfirmOpen.value = false;
   pendingNewPasswordHash = undefined;
   pendingOldPasswordHash = undefined;
   pendingSuccessMsg = '';
@@ -160,13 +148,12 @@ export async function handleRetryVaultOuterRewrap(): Promise<void> {
       return;
     }
     if (result === 'unopenable') {
-      // 旧外层解不开：重试无效，直接静默重建；失败才留一个重试入口
-      if (!(await tryAutoRebuildVault(client, newHash))) {
-        vaultOuterUnopenable.value = true;
-        setStatus('error', t('settingsVaultRepairAutoFailed'));
-        return;
-      }
-      setVaultUnlockFailed(false);
+      // P0：旧外层解不开时保留旧密文，不自动重建；等用户显式确认后再重建保险箱。
+      vaultOuterUnopenable.value = true;
+      pendingNewPasswordHash = newHash;
+      pendingSuccessMsg = pendingSuccessMsg || t('settingsPasswordChanged');
+      setStatus('error', t('settingsVaultRepairAutoFailed'));
+      return;
     }
     if (result === 'failed') {
       setStatus('error', t('settingsVaultOuterRewrapFailed'));
@@ -219,6 +206,20 @@ export async function handleRebuildVaultOuter(): Promise<void> {
   } finally {
     vaultOuterRebuildBusy.value = false;
   }
+}
+
+/** 打开破坏性重建保险箱的二次确认；不直接执行重建 */
+export function openVaultRebuildConfirm(): void {
+  vaultRebuildConfirmOpen.value = true;
+}
+
+export function cancelVaultRebuildConfirm(): void {
+  vaultRebuildConfirmOpen.value = false;
+}
+
+export async function confirmVaultRebuildOuter(): Promise<void> {
+  vaultRebuildConfirmOpen.value = false;
+  await handleRebuildVaultOuter();
 }
 
 export async function handleChangePassword(e: Event): Promise<void> {
@@ -299,6 +300,22 @@ export async function handleChangePassword(e: Event): Promise<void> {
       );
       oldPasswordHashForVault = oldPasswordHash;
       newPasswordHashForVault = newPasswordHash;
+      // P0 改密门禁：先确保旧 password 包裹已迁到 vault 且外层可重包；
+      // 任一未满足都必须在 client.changePassword 之前阻断，避免改完密码旧聊天记录解不开。
+      const preflight = await preflightPasswordChange(client, oldPasswordHash);
+      if (preflight !== 'ok') {
+        setStatus(
+          'error',
+          t(
+            preflight === 'legacy_blocked'
+              ? 'settingsChangePwdLegacyBlocked'
+              : preflight === 'vault_locked'
+                ? 'settingsChangePwdVaultLocked'
+                : 'settingsChangePwdPreflightFailed',
+          ),
+        );
+        return;
+      }
       res = await client.changePassword({
         oldPasswordHash,
         newPasswordHash,
@@ -379,18 +396,15 @@ export async function handleChangePassword(e: Event): Promise<void> {
         return;
       }
       if (vaultRewrap === 'unopenable') {
-        // VAULT-REPAIR-AUTO：旧外层已确定解不开（多为重部署后凭证重播种换了 salt），
-        // 静默重建，不让站主理解/点击；只有重建失败（网络/API）才退回重试入口。
-        if (!(await tryAutoRebuildVault(client, newPasswordHashForVault))) {
-          vaultOuterUnopenable.value = true;
-          pendingNewPasswordHash = newPasswordHashForVault;
-          pendingOldPasswordHash = oldPasswordHashForVault;
-          pendingSuccessMsg = successMsg;
-          vaultOuterRetryPending.value = true;
-          setStatus('error', t('settingsVaultRepairAutoFailed'));
-          return;
-        }
-        setVaultUnlockFailed(false);
+        // P0：旧外层解不开时绝不自动重建（会生成新 vault 主密钥覆盖旧数据保护）。
+        // 保留旧外层密文，提示用户显式确认后再走破坏性重建。
+        vaultOuterUnopenable.value = true;
+        pendingNewPasswordHash = newPasswordHashForVault;
+        pendingOldPasswordHash = oldPasswordHashForVault;
+        pendingSuccessMsg = successMsg;
+        vaultOuterRetryPending.value = true;
+        setStatus('error', t('settingsVaultRepairAutoFailed'));
+        return;
       }
       if (vaultRewrap === 'failed') {
         vaultOuterUnopenable.value = false;
