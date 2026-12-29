@@ -2211,7 +2211,7 @@ Worker A 使用节点 `ED25519_PRIVATE_KEY` 对 `<url_change_id>.<nonce>` 代为
 **请求**（multipart/form-data 或 JSON）：
 ```json
 {
-  "content": "帖子内容，最多 500 字符",
+  "content": "帖子内容，最多 1200 字符",
   "images": [],
   "videos": []
 }
@@ -2251,7 +2251,7 @@ Worker A 使用节点 `ED25519_PRIVATE_KEY` 对 `<url_change_id>.<nonce>` 代为
 - 同一帖同 URL 复用已有预览；同一 URL 7 天内跨帖复用缓存；编辑正文改了链接会重新抓取，删掉链接或删帖时清理预览记录。
 
 **错误码**：
-- `CONTENT_TOO_LONG`（400）：内容超过 500 字符
+- `CONTENT_TOO_LONG`（400）：内容超过 1200 字符
 - `VIDEO_LIMIT_EXCEEDED`（400）：视频超过 1 个
 - `VIDEO_KEY_INVALID`（400）：视频 key 非 R2/B2/Filebase 前缀（KV 视频被拒）
 - `MEDIA_CONFLICT`（400）：图片与视频同时提交
@@ -2717,11 +2717,11 @@ Filebase S3 兼容 endpoint 默认 `https://s3.filebase.io`；region 默认 `aut
 
 **请求**：
 ```json
-{ "content": "修改后的正文，最多 500 字符" }
+{ "content": "修改后的正文，最多 1200 字符" }
 ```
 
 **行为**：
-- 校验 `content` 非空且 ≤500 字符；只去掉末尾空白并统一换行为 LF，**保留行首缩进**（例如首行 6 个空格）；
+- 校验 `content` 非空且 ≤1200 字符；只去掉末尾空白并统一换行为 LF，**保留行首缩进**（例如首行 6 个空格）；
 - 用同一 `id` + 原 `created_at` + 新正文重新做 Ed25519 签名（远端 `verifyPost` 仍可通过）；
 - 更新 CONTENT_DB `posts.content` / `posts.sig`，置 dirty 并 `waitUntil` 刷新 `posts:latest` 与 `post:{id}` KV（Worker B 读层随之下发新正文）；
 - **LINK-PREVIEW-1**：按新正文重新解析链接预览（同 URL 复用已有记录，无链接 / 抓取失败清掉旧预览），响应 `data.link_preview` 同步返回；
@@ -2733,7 +2733,7 @@ Filebase S3 兼容 endpoint 默认 `https://s3.filebase.io`；region 默认 `aut
 **错误码**：
 - `INVALID_BODY`（400）：请求体不是 JSON
 - `CONTENT_REQUIRED`（400）：内容为空
-- `CONTENT_TOO_LONG`（400）：内容超过 500 字符
+- `CONTENT_TOO_LONG`（400）：内容超过 1200 字符
 - `POST_NOT_FOUND`（404）：帖子不存在或已删除
 - `POST_NOT_EDITABLE`（400）：转发内容不可修改
 - `POST_SIGN_FAILED`（500）：节点私钥无效
@@ -3352,6 +3352,10 @@ MSG-FIX-2：仅更新出件箱 `delivery_status`（`pending` | `sent` | `failed`
 **请求**：`{ "delivery_status": "sent" }`
 
 **错误码**：`DM_MESSAGE_NOT_FOUND`（404）、`DM_ENVELOPE_INVALID`（400）。
+
+### GET /api/dm/conversations/:conversationId [JWT]
+
+站主打开会话时，按会话 ID 查询本人收发的密文，按 `created_at DESC, message_id DESC` 混排。分页字段、错误及游标同收件箱，Web 每页请求 30 条。无匹配返回空页。只走站主网关，禁止记录会话标识或正文。原收发箱继续用于同步和备份。
 
 ### GET /api/dm/inbox `[JWT]`
 
@@ -5244,7 +5248,7 @@ lib：`apps/worker-a/src/lib/friendRequestRetention.ts`。
 | `BLACKLISTED` | 403 | 节点在黑名单中 |
 | `POST_NOT_FOUND` | 404 | 帖子不存在 |
 | `CONTENT_REQUIRED` | 400 | 内容不能为空 |
-| `CONTENT_TOO_LONG` | 400 | 内容超过 500 字符 |
+| `CONTENT_TOO_LONG` | 400 | 内容超过 1200 字符 |
 | `INVALID_BODY` | 400 | 请求体必须为 JSON |
 | `IMAGE_KEY_INVALID` | 400 | 无效的图片 key（仅允许 kv:img_/r2:img_/b2:img_ 前缀） |
 | `ALREADY_FOLLOWING` | 409 | 已关注 |

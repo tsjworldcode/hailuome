@@ -43,7 +43,7 @@ import { initLanguage, t } from '../lib/i18n';
 //   * 仅持文字部分；image_keys=[] 预留（File 未上传前不可靠序列化，且 URL.createObjectURL 刷新后失效）
 //   * 错误沉默（SSR / IDB 禁用 / 隐身模式），不阻塞主发帖流程
 
-const MAX_CONTENT_LENGTH = 500;
+const MAX_CONTENT_LENGTH = 1200;
 const MAX_IMAGE_COUNT = 9;
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 /** M7-10：草稿自动保存 debounce（1s），与 Composer.tsx 同步语义 */

@@ -1549,6 +1549,7 @@ export interface WorkerAClient {
     messageId: string,
     deliveryStatus: 'pending' | 'sent' | 'failed',
   ): Promise<{ message_id: string; delivery_status: string }>;
+  listDmConversation(conversationId: string, params?: { limit?: number; cursor?: string }): Promise<DmMessageListResponse>;
   listDmInbox(params?: { limit?: number; cursor?: string }): Promise<DmMessageListResponse>;
   listDmOutbox(params?: { limit?: number; cursor?: string }): Promise<DmMessageListResponse>;
   listDmWrappedKeys(): Promise<{ items: readonly DmWrappedKeyItem[] }>;

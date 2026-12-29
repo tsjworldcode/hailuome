@@ -4,7 +4,7 @@ import type { WorkerAClient } from './types';
 import type { DmEnvelope, DmMessageListResponse, DmSendTicket, DmWrappedIdentityRecord, DmWrappedKeyItem } from './types';
 
 /** 私信 API 方法集 */
-export function createDmApi(t: WorkerATransport): Pick<WorkerAClient, 'setDmPubkey' | 'issueDmSendTicket' | 'deliverDmEnvelope' | 'saveDmOutbox' | 'getDmOutboxMessage' | 'patchDmOutboxDeliveryStatus' | 'listDmInbox' | 'listDmOutbox' | 'listDmWrappedKeys' | 'putDmWrappedKey' | 'getDmWrappedIdentity' | 'putDmWrappedIdentity' | 'getDmUnreadCount' | 'markDmMessageRead' | 'deleteDmMessage' | 'deleteDmConversation' | 'importDmMessages' | 'signDmEnvelope'> {
+export function createDmApi(t: WorkerATransport): Pick<WorkerAClient, 'setDmPubkey' | 'issueDmSendTicket' | 'deliverDmEnvelope' | 'saveDmOutbox' | 'getDmOutboxMessage' | 'patchDmOutboxDeliveryStatus' | 'listDmConversation' | 'listDmInbox' | 'listDmOutbox' | 'listDmWrappedKeys' | 'putDmWrappedKey' | 'getDmWrappedIdentity' | 'putDmWrappedIdentity' | 'getDmUnreadCount' | 'markDmMessageRead' | 'deleteDmMessage' | 'deleteDmConversation' | 'importDmMessages' | 'signDmEnvelope'> {
   return {
     async setDmPubkey(dmPubkey) {
       const data = await t.callWithJwt<{ data: { dm_pubkey: string } }>(
@@ -77,6 +77,14 @@ export function createDmApi(t: WorkerATransport): Pick<WorkerAClient, 'setDmPubk
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ delivery_status: deliveryStatus }),
         },
+      );
+      return data.data;
+    },
+
+    async listDmConversation(id, params) {
+      const qs = t.buildQuery({ limit: params?.limit, cursor: params?.cursor });
+      const data = await t.callWithJwt<{ data: DmMessageListResponse }>(
+        `/api/dm/conversations/${encodeURIComponent(id)}${qs}`,
       );
       return data.data;
     },

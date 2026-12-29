@@ -36,6 +36,8 @@ export interface DmSessionKeyRecord {
 }
 
 export interface DmPlaintextRecord {
+  /** 仅在当前标签页保留待加载附件的原信封，渲染气泡后再下载，不存附件明文。 */
+  readonly deferredMedia?: import('./workerA').DmMessageItem;
   /** 历史页返回时附带的收件状态。 */
   readonly unread?: boolean;
   readonly message_id: string;
@@ -61,7 +63,8 @@ export const DM_PLAINTEXT_CACHE_MAX_ENTRIES = 600;
 export const DM_PLAINTEXT_CACHE_MAX_CHARS = 1_200_000;
 
 function plaintextEntrySize(record: DmPlaintextRecord): number {
-  return record.plaintext.length + (record.media?.length ? 64 : 0);
+  return record.plaintext.length + (record.media?.length ? 64 : 0) +
+    (record.deferredMedia ? JSON.stringify(record.deferredMedia).length : 0);
 }
 
 function trimPlaintextMap(

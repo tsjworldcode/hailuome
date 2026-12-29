@@ -225,7 +225,7 @@ export function PostCard({
   const handleLightboxIndexChange = (next: number) => setLightboxIndex(next);
 
   // 站主原帖编辑（仅 Profile 传入 onEdit）：内联编辑，保存成功后由父级更新列表
-  const POST_EDIT_MAX_LENGTH = 500;
+  const POST_EDIT_MAX_LENGTH = 1200;
   const [editing, setEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(item.content);
   const [editBusy, setEditBusy] = useState(false);

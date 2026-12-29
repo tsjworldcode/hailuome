@@ -424,6 +424,7 @@ export const OWNER_GATEWAY_RULES = [
     "match": "prefix",
     "pathPrefix": "/api/dm/conversations/",
     "methods": [
+      "GET",
       "DELETE"
     ]
   },

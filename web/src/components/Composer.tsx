@@ -28,7 +28,7 @@ import {
 //
 // 设计要点：
 // - 双 gate：未配 Worker A 地址 → 引导卡跳设置 / 未登录 → 引导卡跳设置
-// - 字符计数按 Unicode 码点数（[...str].length），与 Worker A `MAX_CONTENT_LENGTH=500` 对齐
+// - 字符计数按 Unicode 码点数（[...str].length），与 Worker A `MAX_CONTENT_LENGTH=1200` 对齐
 // - 图片：本地 File 列表 + URL.createObjectURL 预览 + 删除；提交时按顺序 uploadImage 拿 keys 再 createPost
 //   * 注意：必须串行（图片可能很大，B2 后端 500 MB 上限；并发会撑爆 CF Workers 子请求或浏览器内存）
 //   * Worker A `POST /api/images` 接受 raw body（非 multipart），Content-Type 直传 file.type
@@ -50,7 +50,7 @@ import {
 //   * 其它错误仍静默吞不打断主发帖流程（与原 M7-7b 行为同源）
 // - §F-02：本组件用 auth.ts.getWorkerAUrl 运行时读取，绝不读 import.meta.env.WORKER_A_URL
 
-const MAX_CONTENT_LENGTH = 500;
+const MAX_CONTENT_LENGTH = 1200;
 const MAX_IMAGE_COUNT = 9;
 /** 单张图片大小上限（与 Worker A KV 后端的 25 MB 上限对齐；B2/R2 可更大但本前端先按保守值） */
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;

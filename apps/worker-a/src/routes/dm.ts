@@ -129,21 +129,24 @@ interface DmMessageRow {
 
 async function queryDmMessagesPage(
   c: DmContext,
-  direction: 'inbox' | 'outbox',
+  scope: 'inbox' | 'outbox' | { conversationId: string },
   cursor: DmListCursor | null,
   limit: number,
 ) {
+  // 仅在两个固定条件间选择，所有查询值均绑定。会话索引同时覆盖收发两侧。
+  const byConversation = typeof scope === 'object';
+  const filter = byConversation ? scope.conversationId : scope;
   const baseSql = `SELECT message_id, conversation_id, direction, peer_handle, peer_worker_b_url,
               envelope_json, created_at, read_at, delivery_status
          FROM dm_messages
-        WHERE direction = ?`;
+        WHERE ${byConversation ? 'conversation_id = ?' : 'direction = ?'}`;
   const orderSql = ` ORDER BY created_at DESC, message_id DESC LIMIT ?`;
   const db = messagingDb(c.env);
   if (!cursor) {
     // 首页：按 (created_at DESC, message_id DESC) 稳定排序，保证同时间戳顺序可复现。
     return db
       .prepare(`${baseSql}${orderSql}`)
-      .bind(direction, limit + 1)
+      .bind(filter, limit + 1)
       .all<DmMessageRow>();
   }
   if (cursor.kind === 'keyset') {
@@ -152,24 +155,24 @@ async function queryDmMessagesPage(
       .prepare(
         `${baseSql} AND (created_at < ? OR (created_at = ? AND message_id < ?))${orderSql}`,
       )
-      .bind(direction, cursor.created_at, cursor.created_at, cursor.message_id, limit + 1)
+      .bind(filter, cursor.created_at, cursor.created_at, cursor.message_id, limit + 1)
       .all<DmMessageRow>();
   }
   // 旧客户端 ISO 游标：保留旧边界（缺 message_id），同时间戳记录需从首页重新补齐。
   return db
     .prepare(`${baseSql} AND created_at < ?${orderSql}`)
-    .bind(direction, cursor.created_at, limit + 1)
+    .bind(filter, cursor.created_at, limit + 1)
     .all<DmMessageRow>();
 }
 
-async function listMessages(c: DmContext, direction: 'inbox' | 'outbox') {
+async function listMessages(c: DmContext, scope: 'inbox' | 'outbox' | { conversationId: string }) {
   const limit = parseLimit(c);
   const parsedCursor = parseDmListCursor(c.req.query('cursor'));
   if (!parsedCursor.ok) {
     // 非法游标明确报错，禁止静默回到首页掩盖客户端故障。
     return errorJson(c, 400, 'BAD_REQUEST', 'cursor 无效，请从首页重新加载');
   }
-  const rows = await queryDmMessagesPage(c, direction, parsedCursor.cursor, limit);
+  const rows = await queryDmMessagesPage(c, scope, parsedCursor.cursor, limit);
   const allRows = rows.results ?? [];
   const pageRows = allRows.slice(0, limit);
   const items = pageRows.map((row: DmMessageRow) => ({
@@ -196,6 +199,13 @@ async function listMessages(c: DmContext, direction: 'inbox' | 'outbox') {
   });
 }
 
+
+// 复用站主 JWT、收发箱的键集游标和响应格式。
+dmApp.get('/conversations/:conversationId', (c) => {
+  const conversationId = c.req.param('conversationId').trim();
+  if (!conversationId || conversationId.length > 256) return errorJson(c, 400, 'BAD_REQUEST', '会话标识无效');
+  return listMessages(c, { conversationId });
+});
 
 // POST /api/dm/sign-envelope
 // 签名前强校验 envelope 与本节点权威一致：

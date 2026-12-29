@@ -12,6 +12,8 @@ import { ApiError } from '../lib/errors';
 import { getDmKekMaterial, isDmLegacyIdentityPending } from '../lib/dmSession';
 import {
   buildConversationSummaries,
+  decryptDmMessageItem,
+  type DmItemFailure,
   deleteLocalConversation,
   DmArchiveFailedError,
   DmDeliveryFailedError,
@@ -225,6 +227,56 @@ function SenderAvatar({
   );
 }
 
+// 仅可见附件发起请求。离开会话后释放临时 URL，不覆盖先到的正文。
+function DeferredDmMedia({ item, onReady }: {
+  item: NonNullable<DmPlaintextRecord['deferredMedia']>;
+  onReady: (id: string) => void;
+}) {
+  const anchor = useRef<HTMLDivElement>(null);
+  const [attempt, retry] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [view, setView] = useState<DmMediaView | null>(null);
+  useEffect(() => {
+    const el = anchor.current;
+    if (!el) return;
+    let active = true;
+    let url: string | undefined;
+    const jwt = ownerJwt.value;
+    const baseUrl = ownerBaseUrl.value;
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      const kek = getDmKekMaterial();
+      if (!jwt || !baseUrl || !kek) { setFailed(true); return; }
+      const client = createWorkerAClient({ baseUrl, getJwt: () => jwt });
+      void decryptDmMessageItem(item, kek, client, { cachePlaintext: false }).then(content => {
+        const media = content.kind === 'chat' ? content.media?.[0] : undefined;
+        if (!media?.object_url) { if (active) setFailed(true); return; }
+        url = media.object_url;
+        if (!active || ownerJwt.value !== jwt || ownerBaseUrl.value !== baseUrl) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        setView(media);
+        onReady(item.message_id);
+      }).catch(() => { if (active) setFailed(true); });
+    });
+    observer.observe(el);
+    return () => { active = false; observer.disconnect(); if (url) URL.revokeObjectURL(url); };
+  }, [item.message_id, attempt]);
+  return <div ref={anchor}>
+    {view ? <DmMediaBubble item={view} imageAlt={t('messagesImageAlt')} voiceAlt={t('messagesVoiceAlt')} />
+      : failed ? <button type="button" class="underline" onClick={() => { setFailed(false); retry(attempt + 1); }}>{t('messagesMediaRetry')}</button>
+      : <Loader2 class="animate-spin" size={16} aria-label={t('messagesLoading')} />}
+  </div>;
+}
+
+function mergeHistory(previous: readonly DmPlaintextRecord[], incoming: readonly DmPlaintextRecord[]) {
+  const rows = new Map(previous.map(row => [row.message_id, row]));
+  for (const row of incoming) rows.set(row.message_id, row);
+  return [...rows.values()].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.message_id.localeCompare(b.message_id));
+}
+
 /** UX-MSG-3：私信页对齐群聊 — 单框中线、960 互斥、电报气泡/输入栏。 */
 export function Messages() {
   // 首次加载凭证由 refreshOwnerCredentials 异步写入；订阅/轮询 effect 需跟随该信号重跑，否则硬刷新后 SSE 永远不连。
@@ -256,6 +308,7 @@ export function Messages() {
   const [loadingOlderDm, setLoadingOlderDm] = useState(false);
   /** DM-RELIABILITY-B：历史分页游标异常的恢复提示；停止本轮自动加载，等待用户重试。 */
   const [historyIssue, setHistoryIssue] = useState<string | null>(null);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   /** DM-RELIABILITY-C：收发两侧回补进度；未完成时不能标为全部恢复。 */
   const [backfillState, setBackfillState] = useState<DmBackfillStateRecord>(() => emptyDmBackfillState());
   const [backfillIssue, setBackfillIssue] = useState<string | null>(null);
@@ -263,7 +316,18 @@ export function Messages() {
   /** M-RT-3：用户不在底部时累积"新消息"计数。 */
   const [newDmCount, setNewDmCount] = useState(0);
   /** 最近一次收件箱同步中无法解密的未读消息数（旧身份/旧会话密钥） */
-  const [inboundDecryptFailures, setInboundDecryptFailures] = useState(0);
+  const [failures, setFailures] = useState<readonly DmItemFailure[]>([]);
+  const [readyMedia, setReadyMedia] = useState<ReadonlySet<string>>(new Set());
+  const mediaReady = (id: string) => setReadyMedia(prev => new Set(prev).add(id));
+  // 按消息合并，成功重试只清除本条异常，不把其他好友的错误带进当前会话。
+  const updateFailures = useCallback((failed: readonly DmItemFailure[], ok: readonly { message_id: string }[]) => {
+    setFailures(prev => {
+      const map = new Map(prev.map(f => [f.messageId, f]));
+      for (const f of failed) map.set(f.messageId, { ...map.get(f.messageId), ...f });
+      for (const row of ok) map.delete(row.message_id);
+      return [...map.values()].slice(-600);
+    });
+  }, []);
   const inboundDecryptFailureIdsRef = useRef<readonly string[]>([]);
   const [syncIssue, setSyncIssue] = useState<string | null>(null);
   const dismissedFailures = useRef(new Set<string>());
@@ -393,6 +457,7 @@ export function Messages() {
         confirming.current = new Set();
         handledSignals.current = new Set();
         dismissedFailures.current = new Set();
+        setFailures([]);
         outboxHydratedRef.current = false;
       }
       configureRtcTransport();
@@ -416,9 +481,8 @@ export function Messages() {
       if (!isCurrentOwner()) return;
       const synced = await syncInboxMessages(client, kek);
       if (!isCurrentOwner()) return;
-      if (synced.storageFull) setSyncIssue(t('localStorageQuotaExceeded'));
-      else if (synced.identityUnavailable) setSyncIssue(t('messagesDmReloginRequired'));
-      else setSyncIssue(synced.processingFailed ? t('messagesDmProcessingFailed') : null);
+      setSyncIssue(null);
+      updateFailures(synced.failures, synced.items);
       for (const item of synced.items) {
         if (item.read_at) unreadIds.current.delete(item.message_id);
         else unreadIds.current.add(item.message_id);
@@ -429,9 +493,6 @@ export function Messages() {
       } catch {
         if (isCurrentOwner()) setBackfillIssue(t('messagesBackfillFailed'));
       }
-      const failures = synced.undecryptableInboxMessageIds.filter(id => !dismissedFailures.current.has(id));
-      inboundDecryptFailureIdsRef.current = failures;
-      setInboundDecryptFailures(failures.length);
       // 确认失败时只重试确认，不重放已处理的信令。
       const consumed = [...synced.expiredSignalIds];
       for (const cs of synced.callSignals) {
@@ -490,7 +551,7 @@ export function Messages() {
           selectedIdRef.current === conversationId &&
           dmSessionSeqRef.current === sessionSeq
         ) {
-          setMessages(nextMessages);
+          setMessages(prev => mergeHistory(prev, nextMessages));
         }
       }
       void refreshUnreadDmCount();
@@ -501,10 +562,10 @@ export function Messages() {
     }
   }, [configureRtcTransport, reloadConversations]);
 
-  /** 关闭无法解密提示：把这些永久无法解密的未读入站消息标记为已读，清掉未读角标且后续不再提示 */
+  /** 关闭仅隐藏本会话的提示，不代替用户确认已读。 */
   const dismissInboundDecryptWarning = () => {
     for (const id of inboundDecryptFailureIdsRef.current) dismissedFailures.current.add(id);
-    setInboundDecryptFailures(0);
+    setFailures(prev => prev.filter(f => !dismissedFailures.current.has(f.messageId)));
   };
 
   // 仅确认已解密、属于当前会话且确实进入可视区域的收件气泡。
@@ -535,7 +596,7 @@ export function Messages() {
         }
       });
     return () => { active = false; disconnect(); };
-  }, [selectedId, messages, mobilePane, reloadConversations]);
+  }, [selectedId, messages, readyMedia, mobilePane, reloadConversations]);
 
   const startPollInterval = useCallback(() => {
     if (pollRef.current) clearInterval(pollRef.current);
@@ -689,6 +750,7 @@ export function Messages() {
     const jwt = ownerJwt.value;
     const kek = getDmKekMaterial();
     if (!baseUrl || !jwt || !kek) return;
+    setLoadingHistory(true);
     const isCurrent = (): boolean =>
       ownerJwt.value === jwt && ownerBaseUrl.value === baseUrl &&
       dmSessionSeqRef.current === sessionSeq && selectedIdRef.current === conversationId;
@@ -697,18 +759,20 @@ export function Messages() {
       // 复用 listPlaintextsForConversation 读当前标签会话缓存
       const local = await listPlaintextsForConversation(conversationId);
       if (!isCurrent()) return;
-      setMessages(local);
-      // C：本地无该会话正文时，按页向更早历史查找直到命中（正文按需解密，不预取其他会话/附件）。
+      setMessages(prev => mergeHistory(prev.filter(m => m.conversation_id === conversationId), local));
+      // 新节点只查会话一页。仅回滚旧节点才需要逐页寻找目标会话。
       let cursor: string | null = null;
       let hasMore = true;
       let pageItems: Awaited<ReturnType<typeof loadOlderDmMessages>>['items'] = [];
       let nextCursor: string | null = null;
       const maxPages = 50;
       for (let pageNo = 0; pageNo < maxPages; pageNo += 1) {
-        const page = await loadOlderDmMessages(client, kek, conversationId, cursor);
+        const page = await loadOlderDmMessages(client, kek, conversationId, cursor, isCurrent);
         // 快速切换好友时旧请求可能晚返回：序号/选中会话已变则丢弃，禁止覆盖当前聊天
         if (!isCurrent()) return;
-        if (page.items.length > 0) {
+        updateFailures(page.failures, page.items);
+        // 按会话查到的页即使只有通话信令或失败项也不继续扫描。
+        if (page.scoped || page.items.length > 0) {
           pageItems = page.items;
           nextCursor = page.nextCursor;
           hasMore = page.hasMore;
@@ -722,24 +786,25 @@ export function Messages() {
         if (local.length > 0) break;
       }
       for (const item of pageItems) if (item.unread) unreadIds.current.add(item.message_id);
-      const merged = pageItems.length > 0 ? pageItems : local;
-      setMessages(merged);
+      setMessages(prev => mergeHistory(prev, pageItems));
+      if (pageItems.length) void reloadConversations().catch(() => setBackfillIssue(t('messagesBackfillFailed')));
       setOlderCursorDm(nextCursor);
       setHasMoreHistoryDm(hasMore);
       setHistoryIssue(null);
       setNewDmCount(0);
       atBottomRef.current = true;
-      requestAnimationFrame(() => scrollDmToBottom(false));
+      requestAnimationFrame(() => { if (isCurrent()) scrollDmToBottom(false); });
     } catch (err) {
       if (!isCurrent()) return;
-      // 游标异常提示可恢复错误；其余失败保持静默（poll 后续会兜底）
-      if (isDmHistoryCursorFailure(err)) setHistoryIssue(t('messagesHistoryPageError'));
+      setHistoryIssue(t(isDmHistoryCursorFailure(err) ? 'messagesHistoryPageError' : 'messagesLoadFailed'));
+    } finally {
+      if (isCurrent()) setLoadingHistory(false);
     }
   }
 
   /** M-RT-3：滚动到顶时按 cursor 取更早一页；保留滚动位置避免视觉跳变。 */
-  async function loadOlderDmHistory(): Promise<void> {
-    if (loadingOlderDm || !hasMoreHistoryDm || historyIssue) return;
+  async function loadOlderDmHistory(retryCursor?: string): Promise<void> {
+    if (loadingHistory || loadingOlderDm || (!retryCursor && !hasMoreHistoryDm) || historyIssue) return;
     const baseUrl = ownerBaseUrl.value;
     const jwt = ownerJwt.value;
     const kek = getDmKekMaterial();
@@ -755,19 +820,19 @@ export function Messages() {
     setLoadingOlderDm(true);
     try {
       const client = createWorkerAClient({ baseUrl, getJwt: () => jwt });
-      const page = await loadOlderDmMessages(client, kek, conversationId, olderCursorDm);
+      const page = await loadOlderDmMessages(client, kek, conversationId, retryCursor ?? olderCursorDm, isCurrent);
       // 切换好友后旧会话的「更早历史」不得并入新会话
       if (!isCurrent()) return;
       for (const item of page.items) if (item.unread) unreadIds.current.add(item.message_id);
+      updateFailures(page.failures, page.items);
       if (page.items.length > 0) {
-        setMessages((prev) => {
-          const map = new Map(prev.map((m) => [m.message_id, m]));
-          for (const item of page.items) map.set(item.message_id, item);
-          return [...map.values()].sort((a, b) => a.created_at.localeCompare(b.created_at));
-        });
+        setMessages(prev => mergeHistory(prev, page.items));
       }
-      setOlderCursorDm(page.nextCursor);
-      setHasMoreHistoryDm(page.hasMore);
+      // 重试旧页不倒退当前翻页位置。
+      if (!retryCursor) {
+        setOlderCursorDm(page.nextCursor);
+        setHasMoreHistoryDm(page.hasMore);
+      }
       setHistoryIssue(null);
       // 维持滚动位置：新内容在顶部，旧内容整体下移 → scrollTop += 新增量
       requestAnimationFrame(() => {
@@ -786,8 +851,7 @@ export function Messages() {
       if (isDmHistoryCursorFailure(err)) {
         setHistoryIssue(t('messagesHistoryPageError'));
       } else if (!isQuotaExceeded(err)) {
-        // 失败仅记录，不弹 toast（M7-13 toast 通道仅用于 quota / 致命错误）
-        console.warn('[m-rt-3] 加载更早私信失败', err);
+        setHistoryIssue(t('messagesLoadFailed'));
       }
     } finally {
       if (dmSessionSeqRef.current === sessionSeq) setLoadingOlderDm(false);
@@ -797,7 +861,7 @@ export function Messages() {
   /** DM-RELIABILITY-B：丢弃异常游标，从首页重新加载当前会话历史。 */
   async function retryDmHistory(): Promise<void> {
     const conversationId = selectedIdRef.current;
-    if (!conversationId || loadingOlderDm) return;
+    if (!conversationId || loadingHistory || loadingOlderDm) return;
     setHistoryIssue(null);
     setOlderCursorDm(null);
     await loadInitialDmHistory(conversationId, dmSessionSeqRef.current);
@@ -917,10 +981,21 @@ export function Messages() {
     }
   }
 
+  // 新设备尚未发现老会话时，按发送端相同规则直接定位，避免等全局回补。
+  useEffect(() => {
+    if (selectedId || !peerHandle || !meHandle) return;
+    let current = true;
+    void deriveConversationId(meHandle, peerHandle).then(id => {
+      if (current && !selectedIdRef.current) setSelectedId(id);
+    }).catch(() => { if (current) setError(t('messagesLoadFailed')); });
+    return () => { current = false; };
+  }, [selectedId, peerHandle, meHandle]);
+
   useEffect(() => {
     // 每次切换会话递增序号：此前发出的历史/轮询请求返回时会被判定为过期并丢弃
     const sessionSeq = ++dmSessionSeqRef.current;
     if (!selectedId) {
+      setLoadingHistory(false);
       revokeDmMediaObjectUrls(messages);
       setMessages([]);
       // 切换会话前先清掉上一次会话的 pending / 分页状态（同时释放待发气泡的预览 URL）
@@ -937,6 +1012,7 @@ export function Messages() {
       return;
     }
     // 先清空旧会话展示，避免新会话历史还没回来时在 B 标题下短暂/持续显示 A 的消息
+    setReadyMedia(new Set());
     setMessages([]);
     setOlderCursorDm(null);
     setHasMoreHistoryDm(true);
@@ -1376,15 +1452,21 @@ export function Messages() {
   const pendingMessageIds = new Set(
     pendingDm.map((p) => p.messageId).filter((id): id is string => Boolean(id)),
   );
-  const renderMessages =
-    pendingMessageIds.size > 0
-      ? messages.filter((m) => !pendingMessageIds.has(m.message_id))
-      : messages;
+  const currentFailures = failures.filter(f => f.conversationId === selectedId && !dismissedFailures.current.has(f.messageId));
+  inboundDecryptFailureIdsRef.current = currentFailures.filter(f => f.reason === 'decrypt').map(f => f.messageId);
+  const inboundDecryptFailures = inboundDecryptFailureIdsRef.current.length;
+  const issue = currentFailures.find(f => f.reason !== 'decrypt');
+  const reason = issue?.reason;
+  const conversationIssue = reason === 'storage' ? t('localStorageQuotaExceeded')
+    : reason === 'identity' ? t('messagesDmReloginRequired')
+    : reason === 'key' ? t('messagesDmKeyUnavailable')
+    : reason ? t('messagesDmProcessingFailed') : null;
+  const renderMessages = messages.filter(m => m.conversation_id === selectedId && !pendingMessageIds.has(m.message_id));
 
   return (
     <div class="flex h-full min-h-0 w-full flex-col bg-gradient-to-br from-zinc-100/90 via-slate-100/70 to-sky-50/40 dark:from-zinc-950 dark:to-zinc-950">
       <RtcCallOverlay />
-      {(isDmLegacyIdentityPending() || inboundDecryptFailures > 0 || syncIssue || error) && (
+      {(isDmLegacyIdentityPending() || syncIssue || error) && (
         <div class="mx-3 mt-3 space-y-2 md:mx-4">
           {isDmLegacyIdentityPending() && (
             <p
@@ -1395,6 +1477,15 @@ export function Messages() {
             </p>
           )}
           {syncIssue && <p role="status">{syncIssue}</p>}
+          {error && <p class="text-sm text-rose-800 dark:text-rose-200" role="alert">{error}</p>}
+        </div>
+      )}
+      {(conversationIssue || inboundDecryptFailures > 0) && (
+        <div class={`mx-3 mt-3 space-y-2 ${showListOnMobile ? 'hidden min-[960px]:block' : ''}`}>
+          {conversationIssue && <p role="status" data-dm-issue={reason} class="text-sm">{conversationIssue}{' '}
+            <button type="button" class="underline" onClick={() => void (issue?.historyCursor
+              ? loadOlderDmHistory(issue.historyCursor) : retryDmHistory())}>{t('messagesHistoryRetry')}</button>
+          </p>}
           {inboundDecryptFailures > 0 && (
             <div
               class="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
@@ -1414,14 +1505,6 @@ export function Messages() {
                 <X size={16} strokeWidth={2.5} aria-hidden="true" />
               </button>
             </div>
-          )}
-          {error && (
-            <p
-              class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200"
-              role="alert"
-            >
-              {error}
-            </p>
           )}
         </div>
       )}
@@ -1539,7 +1622,7 @@ export function Messages() {
                     <h2 class="truncate text-base font-semibold text-zinc-900 dark:text-zinc-50">
                       @{activePeer}
                     </h2>
-                    {!selected && (
+                    {!selected && !loadingHistory && !historyIssue && !conversationIssue && !inboundDecryptFailures && (
                       <p class="truncate text-xs text-zinc-500 dark:text-zinc-400">
                         {t('messagesNewChatReady')}
                       </p>
@@ -1578,7 +1661,7 @@ export function Messages() {
                   class="relative min-h-0 flex-1 space-y-2 overflow-y-auto bg-gradient-to-br from-[#e8f5ec] via-[#eef6f1] to-[#e4eef8] p-3 dark:from-zinc-900 dark:via-zinc-900/90 dark:to-zinc-950 md:p-4"
                 >
                   {/* DM-RELIABILITY-B：分页游标异常时停止自动加载，提供可恢复重试入口 */}
-                  {selected && historyIssue && (
+                  {selectedId && historyIssue && (
                     <div class="flex flex-col items-center gap-1 pb-2 text-center" role="alert">
                       <p class="text-xs text-rose-600 dark:text-rose-400">{historyIssue}</p>
                       <button
@@ -1591,7 +1674,7 @@ export function Messages() {
                     </div>
                   )}
                   {/* M-RT-3：顶部加载更早按钮 — 滚到顶时自动触发；显式按钮给键盘 / 触屏备用 */}
-                  {selected && !historyIssue && (hasMoreHistoryDm || loadingOlderDm) && (
+                  {selectedId && !loadingHistory && !historyIssue && (hasMoreHistoryDm || loadingOlderDm) && (
                     <div class="flex justify-center pb-2">
                       <button
                         type="button"
@@ -1603,7 +1686,10 @@ export function Messages() {
                       </button>
                     </div>
                   )}
-                  {!selected && pendingDm.length === 0 ? (
+                  {loadingHistory && !renderMessages.length && !pendingDm.length ? (
+                    <p role="status" class="py-4 text-center text-sm text-zinc-500">{t('messagesLoading')}</p>
+                  ) : !renderMessages.length && !pendingDm.length && (historyIssue || conversationIssue || inboundDecryptFailures) ? null
+                    : !selected && !renderMessages.length && pendingDm.length === 0 ? (
                     <div class="flex h-full min-h-[12rem] flex-col items-center justify-center gap-2 text-center">
                       {/* 中文注释：UX-AUDIT-7 — 空态图标/虚框提对比（zinc-300/600 → 400/500） */}
                       <MessageSquare size={36} class="text-zinc-400 dark:text-zinc-500" aria-hidden="true" />
@@ -1636,6 +1722,7 @@ export function Messages() {
                             class={`flex items-end justify-end gap-2 ${showAvatar ? 'mt-1' : ''}`}
                           >
                             <div class="hailuo-chat-bubble hailuo-chat-bubble-out">
+                              {m.deferredMedia && <DeferredDmMedia item={m.deferredMedia} onReady={mediaReady} />}
                               {m.media?.map((item) => (
                                 <DmMediaBubble
                                   key={item.media_id}
@@ -1669,12 +1756,13 @@ export function Messages() {
                       return (
                         <div
                           key={m.message_id}
-                          data-inbound-id={m.message_id}
+                          data-inbound-id={!m.deferredMedia || m.plaintext || readyMedia.has(m.message_id) ? m.message_id : undefined}
                           data-conversation={m.conversation_id}
                           class={`flex items-end gap-2 ${showAvatar ? 'mt-1' : ''}`}
                         >
                           <SenderAvatar handle={handle} visible={showAvatar} />
                           <div class="hailuo-chat-bubble hailuo-chat-bubble-in">
+                            {m.deferredMedia && <DeferredDmMedia item={m.deferredMedia} onReady={mediaReady} />}
                             {m.media?.map((item) => (
                               <DmMediaBubble
                                 key={item.media_id}

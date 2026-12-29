@@ -43,7 +43,7 @@ type AppEnv = { Bindings: Env; Variables: AppVariables };
 export const postsApp = new Hono<AppEnv>();
 
 /** 帖子内容最大字符数（Unicode 码点数，与 docs/worker-a-api.md 对齐） */
-const MAX_CONTENT_LENGTH = 500;
+const MAX_CONTENT_LENGTH = 1200;
 
 // ---------------------------------------------------------------------------
 // POST /api/posts — 发帖
@@ -65,7 +65,7 @@ postsApp.post('/', (c) =>
     );
   }
 
-  // 内容校验：非空 + 不超过 500 字符；保留行首缩进（如首行 6 个空格），只去末尾空白
+  // 内容校验：非空 + 不超过 1200 字符；保留行首缩进（如首行 6 个空格），只去末尾空白
   const rawContent = typeof body.content === 'string' ? body.content : '';
   const content = rawContent.replace(/\r\n?/g, '\n').trimEnd();
   if (!content.trim()) {

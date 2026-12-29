@@ -423,6 +423,7 @@
       "match": "prefix",
       "pathPrefix": "/api/dm/conversations/",
       "methods": [
+        "GET",
         "DELETE"
       ]
     },
