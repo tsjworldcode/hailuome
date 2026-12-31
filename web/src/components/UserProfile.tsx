@@ -12,10 +12,14 @@ import { useEffect, useState } from 'preact/hooks';
 import { ArrowLeft, RefreshCw } from 'lucide-preact';
 import { PostCard } from './PostCard';
 import { MediaImage } from './MediaImage';
+import { FriendRequestButton, type FriendRelation } from './FriendRequestButton';
+import { QRCodeBadge } from './QRCodeBadge';
 import { createWorkerAClient, type FollowItem } from '../lib/workerA';
 import { createWorkerBClient, type FeedItem } from '../lib/api';
 import { ApiError, getErrorMessage } from '../lib/errors';
 import { getOwnerJwt } from '../lib/auth';
+import { buildAddFriendUri } from '../lib/hailuoUri';
+import { showToast } from '../lib/toast';
 import {
   ownerBaseUrl,
   ownerCredentialsReady,
@@ -41,6 +45,7 @@ interface ProfileView {
   readonly handle: string;
   readonly displayName: string;
   readonly avatarUrl: string;
+  readonly pubkey: string;
   readonly followed: boolean;
 }
 
@@ -89,6 +94,9 @@ export function UserProfile(): VNode {
   const [posts, setPosts] = useState<readonly FeedItem[]>([]);
   const [postsLoading, setPostsLoading] = useState(false);
   const [postsError, setPostsError] = useState('');
+  const [bio, setBio] = useState('');
+  const [relation, setRelation] = useState<FriendRelation>('following');
+  const [qrVisible, setQrVisible] = useState(false);
 
   const credReady = ownerCredentialsReady.value;
   const baseUrl = ownerBaseUrl.value;
@@ -121,6 +129,9 @@ export function UserProfile(): VNode {
     setError('');
     setPosts([]);
     setPostsError('');
+    setBio('');
+    setRelation('following');
+    setQrVisible(false);
     void (async () => {
       try {
         const client = createWorkerAClient({
@@ -164,11 +175,74 @@ export function UserProfile(): VNode {
           handle,
           displayName,
           avatarUrl,
+          pubkey: (follow?.pubkey ?? '').trim(),
           followed: Boolean(follow),
         };
         if (cancelled) return;
         setProfile(view);
         setStatus('ready');
+
+        // 好友关系（用于加好友按钮状态）：已是好友 / 已发请求 / 收到请求 / 仅关注
+        void (async () => {
+          const candidates = new Set(
+            [query.node, follow?.node_url, follow?.worker_b_url, nodeUrl]
+              .map((v) => normalizeNodeUrl(v ?? ''))
+              .filter((v) => v.length > 0),
+          );
+          try {
+            const mutual = await client.listMutualFollows();
+            if ((mutual.items ?? []).some((it) => candidates.has(normalizeNodeUrl(it.node_url)))) {
+              if (!cancelled) setRelation('friends');
+              return;
+            }
+          } catch {
+            // fail-soft
+          }
+          try {
+            const outgoing = await client.listFriendRequests({
+              direction: 'outgoing',
+              status: 'pending',
+              limit: 50,
+            });
+            if ((outgoing.items ?? []).some((it) => candidates.has(normalizeNodeUrl(it.target_node_url)))) {
+              if (!cancelled) setRelation('outgoing_pending');
+              return;
+            }
+          } catch {
+            // fail-soft
+          }
+          try {
+            const incoming = await client.listFriendRequests({
+              direction: 'incoming',
+              status: 'pending',
+              limit: 50,
+            });
+            if ((incoming.items ?? []).some((it) => candidates.has(normalizeNodeUrl(it.origin_node_url)))) {
+              if (!cancelled) setRelation('incoming_pending');
+            }
+          } catch {
+            // fail-soft
+          }
+        })();
+
+        // 资料介绍：读好友节点公开档案 /users/:handle（public-read 可直接读；
+        // 对方保护档或网络不可达时静默留空，不影响页面其余内容）
+        if (handle && nodeUrl) {
+          void (async () => {
+            try {
+              const remoteClient = createWorkerBClient({
+                baseUrl: nodeUrl,
+                followerNodeUrl: window.location.origin,
+              });
+              const pub = await remoteClient.getUserByHandle(handle);
+              if (!cancelled && typeof pub.bio === 'string' && pub.bio.trim()) {
+                setBio(pub.bio.trim());
+              }
+            } catch {
+              // 忽略：无公开资料时显示「还没有填写资料介绍」
+            }
+          })();
+        }
 
         // 关注流缓存按作者节点过滤（不新增端点；最多 3 页 150 条）
         setPostsLoading(true);
@@ -230,12 +304,31 @@ export function UserProfile(): VNode {
     };
   }, [query, credReady, baseUrl, jwt, reloadKey]);
 
+  const addFriendUri =
+    profile && profile.handle && profile.nodeUrl
+      ? buildAddFriendUri({
+          handle: profile.handle,
+          node: profile.nodeUrl,
+          ...(profile.displayName ? { display_name: profile.displayName } : {}),
+        })
+      : '';
+
   function goBack(): void {
     if (typeof window === 'undefined') return;
     if (window.history.length > 1) {
       window.history.back();
     } else {
       window.location.href = '/';
+    }
+  }
+
+  async function copyAddFriendLink(): Promise<void> {
+    if (!addFriendUri) return;
+    try {
+      await navigator.clipboard.writeText(addFriendUri);
+      showToast(t('userProfileLinkCopied'));
+    } catch {
+      showToast(t('userProfileCopyFailed'), 'error');
     }
   }
 
@@ -333,6 +426,64 @@ export function UserProfile(): VNode {
                 )}
               </div>
             </div>
+
+            {(profile.handle || profile.nodeUrl) && (
+              <div class="mt-4 flex flex-wrap items-center gap-2">
+                {profile.handle && profile.nodeUrl && (
+                  <FriendRequestButton
+                    target_node_url={profile.nodeUrl}
+                    target_handle={profile.handle}
+                    display_name={profile.displayName}
+                    relation={relation}
+                    onChanged={(next) => setRelation(next)}
+                  />
+                )}
+              </div>
+            )}
+
+            <div class="mt-4 rounded-xl border border-[#eff3f4] bg-zinc-50/60 p-3 dark:border-[#2f3336] dark:bg-white/[0.02]">
+              <h3 class="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                {t('userProfileBioTitle')}
+              </h3>
+              <p class="mt-1.5 whitespace-pre-wrap break-words text-sm leading-6 text-zinc-800 dark:text-zinc-200">
+                {bio || t('userProfileNoBio')}
+              </p>
+            </div>
+
+            {addFriendUri && (
+              <div class="mt-3 rounded-xl border border-[#eff3f4] bg-zinc-50/60 p-3 dark:border-[#2f3336] dark:bg-white/[0.02]">
+                <h3 class="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
+                  {t('userProfileShareTitle')}
+                </h3>
+                <p class="mt-1 text-xs leading-5 text-zinc-500 dark:text-zinc-400">
+                  {t('userProfileShareHint', undefined, { name: profile.displayName })}
+                </p>
+                <div class="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void copyAddFriendLink()}
+                    class="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    {t('userProfileCopyLink')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQrVisible((v) => !v)}
+                    class="rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    {qrVisible ? t('userProfileQrHide') : t('userProfileQrShow')}
+                  </button>
+                </div>
+                {qrVisible && (
+                  <div class="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start">
+                    <QRCodeBadge value={addFriendUri} label={t('friendQrShare')} />
+                    <p class="min-w-0 flex-1 break-all rounded-lg bg-white px-2 py-1.5 text-xs text-zinc-600 ring-1 ring-zinc-200 dark:bg-zinc-950 dark:text-zinc-300 dark:ring-zinc-700">
+                      {addFriendUri}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
           </section>
 
           <section>

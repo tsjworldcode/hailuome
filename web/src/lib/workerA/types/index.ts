@@ -446,6 +446,8 @@ export interface FollowItem {
   readonly registry_status: string;
   readonly health_status: string;
   readonly pubkey_fingerprint: string;
+  /** 关注时缓存的对方公钥（可选；用于构造加好友链接） */
+  readonly pubkey?: string;
   readonly followed_at: string;
   readonly last_active: string | null;
   readonly fail_count: number;

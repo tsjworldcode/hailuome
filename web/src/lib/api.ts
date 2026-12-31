@@ -95,6 +95,10 @@ export interface PublicUserProfile {
   readonly pubkey: string;
   readonly dm_pubkey?: string;
   readonly worker_b_url: string;
+  /** 公开资料展示字段（好友主页资料介绍等；缺失时前端按空处理） */
+  readonly display_name?: string;
+  readonly bio?: string;
+  readonly avatar_key?: string;
 }
 
 /** 健康检查响应 */
