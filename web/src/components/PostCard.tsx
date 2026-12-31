@@ -66,6 +66,10 @@ export interface PostCardProps {
   readonly onReposted?: () => void;
   /** UX-FEED-REPOST-COUNT-1：当前列表可见的本源转发条数（非全网） */
   readonly repostCount?: number;
+  /** POST-DETAIL-1：帖子详情页链接；传入后时间戳与整卡可点进详情页（交互元素与文本选中除外） */
+  readonly postHref?: string;
+  /** PUBLIC-SHARE-1：公开分享只读模式（未登录访客），隐藏互动操作，不发起互动/Token 请求 */
+  readonly readOnly?: boolean;
 }
 
 /**
@@ -130,6 +134,8 @@ export function PostCard({
   authorEmailVerified,
   onReposted,
   repostCount = 0,
+  postHref,
+  readOnly = false,
 }: PostCardProps): VNode {
   useEffect(() => {
     initLanguage();
@@ -188,6 +194,7 @@ export function PostCard({
     isOfficialPost,
     interactionNodeUrl,
     interactionPostId,
+    disabled: readOnly,
   });
 
   const {
@@ -204,6 +211,7 @@ export function PostCard({
     isOfficialPost,
     isRepostCard,
     onReposted,
+    publicReadOnly: readOnly,
   });
   const { hidden, negativeBusy, handleNegativeFeedback } = usePostNegativeFeedback({
     isOfficialPost,
@@ -255,6 +263,28 @@ export function PostCard({
     <article
       ref={articleRef}
       class="group relative border-b border-[#eff3f4] bg-transparent px-4 py-3 transition-colors hover:bg-zinc-50 sm:px-6 dark:border-[#2f3336] dark:hover:bg-white/[0.03]"
+      // POST-DETAIL-1：整卡点击进详情页；按钮/链接/输入框/视频/回复区与划词选择不触发跳转
+      onClick={
+        postHref
+          ? (e) => {
+              if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+                return;
+              }
+              const target = e.target as HTMLElement | null;
+              if (!target) return;
+              if (
+                target.closest(
+                  'a, button, input, textarea, select, label, video, [role="button"], [data-post-no-nav]',
+                )
+              ) {
+                return;
+              }
+              const selection = typeof window !== 'undefined' ? window.getSelection()?.toString() : '';
+              if (selection) return;
+              window.location.href = postHref;
+            }
+          : undefined
+      }
     >
       <div class="flex gap-3">
         {selectable && (
@@ -303,13 +333,27 @@ export function PostCard({
             {authorEmailVerified && <VerifiedBadge />}
             <span class="truncate text-zinc-500 dark:text-zinc-400">{handleLabel}</span>
             <span class="text-zinc-500 dark:text-zinc-400" aria-hidden="true">·</span>
-            <time
-              class="shrink-0 text-zinc-500 tabular-nums hover:underline dark:text-zinc-400"
-              dateTime={item.created_at}
-              title={item.created_at}
-            >
-              {formatRelativeTime(item.created_at, now, language.value)}
-            </time>
+            {postHref ? (
+              <a
+                href={postHref}
+                class="shrink-0 text-zinc-500 tabular-nums hover:underline dark:text-zinc-400"
+                title={item.created_at}
+                aria-label={t('postDetailOpenAria')}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <time dateTime={item.created_at}>
+                  {formatRelativeTime(item.created_at, now, language.value)}
+                </time>
+              </a>
+            ) : (
+              <time
+                class="shrink-0 text-zinc-500 tabular-nums hover:underline dark:text-zinc-400"
+                dateTime={item.created_at}
+                title={item.created_at}
+              >
+                {formatRelativeTime(item.created_at, now, language.value)}
+              </time>
+            )}
             {!editing && (canEdit || onDelete) && (
               <div class="ml-auto flex shrink-0 items-center gap-1.5">
                 {canEdit && (
@@ -562,7 +606,9 @@ export function PostCard({
           )}
 
           {/* UX-POST-ACTIONS-ALIGN-1：操作行已在头像旁的正文列内，勿再 pl-[52px]（会二次缩进、整排看起来靠右）。
-              与正文左缘对齐 + justify-between 均分（推特式），比「全部挤左」更稳。 */}
+              与正文左缘对齐 + justify-between 均分（推特式），比「全部挤左」更稳。
+              PUBLIC-SHARE-1：公开分享只读访客不渲染互动操作行，避免匿名触发 Token/写请求。 */}
+          {!readOnly && (
           <div
             class="mt-3 flex w-full max-w-md items-center justify-between text-[13px] font-medium text-zinc-500 dark:text-zinc-400"
             role="group"
@@ -646,14 +692,15 @@ export function PostCard({
               <span class="text-xs tabular-nums">0</span>
             </button>
           </div>
+          )}
 
           {/* UX-APPLE-8：回复区与 PostCard 卡片同底色、无独立边框；顶部一根淡线分段；评论列表项用左侧对话线 + 平齐文字，不再渲染小框卡片。
               - 容器 `bg-transparent` + `border-t border-zinc-200/70 dark:border-zinc-800/80` 与 PostCard 卡片同色调融合
               - 输入 textarea 无边框、靠同页底色，仅 focus 时 sky 描边
               - 单条评论 `li` 去掉 `rounded-md border bg-white`，改为透明 + 左侧 2px 浅灰线 + pl-3 缩进；元信息 + 内容平齐排
               - 提交按钮保持 rounded-full sky，与 InlineComposer 同源 */}
-          {replyOpen && (
-            <div class="mt-3 border-t border-zinc-200/70 pt-3 dark:border-zinc-800/80">
+          {!readOnly && replyOpen && (
+            <div data-post-no-nav class="mt-3 border-t border-zinc-200/70 pt-3 dark:border-zinc-800/80">
               <div class="flex gap-2">
                 <textarea
                   value={replyText}
@@ -693,20 +740,22 @@ export function PostCard({
         </div>
       </div>
 
-      <ConfirmDialog
-        open={repostConfirmOpen}
-        pending={repostBusy}
-        title={t('postRepostDialogTitle')}
-        body={<p>{t('postRepostConfirm')}</p>}
-        cancelLabel={t('postRepostDialogCancel')}
-        confirmLabel={t('postRepostDialogConfirm')}
-        confirmPendingLabel={t('postRepostBusy')}
-        icon={<Repeat2 size={20} strokeWidth={2} aria-hidden="true" />}
-        onCancel={() => {
-          if (!repostBusy) setRepostConfirmOpen(false);
-        }}
-        onConfirm={() => void confirmRepost()}
-      />
+      {!readOnly && (
+        <ConfirmDialog
+          open={repostConfirmOpen}
+          pending={repostBusy}
+          title={t('postRepostDialogTitle')}
+          body={<p>{t('postRepostConfirm')}</p>}
+          cancelLabel={t('postRepostDialogCancel')}
+          confirmLabel={t('postRepostDialogConfirm')}
+          confirmPendingLabel={t('postRepostBusy')}
+          icon={<Repeat2 size={20} strokeWidth={2} aria-hidden="true" />}
+          onCancel={() => {
+            if (!repostBusy) setRepostConfirmOpen(false);
+          }}
+          onConfirm={() => void confirmRepost()}
+        />
+      )}
 
       {/* UX-APPLE-9：图片灯箱全屏浮层（fixed + z-50） */}
       {lightboxOpen && (

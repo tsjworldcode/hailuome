@@ -47,21 +47,21 @@ protected 档校验顺序：
 
 中间件挂在 [Token] 端点：`/posts`、`/posts/:id`、`/feed`、`/img/:key`、**`/users/:handle/friends`（M17-4-2a）**，顺序为 `edgeCache → requireFollowerToken → handler`（protected 模式下 edgeCache 旁路共享缓存；`public-read` 下中间件 noop）。`/users/:handle/friends` **不**挂 edgeCache。
 
-### 读帖保护模式 `follower_token_mode`（M6-Pre1 + **M14 五档** + **NCF-READ-POLICY** + **SEC-AUDIT-ENFORCED-FORCE-2**）
+### 读帖保护模式 `follower_token_mode`（M6-Pre1 + **M14 五档** + **NCF-READ-POLICY** + **PUBLIC-DEFAULT-1**）
 
-> **SEC-AUDIT-ENFORCED-FORCE-2（现行）**：程序强制锁**关闭**。解析顺序：`STATE_KV` → env 回落；**未设置 / 空串默认 `token-required`**。
-> 站主可在 Settings 改五档（含放宽到 `public-read`）。保护档下媒体票据随档自动开（须已配 `MEDIA_TICKET_SECRET`）。
-> 可选再开程序锁：`FOLLOWER_TOKEN_MODE_FORCE_ENABLED=true`（届时 PATCH → 403 `MODE_PROGRAM_LOCKED`）。
+> **PUBLIC-DEFAULT-1（现行）**：程序强制锁**关闭**。解析顺序：`STATE_KV` → env 回落；**未设置 / 空串默认 `public-read`**（部署完即可公开读 + 公开分享页 `/post/` 免登录可读）。
+> 站主可在 Settings 收紧为 `token-required` / `following-only` / `mutual-only` / `owner-only`。保护档下媒体票据随档自动开（须已配 `MEDIA_TICKET_SECRET`）。
+> 可选再开程序锁：`FOLLOWER_TOKEN_MODE_FORCE_ENABLED=true`（届时锁定 `token-required` 且 PATCH → 403 `MODE_PROGRAM_LOCKED`）。
 
 **模式解析（非法 ≠ 未设置）**：
-- **未设置** / 空串：默认 **`token-required`**（FORCE-2；历史曾为 `public-read`）
+- **未设置** / 空串：默认 **`public-read`**（PUBLIC-DEFAULT-1；FORCE-2 时期曾默认 `token-required`）
 - **合法值**：`public-read` / `token-required` / `following-only` / `mutual-only` / `owner-only`；遗留 `enforced` → `following-only`
 - **非法字符串**（拼写错等）：全站读路径 **503 `MISCONFIGURED`**（禁止静默公开）
 
 | 模式取值 | 适用阶段 | `[Token]` 端点响应头 | edgeCache 行为 |
 |---|---|---|---|
-| `token-required`（**产品默认**） | 未配置或站主选定 | `Cache-Control: private, no-store` + `Vary: Authorization` | 旁路 `caches.default` |
-| `public-read` | 站主显式放宽 | `Cache-Control: public, max-age=...` | 写回 `caches.default`；列表/feed **60s**；单帖 300s |
+| `public-read`（**产品默认**） | 未配置或站主选定 | `Cache-Control: public, max-age=...` | 写回 `caches.default`；列表/feed **60s**；单帖 300s |
+| `token-required` | 站主收紧 | `Cache-Control: private, no-store` + `Vary: Authorization` | 旁路 `caches.default` |
 | `following-only` / `mutual-only` | M14 protected（站主可选） | 同 protected | 旁路 |
 | `owner-only` | M14 仅站主（站主可选） | 403 `READ_PROTECTION_OWNER_ONLY` + `private, no-store` | 旁路 |
 

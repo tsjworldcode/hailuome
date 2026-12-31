@@ -122,7 +122,7 @@ Deploy 向导展示的中文说明来自各 Worker 的 `package.json`：
 | B | `INTERNAL_FORWARD_SECRET` | Secret | 与 A **相同** |
 | B | `WORKER_A_ORIGIN` | Secret（P0-2：禁止硬编码，改为 secret 注入） | Web Worker 域名，供 B→A Service Binding |
 | B | `BOOTSTRAP_HANDLE` / `ED25519_PUBLIC_KEY` | 变量 | 与 A 一致（同为占位语义） |
-| B | `FOLLOWER_TOKEN_MODE` | 可选 vars | **SEC-AUDIT-ENFORCED-FORCE-2**：未配置默认 `token-required`；有 D1/KV 以节点 Settings 为准。站主可改档（含 `public-read`）。可选 env 仅作无 D1 时回落。媒体票据随保护档自动开（须 `MEDIA_TICKET_SECRET`）。 |
+| B | `FOLLOWER_TOKEN_MODE` | 可选 vars | **PUBLIC-DEFAULT-1**：未配置默认 `public-read`（部署完即可公开读 + 公开分享页免登录）；有 D1/KV 以节点 Settings 为准。站主可收紧到 `token-required` 等档。可选 env 仅作无 D1 时回落。媒体票据随保护档自动开（须 `MEDIA_TICKET_SECRET`）。 |
 | B | `MEDIA_TICKET_SECRET` | Secret（**部署自动**） | SEC-6-SECRET + SEC-6-AUTO：媒体票据 HMAC；**必须独立于**其它密钥；**仅 Worker B**。`generate-deploy-secrets` / bootstrap / `deploy:ci` / 本机一键会生成并 **幂等 put**（`wrangler secret list` 已有则跳过，不覆盖）。站主不必手填；强制轮换设 `FORCE_MEDIA_TICKET_SECRET=1` |
 | B | `MEDIA_TICKET_ENABLED` | 变量（**可选紧急关闸**） | `false`/`0`/`off` = 强制关；未设置不挡自动开。主闸=读帖档位 |
 
@@ -550,7 +550,7 @@ npm exec -- wrangler secret put WORKER_A_ORIGIN --env production --config apps/w
 #### 升档与媒体票据（SEC-6-AUTO + SEC-6-SECRET）
 
 > **部署自动注入密钥，切档自动开关能力**：`MEDIA_TICKET_SECRET` 由 `deploy:ci` / 本机一键（`put-worker-secrets` / bootstrap）**首次生成并 put 到 Worker B**；同账号再部署 **已存在则跳过**。Settings 切到保护三档 → 票据开；切回 `public-read` → 关。`owner-only` 不走 B 粉丝读图票据。约 45s 生效。  
-> 读帖档默认 `token-required`（站主可在 Settings 放宽）；确认保护档下已注入 `MEDIA_TICKET_SECRET`。`MEDIA_TICKET_ENABLED=false` 仅紧急关闸。
+> 读帖档默认 `public-read`（站主可在 Settings 收紧到保护档）；切到保护档后确认已注入 `MEDIA_TICKET_SECRET`。`MEDIA_TICKET_ENABLED=false` 仅紧急关闸。
 
 1. 正常部署一次（Git `deploy:ci` 或本机一键）→ 自动确保 `MEDIA_TICKET_SECRET`。
 2. 本地联调：`.dev.vars` 可填 `MEDIA_TICKET_SECRET=...`（与生产 Secret 分离）。

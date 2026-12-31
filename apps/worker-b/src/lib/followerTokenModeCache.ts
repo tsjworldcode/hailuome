@@ -1,6 +1,6 @@
 /**
  * M13-1 + M14-5 + NCF-READ-POLICY + SEC-AUDIT-ENFORCED-FORCE-2：
- * isolate 内 follower_token_mode 读缓存；FORCE 关时读 KV/env；未配置默认 token-required。
+ * isolate 内 follower_token_mode 读缓存；FORCE 关时读 KV/env；未配置默认 public-read（站主可在 Settings 收紧）。
  */
 import type { FollowerTokenMode } from '@hailuo/shared-types';
 import {
@@ -47,7 +47,7 @@ export type ResolveFollowerTokenModeOptions = {
 /**
  * 解析当前 follower_token_mode。
  * FORCE 开启时恒 `FOLLOWER_TOKEN_MODE_FORCED`（忽略 KV / env）。
- * 否则：KV（TTL 缓存）优先，miss 回落 env（未设 → token-required）；非法 → MISCONFIGURED；KV exception → stale / env。
+ * 否则：KV（TTL 缓存）优先，miss 回落 env（未设 → public-read）；非法 → MISCONFIGURED；KV exception → stale / env。
  */
 export async function resolveFollowerTokenMode(
   env: { FOLLOWER_TOKEN_MODE?: string },

@@ -18,6 +18,8 @@ export type UsePostRepostArgs = {
   isOfficialPost: boolean;
   isRepostCard: boolean;
   onReposted?: () => void;
+  /** PUBLIC-SHARE-1：公开分享只读访客读嵌套原帖走无 Token 公开读取（仅 public-read 模式可用） */
+  publicReadOnly?: boolean;
 };
 
 export function usePostRepost({
@@ -26,6 +28,7 @@ export function usePostRepost({
   isOfficialPost,
   isRepostCard,
   onReposted,
+  publicReadOnly = false,
 }: UsePostRepostArgs) {
   const [repostBusy, setRepostBusy] = useState(false);
   const [repostConfirmOpen, setRepostConfirmOpen] = useState(false);
@@ -51,12 +54,15 @@ export function usePostRepost({
       setOriginLoading(false);
       return;
     }
-    void createWorkerBClient({
+    const client = createWorkerBClient({
       baseUrl,
       followerNodeUrl: followerNodeUrl || baseUrl,
       followerHandle: readCachedOwnerHandle(),
-    })
-      .getRepostOrigin(repostOf.node_url, repostOf.post_id)
+    });
+    const originRequest = publicReadOnly
+      ? client.getRepostOriginPublic(repostOf.node_url, repostOf.post_id)
+      : client.getRepostOrigin(repostOf.node_url, repostOf.post_id);
+    void originRequest
       .then((post) => {
         if (!cancelled) setOriginPost(post);
       })
@@ -69,10 +75,10 @@ export function usePostRepost({
     return () => {
       cancelled = true;
     };
-  }, [isRepostCard, item.repost_of?.node_url, item.repost_of?.post_id]);
+  }, [isRepostCard, item.repost_of?.node_url, item.repost_of?.post_id, publicReadOnly]);
 
   async function confirmRepost(): Promise<void> {
-    if (isOfficialPost || isRepostCard || repostBusy) return;
+    if (isOfficialPost || isRepostCard || repostBusy || publicReadOnly) return;
     const baseUrl = await resolveWorkerAUrl();
     const jwt = getOwnerJwt();
     if (!baseUrl || !jwt) {

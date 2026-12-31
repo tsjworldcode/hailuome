@@ -31,6 +31,7 @@ import {
   type RankingPref,
 } from '../lib/forYou';
 import { PostCard } from './PostCard';
+import { buildPostDetailHref } from '../lib/postDetailUrl';
 import { countVisibleRepostsForItem } from '../lib/repostCount';
 import { InlineComposer } from './InlineComposer';
 import { RegistryRegisterBanner } from './RegistryRegisterBanner';
@@ -913,6 +914,11 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
                 authorEmailVerified={authorEmailVerified}
                 onReposted={onReposted}
                 repostCount={countVisibleRepostsForItem(countPool, item)}
+                postHref={
+                  item.source_type === 'official'
+                    ? undefined
+                    : buildPostDetailHref(item.node_url, item.post_id)
+                }
               />
             </li>
           );

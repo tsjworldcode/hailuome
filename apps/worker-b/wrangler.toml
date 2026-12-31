@@ -60,7 +60,7 @@ dataset = "hailuo_otel_b_local"
 name = "hailuo-worker-b-prod-placeholder"
 
 [env.production.vars]
-# SEC-AUDIT-ENFORCED-FORCE-2：未配置默认 token-required；站主 Settings 可改档（含 public-read）
+# PUBLIC-DEFAULT-1：未配置默认 public-read；站主 Settings 可收紧到 token-required / following-only / mutual-only / owner-only
 # 可选 FOLLOWER_TOKEN_MODE 作无 D1 时的 env 回落；有 D1/KV 时以节点配置为准
 OWNER_PROXY_MODE = "disabled"
 # Pages 站点 / Owner Gateway（CORS 白名单 SSOT）

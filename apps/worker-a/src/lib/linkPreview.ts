@@ -25,6 +25,9 @@ import type { Env } from '../env';
 const FETCH_TIMEOUT_MS = 8_000;
 const MAX_HTML_BYTES = 64 * 1024;
 const MAX_OEMBED_BYTES = 128 * 1024;
+/** LINK-AI-SUMMARY-1：生成概述+评论时需要读正文，HTML 上限放宽到 256KB，正文摘录最多 6000 字符。 */
+const MAX_ARTICLE_HTML_BYTES = 256 * 1024;
+const MAX_ARTICLE_TEXT_CHARS = 6000;
 /**
  * 允许最多 5 跳重定向：部分媒体站点会先跳到统一登录/ Cookie 同意域名再跳回
  * （例如 Nature：303 → idp.nature.com/authorize → /transit → 原文 200），
@@ -327,6 +330,131 @@ async function fetchXStatusPreview(
 }
 
 /**
+ * LINK-AI-SUMMARY-1：从 HTML 里提取正文段落文本，供 Workers AI 生成概述+评论。
+ * 纯函数，去掉脚本/样式/导航/页脚等噪声；优先 <article>/<main>，段落不足时回落整页文本。
+ * 导出供契约测试直接喂样例 HTML。
+ */
+export function extractReadableArticleText(html: string): string {
+  if (!html) return '';
+  const cleaned = html
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(
+      /<(script|style|noscript|template|svg|canvas|iframe|object|embed)\b[^>]*>[\s\S]*?<\/\1>/gi,
+      ' ',
+    )
+    .replace(
+      /<(nav|header|footer|aside|form|button|select|textarea)\b[^>]*>[\s\S]*?<\/\1>/gi,
+      ' ',
+    );
+
+  const scoped =
+    cleaned.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i)?.[1] ??
+    cleaned.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)?.[1] ??
+    cleaned;
+
+  const toPlainText = (fragment: string): string =>
+    decodeHtmlEntities(
+      fragment
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<[^>]+>/g, ' '),
+    )
+      .replace(/[ \t\f\v]+/g, ' ')
+      .replace(/\s*\n\s*/g, '\n')
+      .replace(/\n{2,}/g, '\n')
+      .trim();
+
+  const blocks: string[] = [];
+  const seen = new Set<string>();
+  const blockRe = /<(p|h[1-3]|li)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = blockRe.exec(scoped)) !== null) {
+    const text = toPlainText(match[2] ?? '').replace(/\n+/g, ' ').trim();
+    if ([...text].length < 12 || seen.has(text)) continue;
+    seen.add(text);
+    blocks.push(text);
+    if ([...blocks.join('\n')].length >= MAX_ARTICLE_TEXT_CHARS) break;
+  }
+
+  let text = blocks.join('\n');
+  if ([...text].length < 120) {
+    const fallback = toPlainText(scoped);
+    if ([...fallback].length > [...text].length) text = fallback;
+  }
+  return [...text].slice(0, MAX_ARTICLE_TEXT_CHARS).join('').trim();
+}
+
+export interface FetchedLinkArticle {
+  preview: LinkPreview | null;
+  title: string;
+  description: string;
+  articleText: string;
+}
+
+/**
+ * LINK-AI-SUMMARY-1：抓取链接页面供概述+评论使用（元数据 + 正文摘录）。
+ * 复用链接预览同一套 SSRF 守卫与逐跳重定向校验；失败返回 null，由调用方静默降级。
+ * 导出供契约测试 mock globalThis.fetch。
+ */
+export async function fetchLinkArticleForSummary(
+  rawUrl: string,
+  opts?: { allowPrivate?: boolean; timeoutMs?: number },
+): Promise<FetchedLinkArticle | null> {
+  const initial = assertSafeLinkPreviewFetchUrl(rawUrl, { allowPrivate: opts?.allowPrivate });
+  if (!initial.ok) {
+    console.warn('[link-summary] URL 被安全守卫拒绝', {
+      host: redactOutboundUrlHost(rawUrl),
+      reason: initial.reason,
+    });
+    return null;
+  }
+
+  // X/Twitter 状态页静态 HTML 只有登录壳，走官方 oEmbed 拿推文正文
+  if (isXStatusUrl(initial.url)) {
+    const preview = await fetchXStatusPreview(rawUrl, opts);
+    if (!preview) return null;
+    return {
+      preview,
+      title: preview.title,
+      description: preview.description,
+      articleText: preview.description,
+    };
+  }
+
+  const fetched = await fetchTextFollowingSafeRedirects(rawUrl, {
+    allowPrivate: opts?.allowPrivate,
+    timeoutMs: opts?.timeoutMs,
+    accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.5',
+    maxBytes: MAX_ARTICLE_HTML_BYTES,
+  });
+  if (!fetched) return null;
+
+  const contentType = fetched.contentType;
+  if (
+    contentType &&
+    !contentType.includes('text/html') &&
+    !contentType.includes('application/xhtml+xml')
+  ) {
+    return null;
+  }
+
+  const parsed = parseHtmlLinkPreview(fetched.text);
+  const domainRoot = linkPreviewDomain(rawUrl).split('.')[0]?.toLowerCase() ?? '';
+  const isSiteShell =
+    !parsed.description && Boolean(parsed.title) && parsed.title.trim().toLowerCase() === domainRoot;
+  const preview = isSiteShell
+    ? null
+    : normalizeLinkPreview({ url: rawUrl, title: parsed.title, description: parsed.description });
+  const articleText = extractReadableArticleText(fetched.text);
+  if (!preview && !articleText) return null;
+  return {
+    preview,
+    title: parsed.title,
+    description: parsed.description,
+    articleText: articleText || parsed.description,
+  };
+}
+
+/**
  * 抓取单个 URL 的预览元数据。任何失败（守卫拦截 / 非 HTML / 超时 / 无标题描述）返回 null。
  * 导出供契约测试 mock globalThis.fetch。
  */
@@ -454,6 +582,7 @@ export async function resolveLinkPreviewForPost(
   env: Env,
   postId: string,
   content: string,
+  prefetched?: { url: string; preview: LinkPreview | null },
 ): Promise<LinkPreview | null> {
   if (!postId) return null;
   if (!isLinkPreviewFetchEnabled(env.LINK_PREVIEW_ENABLED)) {
@@ -466,6 +595,20 @@ export async function resolveLinkPreviewForPost(
     return null;
   }
   try {
+    // LINK-AI-SUMMARY-1：链接帖自动概述时已抓过同一页面，直接复用，避免重复出站与超时
+    if (prefetched && prefetched.url === rawUrl) {
+      if (!prefetched.preview) {
+        await deletePostLinkPreview(env, postId);
+        return null;
+      }
+      const reused = normalizeLinkPreview(prefetched.preview);
+      if (reused) {
+        const urlHash = await sha256Hex(rawUrl);
+        await upsertPostLinkPreview(env, postId, rawUrl, urlHash, reused, new Date().toISOString());
+        return reused;
+      }
+    }
+
     const contentDb = resolveContentDb(env);
     const existing = await contentDb
       .prepare(

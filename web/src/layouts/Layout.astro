@@ -71,6 +71,11 @@ interface Props {
    * 否则绝对定位/ sticky 高度链一断，整页（含分组栏）仍跟着 main 滚走。
    */
   lockMainScroll?: boolean;
+  /**
+   * PUBLIC-SHARE-1：极简独立页（用于未登录也能打开的公开帖子分享页 /post/）。
+   * 不包 SiteAuthGate、不渲染导航/侧栏/推荐；其它页面保持 false。
+   */
+  bare?: boolean;
 }
 
 const {
@@ -79,6 +84,7 @@ const {
   navActive,
   hideRightRail = false,
   lockMainScroll = false,
+  bare = false,
 } = Astro.props;
 
 /**
@@ -125,6 +131,11 @@ const deployRegistry = (import.meta.env.PUBLIC_REGISTRY_URL ?? '').trim().replac
     class="flex h-[100dvh] min-h-[100dvh] flex-col overflow-hidden bg-white text-zinc-900 antialiased touch-manipulation dark:bg-black dark:text-zinc-50"
     data-home-scroll={homeDocumentScroll ? 'true' : undefined}
   >
+    {bare ? (
+      <main class="mx-auto h-[100dvh] w-full max-w-content overflow-y-auto bg-white dark:bg-black">
+        <slot />
+      </main>
+    ) : (
     <SiteAuthGate client:load>
       <NavBar active={navActive} />
       {/* UX-APPLE-1：去掉 X 式超宽总骨架；窄轨 + 居中主栏。
@@ -166,6 +177,7 @@ const deployRegistry = (import.meta.env.PUBLIC_REGISTRY_URL ?? '').trim().replac
       </div>
       <MobileBottomNav active={navActive} />
     </SiteAuthGate>
+    )}
     {/* M7-13 F-13：顶层 toast 容器；lib/toast.ts 推 toast 后本块自动重渲染 */}
     <ToastContainer client:idle />
     {/* M7-32b：SW 离线缓存 Quota 满 → postMessage → toast */}

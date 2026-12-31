@@ -2253,6 +2253,13 @@ Worker A 使用节点 `ED25519_PRIVATE_KEY` 对 `<url_change_id>.<nonce>` 代为
 - 环境变量 `LINK_PREVIEW_ENABLED` **默认开启**；仅显式 `false` / `0` / `off` / `no` 关闭（关闭后不再出站抓取，已有预览也不再下发）。
 - 同一帖同 URL 复用已有预览；同一 URL 7 天内跨帖复用缓存；编辑正文改了链接会重新抓取，删掉链接或删帖时清理预览记录。
 
+**LINK-AI-SUMMARY-1 链接帖自动概述 + 评论**：
+- 仅当发帖正文去掉空白/句末标点后**只有一个链接**（没有任何说明文字）时触发；正文带文字、多个链接、转发和编辑都不介入。
+- Worker A 抓取该链接页面（复用 LINK-PREVIEW-1 的 SSRF 守卫、逐跳重定向校验、8 秒超时与中性 UA；正文场景最多读 256KB HTML），提取标题/摘要/正文段落，调用 Workers AI 生成简体中文两行：`概述：...` 与 `评论：...`，再与原文链接以空行连接入库：`概述：...\n评论：...\n\n<原链接>`，总长仍 ≤1200 字符。
+- Workers AI 模型：主模型 `@cf/meta/llama-3.3-70b-instruct-fp8-fast`，失败回退 `@cf/meta/llama-3.1-8b-instruct-fp8-fast`；可用 `LINK_AI_MODEL` 覆盖主模型。依赖 `apps/worker-a/wrangler.toml` 顶层 / `env.production` / `env.preview` 三处 `[ai] binding = "AI"`（Workers AI Free 10,000 neurons/天）。
+- **失败静默降级**：无 `AI` binding、`LINK_AI_SUMMARY_ENABLED` 显式设为 `false` / `0` / `off` / `no`、抓取被守卫拦截/超时/非 HTML、模型不可用或输出不合格（缺概述/评论、过短等）时，原链接帖照常发布，不返回错误；链接预览复用本次抓取结果（同 URL 不重复出站）。
+- 不新增 D1 表 / API / 请求字段；响应的 `content` 为生成后的最终正文，`sig` 对最终正文签名。页面材料按不可信输入处理（提示词要求忽略页面内指令、不得编造事实）；日志只记脱敏 host、模型、字数与耗时。
+
 **错误码**：
 - `CONTENT_TOO_LONG`（400）：内容超过 1200 字符
 - `VIDEO_LIMIT_EXCEEDED`（400）：视频超过 1 个
@@ -2326,26 +2333,26 @@ Worker A 使用节点 `ED25519_PRIVATE_KEY` 对 `<url_change_id>.<nonce>` 代为
 
 **JWT 鉴权**。读取当前读帖保护档位（D1 `system_config` 权威；无行时回落 env / 产品默认）。
 
-> **SEC-AUDIT-ENFORCED-FORCE-2**：程序强制锁关闭。未配置时默认 `token-required`；`source` 为 `d1` 或 `env`（仅当 FORCE 再开时才为 `program`）。
+> **PUBLIC-DEFAULT-1**：程序强制锁关闭。未配置时默认 `public-read`（部署完即可公开读 + 公开分享页免登录）；`source` 为 `d1` 或 `env`（仅当 FORCE 再开时才为 `program`）。
 
 **响应示例**：
 ```json
 {
   "ok": true,
   "data": {
-    "mode": "token-required",
-    "source": "d1"
+    "mode": "public-read",
+    "source": "env"
   }
 }
 ```
 
-- `mode`：canonical 五档之一；未写入时为默认 `token-required`。
+- `mode`：canonical 五档之一；未写入时为默认 `public-read`。
 - `source`：`d1` | `env` |（可选再锁）`program`。
 
 | 配置值 | Settings 文案 | 说明 |
 |---|---|---|
-| `token-required`（**产品默认**） | 读帖须凭证 | 读帖须合法粉丝 Token；签发**不查**关注表 |
-| `public-read` | 公开读 | 站主可显式放宽；匿名可读 |
+| `public-read`（**产品默认**） | 公开读 | 匿名可读；公开分享页 `/post/` 未登录可打开 |
+| `token-required` | 读帖须凭证 | 读帖须合法粉丝 Token；签发**不查**关注表 |
 | `following-only` | 已关注节点可读 | 遗留 `enforced` 读作此档 |
 | `mutual-only` | 互粉可读 | 须互粉 + proof |
 | `owner-only` | 仅站主可读 | 不对外签发粉丝 Token |

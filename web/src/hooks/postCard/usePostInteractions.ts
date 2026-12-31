@@ -17,6 +17,8 @@ export type UsePostInteractionsArgs = {
   isOfficialPost: boolean;
   interactionNodeUrl: string;
   interactionPostId: string;
+  /** PUBLIC-SHARE-1：公开分享只读访客不拉互动摘要、不提交互动（避免匿名触发 Token/写请求） */
+  disabled?: boolean;
 };
 
 function normalizeNodeOrigin(value: string): string {
@@ -45,6 +47,7 @@ export function usePostInteractions({
   isOfficialPost,
   interactionNodeUrl,
   interactionPostId,
+  disabled = false,
 }: UsePostInteractionsArgs) {
   const [interactionSummary, setInteractionSummary] = useState<InteractionSummary | null>(null);
   const [interactionBusy, setInteractionBusy] = useState(false);
@@ -69,7 +72,7 @@ export function usePostInteractions({
   }
 
   useEffect(() => {
-    if (isOfficialPost) return;
+    if (isOfficialPost || disabled) return;
     let cancelled = false;
     const remoteNodeUrl = resolveRemoteInteractionNodeUrl(interactionNodeUrl);
     void interactionClient()
@@ -86,7 +89,7 @@ export function usePostInteractions({
   }, [isOfficialPost, interactionNodeUrl, interactionPostId]);
 
   async function toggleLike(): Promise<void> {
-    if (isOfficialPost) return;
+    if (isOfficialPost || disabled) return;
     if (interactionBusy) return;
     setInteractionBusy(true);
     const remoteNodeUrl = resolveRemoteInteractionNodeUrl(interactionNodeUrl);
@@ -103,7 +106,7 @@ export function usePostInteractions({
   }
 
   async function openReplies(): Promise<void> {
-    if (isOfficialPost) return;
+    if (isOfficialPost || disabled) return;
     const nextOpen = !replyOpen;
     setReplyOpen(nextOpen);
     if (!nextOpen || replies.length > 0) return;
@@ -121,7 +124,7 @@ export function usePostInteractions({
   }
 
   async function submitReply(): Promise<void> {
-    if (isOfficialPost) return;
+    if (isOfficialPost || disabled) return;
     if (replyBusy) return;
     const content = replyText.trim();
     if (!content) return;

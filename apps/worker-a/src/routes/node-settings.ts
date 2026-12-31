@@ -1,6 +1,6 @@
 /**
  * 站主节点设置（JWT 鉴权）：D1 system_config 为权威，同步到 STATE_KV 供 Worker B 只读。
- * SEC-AUDIT-ENFORCED-FORCE-2：默认 token-required；FORCE 关时 PATCH 可改五档（含 public-read）。
+ * PUBLIC-DEFAULT-1：未配置默认 public-read；FORCE 关时 PATCH 可改五档（可收紧到 token-required 等）。
  */
 import { resolveIdentityDb } from '../db/bindings';
 import { Hono } from 'hono';

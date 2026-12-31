@@ -124,6 +124,10 @@ OTEL_ENABLED = "false"
 binding = "ANALYTICS"
 dataset = "hailuo_otel_local"
 
+# LINK-AI-SUMMARY-1：链接帖自动概述 + 评论使用的 Workers AI（Free 10,000 neurons/天；未绑定时代码自动跳过）
+[ai]
+binding = "AI"
+
 # M7-30i-3：默认块占位，避免不带 --env production 时误连旧组码 Worker B
 [[services]]
 binding = "WORKER_B"
@@ -171,6 +175,10 @@ WORKER_A_ORIGIN = "https://hailuo-web-prod-placeholder.pages.dev"
 # 启用方法：wrangler secret put OTEL_ENABLED = "true" + 加 [[analytics_engine_datasets]] binding
 # 详见 docs/observability-plan.md §1.1
 OTEL_ENABLED = "false"
+
+# LINK-AI-SUMMARY-1：Workers AI 绑定非继承，production 必须显式重复声明
+[env.production.ai]
+binding = "AI"
 
 [[env.production.services]]
 binding = "WORKER_B"
@@ -258,6 +266,10 @@ BLACKLIST_KV_WRITE_BUDGET = "100"
 URGENT_POLICY_PULL_ENABLED = "false"
 # ALL-AUDIT-Y-16：OpenTelemetry 总开关 —— 默认关闭
 OTEL_ENABLED = "false"
+
+# LINK-AI-SUMMARY-1：Workers AI 绑定非继承，preview 同样显式声明
+[env.preview.ai]
+binding = "AI"
 
 # ALL-AUDIT-Y-16：preview Analytics Engine
 [[env.preview.analytics_engine_datasets]]

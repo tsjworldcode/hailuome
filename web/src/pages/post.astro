@@ -1,0 +1,14 @@
+---
+// POST-DETAIL-1：单帖详情页（/post/?id=<post_id>&node=<node_url 可选>）
+// frontmatter 不做任何 fetch；query 参数在客户端读取。
+import Layout from '../layouts/Layout.astro';
+import { PostDetail } from '../components/PostDetail.tsx';
+---
+
+<Layout
+  title="海螺节点 — 帖子"
+  description="海螺节点 — 帖子详情"
+  bare
+>
+  <PostDetail client:load />
+</Layout>

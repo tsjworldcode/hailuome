@@ -439,12 +439,12 @@ export default {
   settingsPublicProfileView: '查看个人主页',
   settingsReadProtectionDelayNote: '保存后约一分钟内同步到公开读层；此前访客可能仍按旧档位访问。',
   settingsReadProtectionDescription:
-    '默认「读帖须凭证」。可自行放宽为公开读，或升为仅关注/互粉/站主可读。签发在 token-required 档不查关注表：挡路人浏览器；会申请接口的人仍可能读到。',
+    '默认「公开读」（public-read），部署完成即可公开浏览与分享帖子；可在此收紧为读帖须凭证、仅关注/互粉/站主可读。收紧后公开分享页 /post/ 的未登录访客会提示先登录。',
   settingsReadProtectionFollowing: '仅已关注节点可读（following-only）',
   settingsReadProtectionLoadFailed: '读取读帖保护模式失败',
   settingsReadProtectionMutual: '仅互粉节点可读（mutual-only）',
   settingsReadProtectionOwner: '仅站主可读（owner-only）',
-  settingsReadProtectionPublic: '公开读（public-read）',
+  settingsReadProtectionPublic: '公开读（public-read，默认）',
   settingsReadProtectionTokenRequired: '读帖须凭证（token-required）— 挡路人浏览器；会申请接口的人仍可能看到',
   settingsReadProtectionMediaTicketHint:
     '保护读档下媒体票据会自动开启。请确认 Worker B 已配置独立的 MEDIA_TICKET_SECRET；未配密钥时图片仍可能空白。排障可设 MEDIA_TICKET_ENABLED=false 紧急关闸。',

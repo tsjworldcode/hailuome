@@ -441,12 +441,12 @@ export default {
   settingsReadProtectionDelayNote:
     'Changes sync to the public read layer within about a minute; visitors may still see the previous mode until then.',
   settingsReadProtectionDescription:
-    'Default is “token required”. You may relax to public-read or raise to following-only / mutual-only / owner-only. At token-required, issuance does not check follows: blocks casual browsers; scripted applicants may still read.',
+    'Default is “public read” (public-read): new deployments allow public reading and shared post links right away. You can tighten to token-required, following-only, mutual-only or owner-only. Once tightened, signed-out visitors to shared /post/ links are asked to sign in.',
   settingsReadProtectionFollowing: 'Followed nodes only (following-only)',
   settingsReadProtectionLoadFailed: 'Failed to load read protection mode',
   settingsReadProtectionMutual: 'Mutual follows only (mutual-only)',
   settingsReadProtectionOwner: 'Owner only (owner-only)',
-  settingsReadProtectionPublic: 'Public read (public-read)',
+  settingsReadProtectionPublic: 'Public read (public-read, default)',
   settingsReadProtectionTokenRequired: 'Token required (token-required) — blocks casual browsers; scripted applicants may still read',
   settingsReadProtectionMediaTicketHint:
     'Protected read is on: media tickets auto-enable with this mode (and auto-disable on public-read). Ensure Worker B has a dedicated MEDIA_TICKET_SECRET; without it images may stay blank. Set MEDIA_TICKET_ENABLED=false only as an emergency kill switch.',

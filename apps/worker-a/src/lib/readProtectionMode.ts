@@ -1,6 +1,6 @@
 /**
  * M14：读帖保护模式解析（D1 权威 + shared-utils SSOT）。
- * SEC-AUDIT-ENFORCED-FORCE-2：FORCE 关时读 D1/env；未配置默认 token-required。
+ * PUBLIC-DEFAULT-1：FORCE 关时读 D1/env；未配置默认 public-read（站主可在 Settings 收紧）。
  */
 import { resolveIdentityDb } from '../db/bindings';
 import type { FollowerTokenMode } from '@hailuo/shared-types';

@@ -106,6 +106,17 @@ export interface Env {
    * 默认开启；仅显式 `false` / `0` / `off` / `no` 关闭（关闭后不再出站抓取，已有预览也不再展示）。
    */
   LINK_PREVIEW_ENABLED?: string;
+  /**
+   * LINK-AI-SUMMARY-1：Workers AI binding（wrangler `[ai] binding = "AI"`）。
+   * 用于手动发帖且正文只有一个链接时自动生成「概述 + 评论」；未绑定时自动跳过，不影响发帖。
+   */
+  AI?: {
+    run(model: string, inputs: Record<string, unknown>): Promise<unknown>;
+  };
+  /** LINK-AI-SUMMARY-1：链接帖自动概述开关；默认开启，仅显式 false/0/off/no 关闭。 */
+  LINK_AI_SUMMARY_ENABLED?: string;
+  /** LINK-AI-SUMMARY-1：可选覆盖主模型（默认 @cf/meta/llama-3.3-70b-instruct-fp8-fast）。 */
+  LINK_AI_MODEL?: string;
   /** D1-STORAGE-ALERT-NODE-1：D1 存储容量告警套餐口径 free（默认）/paid */
   D1_STORAGE_PLAN?: string;
   /** D1-STORAGE-ALERT-NODE-1：告警阈值 0~1，默认 0.80 */

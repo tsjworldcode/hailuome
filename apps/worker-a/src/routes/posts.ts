@@ -37,6 +37,7 @@ import {
 } from '../lib/repostOrigin';
 import { resolveLocalPublicBaseUrl } from '../lib/localPublicBaseUrl';
 import { deletePostLinkPreview, resolveLinkPreviewForPost } from '../lib/linkPreview';
+import { expandLinkOnlyPost } from '../lib/linkAiSummary';
 
 type AppEnv = { Bindings: Env; Variables: AppVariables };
 
@@ -67,7 +68,7 @@ postsApp.post('/', (c) =>
 
   // 内容校验：非空 + 不超过 1200 字符；保留行首缩进（如首行 6 个空格），只去末尾空白
   const rawContent = typeof body.content === 'string' ? body.content : '';
-  const content = rawContent.replace(/\r\n?/g, '\n').trimEnd();
+  let content = rawContent.replace(/\r\n?/g, '\n').trimEnd();
   if (!content.trim()) {
     return c.json(
       { ok: false, error_code: 'CONTENT_REQUIRED', message: '内容不能为空' },
@@ -123,6 +124,11 @@ postsApp.post('/', (c) =>
     );
   }
 
+  // LINK-AI-SUMMARY-1：正文只有一个链接时，自动抓取页面并生成「概述 + 评论」；
+  // 任何失败静默保留原链接帖，不阻断发帖。页面抓取结果供后续链接预览复用。
+  const linkExpansion = await expandLinkOnlyPost(c.env, content);
+  content = linkExpansion.content;
+
   // 生成帖子 ID 和时间戳
   const id = generateId('post');
   const createdAt = nowISO();
@@ -167,7 +173,7 @@ postsApp.post('/', (c) =>
     );
   }
   // LINK-PREVIEW-1：发帖时服务端抓一次首个外链的预览元数据；失败静默降级，不阻断发帖
-  const linkPreview = await resolveLinkPreviewForPost(c.env, id, content);
+  const linkPreview = await resolveLinkPreviewForPost(c.env, id, content, linkExpansion.prefetched);
 
   try {
     await identityDb

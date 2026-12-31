@@ -8,8 +8,9 @@
  *   - mutual-only：互粉 + proof
  *   - owner-only：不对外签发 / 读端拒绝 Bearer
  *
- * **SEC-AUDIT-ENFORCED-FORCE-2（现行产品）**：未配置时默认 `token-required`；
- * 站主可在 Settings 放宽到 `public-read` 或升更严档。程序强制锁默认**关闭**
+ * **PUBLIC-DEFAULT-1（现行产品）**：未配置（新部署 / D1 无设置行 / env 未设）时默认 `public-read`，
+ * 与公开分享页 `/post/` 未登录可读对齐；站主可在 Settings 收紧到 `token-required` /
+ * `following-only` / `mutual-only` / `owner-only`。程序强制锁默认**关闭**
  *（`FOLLOWER_TOKEN_MODE_FORCE_ENABLED=false`）；常量 `FOLLOWER_TOKEN_MODE_FORCED` 仅保留作可选再锁入口。
  * 注：遗留名 `enforced` 仍解析为 `following-only`——勿与默认档混用。
  */
@@ -26,16 +27,16 @@ export const FOLLOWER_TOKEN_MODES = [
 export type FollowerTokenMode = (typeof FOLLOWER_TOKEN_MODES)[number];
 
 /**
- * 可选程序强制档（FORCE 再开时用）。产品默认档 = 同值 `token-required`，
- * 但 FORCE 关闭时走 D1/KV/env + Settings，不读本常量作运行时结果。
+ * 可选程序强制档（FORCE 再开时用）。FORCE 关闭时走 D1/KV/env + Settings，不读本常量作运行时结果。
  */
 export const FOLLOWER_TOKEN_MODE_FORCED: FollowerTokenMode = 'token-required';
 
 /**
  * 未配置（空串 / 缺省）时的产品默认档。
- * FORCE-2：默认须凭证；站主可显式改成 public-read。
+ * PUBLIC-DEFAULT-1：默认 `public-read`（部署完即可公开读 + 公开分享页免登录）；
+ * 站主可在 Settings 收紧为 token-required / following-only / mutual-only / owner-only。
  */
-export const FOLLOWER_TOKEN_MODE_DEFAULT: FollowerTokenMode = 'token-required';
+export const FOLLOWER_TOKEN_MODE_DEFAULT: FollowerTokenMode = 'public-read';
 
 /** 为 true 时运行时忽略 env / KV / D1 与 Settings 改档（现行产品默认关闭） */
 export const FOLLOWER_TOKEN_MODE_FORCE_ENABLED = false as const;
@@ -86,7 +87,7 @@ export function normalizeFollowerTokenMode(raw: string | null | undefined): Foll
   return parsed.ok ? parsed.mode : FOLLOWER_TOKEN_MODE_DEFAULT;
 }
 
-/** Worker B 读路径严格解析：未设置 → 默认 `token-required`；非法字符串 ≠ 未设置。 */
+/** Worker B 读路径严格解析：未设置 → 默认 `public-read`；非法字符串 ≠ 未设置（仍 503 MISCONFIGURED）。 */
 export type FollowerTokenModeReadParse =
   | { ok: true; mode: FollowerTokenMode; unset: boolean }
   | { ok: false };

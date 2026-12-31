@@ -16,6 +16,7 @@ import {
   useOwnerCredentials,
 } from '../lib/useOwnerCredentials';
 import { PostCard } from './PostCard';
+import { buildPostDetailHref } from '../lib/postDetailUrl';
 import { countVisibleRepostsForItem } from '../lib/repostCount';
 import { ConfirmDialog } from './ConfirmDialog';
 import { MediaImage } from './MediaImage';
@@ -762,6 +763,11 @@ export function Profile(): VNode {
               }
               isDeleting={deletingId.value === view.post_id}
               repostCount={countVisibleRepostsForItem(views, view)}
+              postHref={
+                bulkMode.value || view.source_type === 'official'
+                  ? undefined
+                  : buildPostDetailHref(view.node_url, view.post_id)
+              }
             />
           ))}
         </section>

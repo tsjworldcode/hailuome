@@ -157,6 +157,13 @@ export interface WorkerBClient {
   /** 取单条帖子（带 Token） */
   getPostById(id: string): Promise<PostItem>;
   /**
+   * PUBLIC-SHARE-1：匿名公开分享读取单帖（不携带 Authorization、不申请粉丝 Token）。
+   * 仅站点读帖模式为 public-read 时 Worker B 放行；其它模式返回 401/403。
+   */
+  getPostByIdPublic(id: string): Promise<PostItem>;
+  /** PUBLIC-SHARE-1：匿名公开分享读取跨节点单帖（经现有 /repost-origin 服务端代理，不带 Token）。 */
+  getRepostOriginPublic(nodeUrl: string, postId: string): Promise<PostItem>;
+  /**
    * 取转发帖的原帖（带 Token）。
    * 经当前节点 Worker B 代理读取：本节点原帖直读 D1，跨节点由 Worker A 服务端抓取，
    * 避免受保护读档下浏览器直连远端 Worker B 被 CORS 拦截。
@@ -267,9 +274,20 @@ export function createWorkerBClient(opts: WorkerBClientOptions): WorkerBClient {
       );
       return data.data;
     },
+    async getPostByIdPublic(id: string) {
+      const data = await callPublic<{ data: PostItem }>(
+        `/posts/${encodeURIComponent(id)}`,
+      );
+      return data.data;
+    },
     async getRepostOrigin(nodeUrl: string, postId: string) {
       const qs = buildQuery({ node_url: nodeUrl, post_id: postId });
       const data = await callWithToken<{ data: PostItem }>(`/repost-origin${qs}`);
+      return data.data;
+    },
+    async getRepostOriginPublic(nodeUrl: string, postId: string) {
+      const qs = buildQuery({ node_url: nodeUrl, post_id: postId });
+      const data = await callPublic<{ data: PostItem }>(`/repost-origin${qs}`);
       return data.data;
     },
     async getFeed(params) {
