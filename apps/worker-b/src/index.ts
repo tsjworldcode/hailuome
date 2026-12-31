@@ -85,7 +85,18 @@ const workerBCors: MiddlewareHandler<{ Bindings: Env; Variables: WorkerBVariable
     return new Response(null, { status: 204, headers });
   }
   await next();
-  applyCorsHeaders(c.res.headers, mode, c.env, origin, pathname);
+  // PUBLIC-READ-CACHE-HIT-FIX：不原地改 c.res.headers（Cache API 命中响应头不可变），
+  // 复制 Headers 构造新响应，避免 TypeError 变成 500。
+  const res = c.res;
+  const headers = new Headers(res.headers);
+  applyCorsHeaders(headers, mode, c.env, origin, pathname);
+  const body =
+    res.status === 204 || res.status === 205 || res.status === 304 ? null : res.body;
+  c.res = new Response(body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  });
 };
 
 /** M13-1：isolate TTL 缓存读 follower_token_mode；/health 仅用 env 不读 KV */

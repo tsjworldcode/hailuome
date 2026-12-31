@@ -76,7 +76,14 @@ export function edgeCache(
     const cacheKey = new Request(c.req.url, { method: 'GET' });
     const hit = await cache.match(cacheKey);
     if (hit) {
-      return hit;
+      // PUBLIC-READ-CACHE-HIT-FIX：Cache API 返回的 Response headers 不可变；
+      // 外层 workerBCors / 迁址头中间件若直接改 c.res.headers 会抛 TypeError → Hono 500
+      // 并继承 public max-age 被 CDN 缓存。命中时复制成可写头的新响应再返回。
+      return new Response(hit.body, {
+        status: hit.status,
+        statusText: hit.statusText,
+        headers: new Headers(hit.headers),
+      });
     }
     await next();
     const res = c.res;

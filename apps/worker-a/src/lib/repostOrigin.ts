@@ -271,10 +271,11 @@ async function fetchRemoteOriginPost(
   const base = resolveWorkerBBaseUrl(originNodeUrl);
   const postsUrl = resolveSafeOutboundPeerUrl(env, `${base}/posts/${encodeURIComponent(originPostId)}`);
   let tokenRetried = false;
+  let usedToken: string | undefined;
 
-  const doFetch = (token?: string) => {
-    if (!postsUrl) return Promise.resolve(null);
-    return fetch(postsUrl, {
+  const doFetch = (targetUrl: string | null = postsUrl, token: string | undefined = usedToken) => {
+    if (!targetUrl) return Promise.resolve(null);
+    return fetch(targetUrl, {
       headers: {
         Accept: 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -305,11 +306,22 @@ async function fetchRemoteOriginPost(
       );
       tokenRetried = Boolean(token);
       if (token) {
-        const retried = await doFetch(token);
+        usedToken = token;
+        const retried = await doFetch(postsUrl, token);
         if (!retried || isManualRedirectStatus(retried.status)) {
           throw new RepostPrecheckError('REPOST_ORIGIN_UNREACHABLE', '原帖节点不可达', 502);
         }
         res = retried;
+      }
+    }
+
+    // 远端边缘可能把瞬时 5xx 连同 public max-age 缓存住：带一次性 query 重试一次绕开缓存。
+    if (res.status >= 500 && postsUrl) {
+      const freshUrl = new URL(postsUrl);
+      freshUrl.searchParams.set('hailuo_retry', Date.now().toString(36));
+      const fresh = await doFetch(freshUrl.toString(), usedToken);
+      if (fresh && !isManualRedirectStatus(fresh.status)) {
+        res = fresh;
       }
     }
 
