@@ -76,6 +76,8 @@ export default {
   postEditPlaceholder: '修改这条帖子的内容…',
   postEditSave: '保存',
   postEditSaving: '保存中…',
+  postEnglishHide: '收起英文',
+  postEnglishShow: '展开英文',
   postLike: '点赞',
   postLikeFailed: '点赞失败，请稍后重试',
   postMoreImages: '还有 {count} 张图片未展示',

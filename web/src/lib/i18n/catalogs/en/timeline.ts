@@ -76,6 +76,8 @@ export default {
   postEditPlaceholder: 'Edit this post…',
   postEditSave: 'Save',
   postEditSaving: 'Saving…',
+  postEnglishHide: 'Hide English',
+  postEnglishShow: 'Show English',
   postLike: 'Like',
   postLikeFailed: 'Like failed. Please try again.',
   postMoreImages: '{count} more images not shown',

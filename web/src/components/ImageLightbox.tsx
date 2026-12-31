@@ -76,12 +76,46 @@ export function ImageLightbox({
   const [ty, setTy] = useState(0);
   const hasMultiple = total > 1;
 
+  // UX-APPLE-10c：平移必须跨手势累积，并按裁剪框限制范围，避免松手/再次拖动时回弹或把图片拖出屏幕
+  const stageRef = useRef<HTMLButtonElement | null>(null);
+  const txRef = useRef(0);
+  const tyRef = useRef(0);
+  const dragOriginRef = useRef<{ tx: number; ty: number }>({ tx: 0, ty: 0 });
+
   // UX-APPLE-10b：scale 必须走 ref，pointer 监听器不能读闭包里的过期 scale
   const scaleRef = useRef(MIN_SCALE);
+
+  function clampPan(nextTx: number, nextTy: number, nextScale: number): { tx: number; ty: number } {
+    const stage = stageRef.current;
+    const img = stage ? (stage.querySelector('img') as HTMLImageElement | null) : null;
+    if (!stage || !img) return { tx: nextTx, ty: nextTy };
+    // 缩放后的图片内容超出裁剪框的宽高各一半，就是允许平移的最大距离
+    const maxX = Math.max(0, (img.offsetWidth * nextScale - stage.clientWidth) / 2);
+    const maxY = Math.max(0, (img.offsetHeight * nextScale - stage.clientHeight) / 2);
+    return { tx: clamp(nextTx, -maxX, maxX), ty: clamp(nextTy, -maxY, maxY) };
+  }
+
+  const commitPan = (nextTx: number, nextTy: number, nextScale: number = scaleRef.current): void => {
+    const bounded = clampPan(nextTx, nextTy, nextScale);
+    txRef.current = bounded.tx;
+    tyRef.current = bounded.ty;
+    setTx(bounded.tx);
+    setTy(bounded.ty);
+  };
+
+  const resetPan = (): void => {
+    txRef.current = 0;
+    tyRef.current = 0;
+    setTx(0);
+    setTy(0);
+  };
+
   const commitScale = (next: number): void => {
     const clamped = clamp(next, MIN_SCALE, MAX_SCALE);
     scaleRef.current = clamped;
     setScale(clamped);
+    // 缩放变化后立即把已有位移夹回新的边界；1x 时位移归零
+    commitPan(txRef.current, tyRef.current, clamped);
   };
 
   // UX-APPLE-10：pointer 拖动状态机（单指 pan / 双指 pinch）
@@ -122,8 +156,7 @@ export function ImageLightbox({
         const next = wrapIndex(safeIndex + 1, total);
         onIndexChange?.(next);
         commitScale(MIN_SCALE);
-        setTx(0);
-        setTy(0);
+        resetPan();
         return;
       }
       if (event.key === 'ArrowLeft') {
@@ -131,8 +164,7 @@ export function ImageLightbox({
         const next = wrapIndex(safeIndex - 1, total);
         onIndexChange?.(next);
         commitScale(MIN_SCALE);
-        setTx(0);
-        setTy(0);
+        resetPan();
         return;
       }
       if (event.key === '+' || event.key === '=') {
@@ -148,8 +180,7 @@ export function ImageLightbox({
       if (event.key === '0') {
         event.preventDefault();
         commitScale(MIN_SCALE);
-        setTx(0);
-        setTy(0);
+        resetPan();
       }
     }
     window.addEventListener('keydown', handleKey);
@@ -162,8 +193,7 @@ export function ImageLightbox({
   // 切图时重置缩放/位移
   useEffect(() => {
     commitScale(MIN_SCALE);
-    setTx(0);
-    setTy(0);
+    resetPan();
   }, [safeIndex]);
 
   // UX-APPLE-10 / 10b：pointer 事件（单指 pan / 双指 pinch / 滑切图 / 滑关闭）
@@ -193,6 +223,7 @@ export function ImageLightbox({
       const pointCount = pointersRef.current.size;
       if (pointCount === 1) {
         dragStartRef.current = { x: event.clientX, y: event.clientY, index: safeIndex };
+        dragOriginRef.current = { tx: txRef.current, ty: tyRef.current };
         draggingRef.current = false;
         pinchActiveRef.current = false;
       } else if (pointCount === 2) {
@@ -222,8 +253,7 @@ export function ImageLightbox({
         const base = startDistanceRef.current || 1;
         const ratio = currentDistance / base;
         const next = clamp(startScaleRef.current * ratio, MIN_SCALE, MAX_SCALE);
-        scaleRef.current = next;
-        setScale(next);
+        commitScale(next);
         return;
       }
 
@@ -240,11 +270,14 @@ export function ImageLightbox({
         }
 
         if (scaleRef.current > MIN_SCALE + 0.01) {
-          setTx(dx);
-          setTy(dy);
+          // 已缩放：在本次拖动起始位移上累加，并限制在图片边界内（上下左右都可平移）
+          const origin = dragOriginRef.current;
+          commitPan(origin.tx + dx, origin.ty + dy);
           return;
         }
 
+        txRef.current = dx;
+        tyRef.current = Math.max(0, dy);
         setTx(dx);
         setTy(Math.max(0, dy));
       }
@@ -257,6 +290,7 @@ export function ImageLightbox({
       if (wasTwo && pointersRef.current.size === 1) {
         const remaining = Array.from(pointersRef.current.values())[0];
         dragStartRef.current = { x: remaining.x, y: remaining.y, index: safeIndex };
+        dragOriginRef.current = { tx: txRef.current, ty: tyRef.current };
         draggingRef.current = true;
         startDistanceRef.current = 0;
         pinchActiveRef.current = false;
@@ -274,8 +308,7 @@ export function ImageLightbox({
             armClickSuppress();
             if (dx < 0) goNext();
             else goPrev();
-            setTx(0);
-            setTy(0);
+            resetPan();
             resetDragState();
             return;
           }
@@ -285,16 +318,14 @@ export function ImageLightbox({
             resetDragState();
             return;
           }
-          setTx(0);
-          setTy(0);
+          resetPan();
         }
         resetDragState();
       }
     }
 
     function onPointerCancel(): void {
-      setTx(0);
-      setTy(0);
+      resetPan();
       resetDragState();
     }
 
@@ -336,8 +367,7 @@ export function ImageLightbox({
   }
   function resetTransform(): void {
     commitScale(MIN_SCALE);
-    setTx(0);
-    setTy(0);
+    resetPan();
   }
   function onWheel(event: WheelEvent): void {
     // 仅在用户主动表达「想缩放」时（ctrl/meta 按下）生效；普通滚轮在桌面也用于翻页
@@ -364,6 +394,8 @@ export function ImageLightbox({
       role="dialog"
       aria-modal="true"
       aria-label={alt || t('lightboxCloseAria')}
+      data-hailuo-image-lightbox="true"
+      style={{ touchAction: 'none' }}
       onWheel={onWheel}
       onClick={(e) => {
         if (consumeSuppressedClick()) return;
@@ -450,6 +482,7 @@ export function ImageLightbox({
       {/* 当前图：点击图片 = 重置缩放或关闭；双击 = 缩放切换 */}
       <div class="flex max-h-[80vh] max-w-[90vw] items-center justify-center">
         <button
+          ref={stageRef}
           type="button"
           onClick={() => {
             if (consumeSuppressedClick()) return;
