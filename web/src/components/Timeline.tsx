@@ -32,6 +32,7 @@ import {
 } from '../lib/forYou';
 import { PostCard } from './PostCard';
 import { buildPostDetailHref } from '../lib/postDetailUrl';
+import { buildUserProfileHref } from '../lib/userProfileUrl';
 import { countVisibleRepostsForItem } from '../lib/repostCount';
 import { InlineComposer } from './InlineComposer';
 import { RegistryRegisterBanner } from './RegistryRegisterBanner';
@@ -901,6 +902,13 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
           const authorEmailVerified = isOwn
             ? ownerProfile?.email_verified === true
             : item.author_email_verified === true;
+          // USER-PROFILE-1：点头像/昵称进入本人 /profile 或好友主页 /user/
+          const authorHref =
+            item.source_type === 'official'
+              ? undefined
+              : isOwn
+                ? '/profile'
+                : buildUserProfileHref(item.node_url, item.author_handle);
           const countPool =
             bucket.rawPosts.value.length > 0 ? bucket.rawPosts.value : bucket.posts.value;
           return (
@@ -912,6 +920,7 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
                 authorDisplayName={resolvedAuthorDisplayName}
                 authorAvatarUrl={authorAvatarUrl}
                 authorEmailVerified={authorEmailVerified}
+                authorHref={authorHref}
                 onReposted={onReposted}
                 repostCount={countVisibleRepostsForItem(countPool, item)}
                 postHref={

@@ -762,6 +762,7 @@ export function Profile(): VNode {
                   : (content) => savePostEdit(view.post_id, content)
               }
               isDeleting={deletingId.value === view.post_id}
+              authorHref={bulkMode.value ? undefined : '/profile'}
               repostCount={countVisibleRepostsForItem(views, view)}
               postHref={
                 bulkMode.value || view.source_type === 'official'

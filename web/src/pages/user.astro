@@ -1,0 +1,14 @@
+---
+// USER-PROFILE-1：好友（关注对象）主页（/user/?node=<node_url>&handle=<handle 可选>）
+// 仅站主登录态可访问；数据来自本节点关注列表 + 关注流缓存，不新增后端端点。
+import Layout from '../layouts/Layout.astro';
+import { UserProfile } from '../components/UserProfile.tsx';
+---
+
+<Layout
+  title="海螺节点 — 用户主页"
+  description="海螺节点 — 用户主页"
+  navActive="friends"
+>
+  <UserProfile client:load />
+</Layout>

@@ -70,6 +70,8 @@ export interface PostCardProps {
   readonly postHref?: string;
   /** PUBLIC-SHARE-1：公开分享只读模式（未登录访客），隐藏互动操作，不发起互动/Token 请求 */
   readonly readOnly?: boolean;
+  /** USER-PROFILE-1：作者头像/昵称点击跳转链接（本人 /profile，好友 /user/?node=&handle=） */
+  readonly authorHref?: string;
 }
 
 /**
@@ -136,6 +138,7 @@ export function PostCard({
   repostCount = 0,
   postHref,
   readOnly = false,
+  authorHref,
 }: PostCardProps): VNode {
   useEffect(() => {
     initLanguage();
@@ -259,6 +262,24 @@ export function PostCard({
     }
   }
 
+  const avatarNode = authorAvatarUrl ? (
+    <MediaImage
+      src={authorAvatarUrl}
+      alt=""
+      loading="lazy"
+      class="h-10 w-10 shrink-0 rounded-full object-cover"
+      ariaHidden
+    />
+  ) : (
+    <div
+      class="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full text-base font-bold text-white"
+      style={avatarStyle}
+      aria-hidden="true"
+    >
+      {letter}
+    </div>
+  );
+
   return (
     <article
       ref={articleRef}
@@ -299,22 +320,17 @@ export function PostCard({
             />
           </label>
         )}
-        {authorAvatarUrl ? (
-          <MediaImage
-            src={authorAvatarUrl}
-            alt=""
-            loading="lazy"
-            class="h-10 w-10 shrink-0 rounded-full object-cover"
-            ariaHidden
-          />
-        ) : (
-          <div
-            class="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full text-base font-bold text-white"
-            style={avatarStyle}
-            aria-hidden="true"
+        {authorHref ? (
+          <a
+            href={authorHref}
+            class="shrink-0"
+            aria-label={t('userProfileOpenAria', undefined, { name: displayName })}
+            onClick={(e) => e.stopPropagation()}
           >
-            {letter}
-          </div>
+            {avatarNode}
+          </a>
+        ) : (
+          avatarNode
         )}
 
         <div class="flex min-w-0 flex-1 flex-col">
@@ -324,12 +340,23 @@ export function PostCard({
                 {t('postOfficialBadge')}
               </span>
             )}
-            <span
-              class="truncate text-[15px] font-bold text-zinc-950 dark:text-zinc-50"
-              title={displayName}
-            >
-              {displayName}
-            </span>
+            {authorHref ? (
+              <a
+                href={authorHref}
+                class="truncate text-[15px] font-bold text-zinc-950 hover:underline dark:text-zinc-50"
+                title={displayName}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {displayName}
+              </a>
+            ) : (
+              <span
+                class="truncate text-[15px] font-bold text-zinc-950 dark:text-zinc-50"
+                title={displayName}
+              >
+                {displayName}
+              </span>
+            )}
             {authorEmailVerified && <VerifiedBadge />}
             <span class="truncate text-zinc-500 dark:text-zinc-400">{handleLabel}</span>
             <span class="text-zinc-500 dark:text-zinc-400" aria-hidden="true">·</span>
