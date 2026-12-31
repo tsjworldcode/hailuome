@@ -77,7 +77,7 @@ export default {
   postEditSave: '保存',
   postEditSaving: '保存中…',
   postEnglishHide: '收起英文',
-  postEnglishShow: '展开英文',
+  postEnglishShow: 'English',
   postLike: '点赞',
   postLikeFailed: '点赞失败，请稍后重试',
   postMoreImages: '还有 {count} 张图片未展示',

@@ -2,7 +2,7 @@
 /**
  * LINK-PREVIEW-1：帖子正文渲染 —— 纯文本片段 + 可点击外链（不使用 innerHTML）。
  * 链接只放行 http/https，外链统一 noopener noreferrer nofollow。
- * BILINGUAL-FOLD-1：检测到中英双语（English: 标记）时，中文默认展示，英文折叠在“展开英文”按钮后。
+ * BILINGUAL-FOLD-1：检测到中英双语（English: 标记）时，中文默认展示，英文折叠在“English”按钮后。
  */
 import type { VNode } from 'preact';
 import { useState } from 'preact/hooks';
