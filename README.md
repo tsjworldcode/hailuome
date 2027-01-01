@@ -19,8 +19,7 @@
 ## 在线体验与官网
 
 - **在线体验节点（5da477）**：[https://hailuo-web-5da477-67d8947e7678d16c63786f498d09.pages.dev/](https://hailuo-web-5da477-67d8947e7678d16c63786f498d09.pages.dev/)
-- **体验节点 登录名：admin123456   密码:admin123456@**
-- **官方网站**：[https://ava1314.eu.org/](https://ava1314.eu.org/),[https://hailuome.pages.dev/](https://hailuome.pages.dev/)
+- **官方网站**：[https://ava1314.eu.org/](https://ava1314.eu.org/) / [https://hailuome.pages.dev/](https://hailuome.pages.dev/)
 
 > 在线节点仅使用原站主账号密码登录，不提供公开试用或访客账号。
 

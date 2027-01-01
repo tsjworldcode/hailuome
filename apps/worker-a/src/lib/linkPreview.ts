@@ -336,14 +336,16 @@ async function fetchXStatusPreview(
  */
 export function extractReadableArticleText(html: string): string {
   if (!html) return '';
+  // 注意：抓取有字节上限，页面可能在 <script> 内被截断；结束标签可能不存在，必须一直剥到末尾，
+  // 否则 YouTube 等站点首屏的内联配置脚本会被当成正文送给模型（LINK-AI-SUMMARY-2）。
   const cleaned = html
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(
-      /<(script|style|noscript|template|svg|canvas|iframe|object|embed)\b[^>]*>[\s\S]*?<\/\1>/gi,
+      /<(script|style|noscript|template|svg|canvas|iframe|object|embed)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi,
       ' ',
     )
     .replace(
-      /<(nav|header|footer|aside|form|button|select|textarea)\b[^>]*>[\s\S]*?<\/\1>/gi,
+      /<(nav|header|footer|aside|form|button|select|textarea)\b[^>]*>[\s\S]*?(?:<\/\1>|$)/gi,
       ' ',
     );
 
@@ -380,7 +382,17 @@ export function extractReadableArticleText(html: string): string {
     const fallback = toPlainText(scoped);
     if ([...fallback].length > [...text].length) text = fallback;
   }
+  // 兜底：拒绝明显是 JS/配置转储的“正文”（无段落且括号/分号密度高）
+  if (looksLikeCodeDump(text)) return '';
   return [...text].slice(0, MAX_ARTICLE_TEXT_CHARS).join('').trim();
+}
+
+function looksLikeCodeDump(text: string): boolean {
+  if (!text || [...text].length < 120) return false;
+  const braces = (text.match(/[{}]/g) || []).length;
+  const semicolons = (text.match(/;/g) || []).length;
+  const codeSignals = /(?:function\s+\w+\s*\(|window\.[A-Za-z_$]|ytcfg\.set|__INITIAL_STATE__|__NEXT_DATA__)/;
+  return codeSignals.test(text) && (braces >= 6 || semicolons >= 10);
 }
 
 export interface FetchedLinkArticle {
@@ -388,6 +400,75 @@ export interface FetchedLinkArticle {
   title: string;
   description: string;
   articleText: string;
+  /** LINK-AI-SUMMARY-2：video 表示材料只有视频标题/频道/简介，提示词必须用“标题称”归因，不能写成已确认事实 */
+  sourceKind?: 'article' | 'video';
+}
+
+/** 解析 YouTube 视频 URL（watch / shorts / embed / live / youtu.be），返回标准 watch 地址与视频 ID。 */
+export function parseYouTubeVideoUrl(rawUrl: string): { videoId: string; canonicalUrl: string } | null {
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase().replace(/^(?:www|m)\./, '');
+    let videoId = '';
+    if (host === 'youtu.be') {
+      videoId = u.pathname.split('/')[1] ?? '';
+    } else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+      if (u.pathname === '/watch') {
+        videoId = u.searchParams.get('v') ?? '';
+      } else if (/^\/(?:shorts|embed|live)\//.test(u.pathname)) {
+        videoId = u.pathname.split('/')[2] ?? '';
+      }
+    }
+    if (!/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) return null;
+    return {
+      videoId,
+      canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * LINK-AI-SUMMARY-2：YouTube 视频页专用抓取。
+ * YouTube 把 og:title / og:description 放在 HTML 约 800KB 之后（head 里先塞了大量内联配置脚本），
+ * 256KB 的通用正文抓取只会拿到 ytBootstrapConfig 等配置文本，绝不能送进模型。
+ * 改走官方 oEmbed（固定公网域名 + 同样逐跳 SSRF 校验），只取真实视频标题与频道名。
+ */
+async function fetchYouTubeVideoForSummary(
+  rawUrl: string,
+  opts?: { allowPrivate?: boolean; timeoutMs?: number },
+): Promise<FetchedLinkArticle | null> {
+  const parsedUrl = parseYouTubeVideoUrl(rawUrl);
+  if (!parsedUrl) return null;
+  const oembedUrl = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(parsedUrl.canonicalUrl)}`;
+  const fetched = await fetchTextFollowingSafeRedirects(oembedUrl, {
+    allowPrivate: opts?.allowPrivate,
+    timeoutMs: opts?.timeoutMs ?? 6000,
+    accept: 'application/json',
+    maxBytes: MAX_OEMBED_BYTES,
+  });
+  if (!fetched) return null;
+  try {
+    const json = JSON.parse(fetched.text) as { title?: unknown; author_name?: unknown };
+    const title = typeof json.title === 'string' ? stripHtmlToText(json.title) : '';
+    const author = typeof json.author_name === 'string' ? stripHtmlToText(json.author_name) : '';
+    if (!title) return null;
+    const preview = normalizeLinkPreview({
+      url: rawUrl,
+      title,
+      description: author ? `频道：${author}` : 'YouTube 视频',
+    });
+    return {
+      preview,
+      title,
+      description: author,
+      articleText: '',
+      sourceKind: 'video',
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -417,7 +498,13 @@ export async function fetchLinkArticleForSummary(
       title: preview.title,
       description: preview.description,
       articleText: preview.description,
+      sourceKind: 'article',
     };
+  }
+
+  // YouTube 视频页：直接走官方 oEmbed，避免把 800KB 之后的标题丢掉、误把配置脚本当正文
+  if (parseYouTubeVideoUrl(rawUrl)) {
+    return fetchYouTubeVideoForSummary(rawUrl, opts);
   }
 
   const fetched = await fetchTextFollowingSafeRedirects(rawUrl, {
@@ -451,6 +538,7 @@ export async function fetchLinkArticleForSummary(
     title: parsed.title,
     description: parsed.description,
     articleText: articleText || parsed.description,
+    sourceKind: 'article',
   };
 }
 

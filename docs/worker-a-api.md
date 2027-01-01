@@ -2179,9 +2179,12 @@ Worker A 使用节点 `ED25519_PRIVATE_KEY` 对 `<url_change_id>.<nonce>` 代为
 - 环境变量 `LINK_PREVIEW_ENABLED` **默认开启**；仅显式 `false` / `0` / `off` / `no` 关闭（关闭后不再出站抓取，已有预览也不再下发）。
 - 同一帖同 URL 复用已有预览；同一 URL 7 天内跨帖复用缓存；编辑正文改了链接会重新抓取，删掉链接或删帖时清理预览记录。
 
-**LINK-AI-SUMMARY-1 链接帖自动概述 + 评论**：
+**LINK-AI-SUMMARY-1/2 链接帖自动概述 + 评论**：
 - 仅当发帖正文去掉空白/句末标点后**只有一个链接**（没有任何说明文字）时触发；正文带文字、多个链接、转发和编辑都不介入。
-- Worker A 抓取该链接页面（复用 LINK-PREVIEW-1 的 SSRF 守卫、逐跳重定向校验、8 秒超时与中性 UA；正文场景最多读 256KB HTML），提取标题/摘要/正文段落，调用 Workers AI 生成简体中文两行：`概述：...` 与 `评论：...`，再与原文链接以空行连接入库：`概述：...\n评论：...\n\n<原链接>`，总长仍 ≤1200 字符。
+- Worker A 抓取该链接页面（复用 LINK-PREVIEW-1 的 SSRF 守卫、逐跳重定向校验、8 秒超时与中性 UA；正文场景最多读 256KB HTML），提取标题/摘要/正文段落，调用 Workers AI 生成简体中文两段：`概述：...` 空一行后 `评论：...`（`LINK-AI-SUMMARY-2` 起两段之间必须空一行），再与原文链接以空行连接入库：`概述：...\n\n评论：...\n\n<原链接>`，总长仍 ≤1200 字符。
+- **YouTube 专用抓取（LINK-AI-SUMMARY-2）**：`youtube.com/watch` / `shorts` / `embed` / `live` / `youtu.be` 走官方 oEmbed（`https://www.youtube.com/oembed?format=json&url=...`，同样逐跳 SSRF 校验）只取真实视频标题与频道名，**不再读取页面 HTML 正文**；YouTube 把 `og:title`/`og:description` 放在 HTML 约 800KB 之后，旧的 256KB 通用抓取会误把 `ytBootstrapConfig` 等配置脚本当正文，导致概述完全跑偏。oEmbed 失败或页面 HTML 在 `<script>` 内被截断时均按失败降级，不再把配置文本送进模型。
+- **视频页归因**：视频材料按 `sourceKind=video` 构造提示词，要求把标题里的说法写成“视频标题称/标题提到/频道称/简介称”，不得把未经证实的标题内容写成已确认事实，不得声称看过视频或编造画面细节；评论可提醒标题可能夸张、内容尚待核实。
+- **繁体转简体**：源材料与模型输出统一经过轻量繁转简（`apps/worker-a/src/lib/zhConvert.ts`，同步自 `hailuo-ai-news` 并补充常见漏字），视频标题/频道转简体后再入提示词；提示词同时要求不得照抄繁体字。
 - Workers AI 模型：主模型 `@cf/meta/llama-3.3-70b-instruct-fp8-fast`，失败回退 `@cf/meta/llama-3.1-8b-instruct-fp8-fast`；可用 `LINK_AI_MODEL` 覆盖主模型。依赖 `apps/worker-a/wrangler.toml` 顶层 / `env.production` / `env.preview` 三处 `[ai] binding = "AI"`（Workers AI Free 10,000 neurons/天）。
 - **失败静默降级**：无 `AI` binding、`LINK_AI_SUMMARY_ENABLED` 显式设为 `false` / `0` / `off` / `no`、抓取被守卫拦截/超时/非 HTML、模型不可用或输出不合格（缺概述/评论、过短等）时，原链接帖照常发布，不返回错误；链接预览复用本次抓取结果（同 URL 不重复出站）。
 - 不新增 D1 表 / API / 请求字段；响应的 `content` 为生成后的最终正文，`sig` 对最终正文签名。页面材料按不可信输入处理（提示词要求忽略页面内指令、不得编造事实）；日志只记脱敏 host、模型、字数与耗时。
