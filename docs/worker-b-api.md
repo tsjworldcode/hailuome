@@ -60,10 +60,12 @@ protected 档校验顺序：
 
 | 模式取值 | 适用阶段 | `[Token]` 端点响应头 | edgeCache 行为 |
 |---|---|---|---|
-| `public-read`（**产品默认**） | 未配置或站主选定 | `Cache-Control: public, max-age=...` | 写回 `caches.default`；列表/feed **60s**；单帖 300s |
+| `public-read`（**产品默认**） | 未配置或站主选定 | 匿名 `Cache-Control: public, max-age=...`；带 `Authorization` 的登录读 `private, no-store` + `Vary: Authorization` | 匿名写回 `caches.default`（列表/feed **60s**；单帖 300s）；带 `Authorization` 的登录读旁路共享缓存直接读 KV |
 | `token-required` | 站主收紧 | `Cache-Control: private, no-store` + `Vary: Authorization` | 旁路 `caches.default` |
 | `following-only` / `mutual-only` | M14 protected（站主可选） | 同 protected | 旁路 |
 | `owner-only` | M14 仅站主（站主可选） | 403 `READ_PROTECTION_OWNER_ONLY` + `private, no-store` | 旁路 |
+
+> **FEED-DELETE-FRESH-1**：public-read 模式下，Web 站主登录态读 Worker B 统一经 `callWithToken` 带 `Authorization`；`edgeCache` 对此类请求不查也不写 `caches.default`，响应 `Cache-Control: private, no-store` + `Vary: Authorization`，直接读当前 `posts:latest` / `feed:latest`，避免个人主页删帖后首页仍被 60s 共享缓存/浏览器缓存返回已删帖。匿名公开读仍保留原 60s 列表/feed 边缘缓存与 300s 单帖缓存；Web For you 首屏同时以 Worker A D1 的站主活跃帖列表过滤本节点旧条目（`filterStaleOwnFeedItems`）作第二道防线。
 
 切换说明：
 - Canonical 五值与 SSOT 见 worker-a-api.md `follower-token-mode` 与 [`m14-read-protection-plan.md`](./m14-read-protection-plan.md)。
@@ -954,7 +956,7 @@ POST
 - `TOKEN_EXPIRED`（401）：Token 已过期
 - `BLACKLISTED`（403）：已被封禁
 
-**缓存头**（M6-Pre1 模式感知）：公开读期 `Cache-Control: public, max-age=60`（`edgeCache` 边缘 60s TTL，R-AUDIT-V3 P2-3）；`FOLLOWER_TOKEN_MODE="enforced"` 后切为 `private, no-store` + `Vary: Authorization`。
+**缓存头**（M6-Pre1 模式感知）：公开读期匿名请求 `Cache-Control: public, max-age=60`（`edgeCache` 边缘 60s TTL，R-AUDIT-V3 P2-3）；带 `Authorization` 的登录读旁路共享缓存并返回 `private, no-store` + `Vary: Authorization`（FEED-DELETE-FRESH-1）；`FOLLOWER_TOKEN_MODE="enforced"` 后全部切为 `private, no-store` + `Vary: Authorization`。
 
 **跨节点访问策略（M14 四档，原 M9-23）**：
 - 作者节点读帖保护 canonical 五档：`public-read` / `token-required` / `following-only` / `mutual-only` / `owner-only`（遗留 env `enforced` 读作 `following-only`）。`public-read` 允许匿名读；protected 档要求有效粉丝 Token（含 `read_scope` claim）。
@@ -1135,7 +1137,7 @@ Query 参数 `ticket`（可选）——protected 档下的**替代授权路径**
 - Token 鉴权在 M6 后补充，当前无需 Token
 - **M34-OPT-4**：有 `cursor` 时优先读 `POSTS_CACHE_KV['feed:page:{generated_at}:{cursor}:{limit}']；miss 时 lazy populate 并回写（TTL 60s）；`generated_at` 作为 version，feed 刷新后版本变化旧缓存自然失效；feed D1 有 `LIMIT 50` 硬上限，分页缓存每天 KV 写最多 864 次（3 页 × 288 次/天），远在 Free Tier 1K/天限额内
 
-**缓存头**（M6-Pre1 模式感知）：同 GET /posts，公开读期 60s 边缘缓存（R-AUDIT-V3 P2-3）；enforced 下不进共享缓存。
+**缓存头**（M6-Pre1 模式感知）：同 GET /posts，公开读期匿名请求 60s 边缘缓存（R-AUDIT-V3 P2-3），带 `Authorization` 的登录读旁路共享缓存并返回 `private, no-store`（FEED-DELETE-FRESH-1）；enforced 下不进共享缓存。
 
 ---
 

@@ -47,6 +47,19 @@ export function applyCachePolicy(headers: Headers, policy: ReadCachePolicy): voi
 }
 
 /**
+ * FEED-DELETE-FRESH-1：public-read 模式下，带 Authorization 的登录读请求绕过共享边缘缓存。
+ *
+ * 原因：`caches.default` 的 key 只有 URL，且响应带 `Cache-Control: public, max-age=60`，
+ * 站主在个人主页删帖后，浏览器 / 边缘缓存可能继续把已删帖返回给首页；登录态 Web 客户端
+ * 统一走 `callWithToken` 带 Authorization，因此对这类请求旁路缓存、返回 `private, no-store`，
+ * 直接读当前 `posts:latest` / `feed:latest`（KV 刚刷新后立即可见）。
+ * 匿名公开读仍保留原有 60s 共享边缘缓存，避免失去公开读性能。
+ */
+export function shouldBypassPublicEdgeCache(authorization: string | null | undefined): boolean {
+  return typeof authorization === 'string' && authorization.trim().length > 0;
+}
+
+/**
  * Cloudflare Cache API 边缘缓存中间件（token 模式感知）。
  * protected：旁路 caches.default；public-read：命中则直接返回。
  */
@@ -72,28 +85,39 @@ export function edgeCache(
       }
       return;
     }
+    const bypassPublicCache = shouldBypassPublicEdgeCache(c.req.header('Authorization'));
     const cache = caches.default;
     const cacheKey = new Request(c.req.url, { method: 'GET' });
-    const hit = await cache.match(cacheKey);
-    if (hit) {
-      // PUBLIC-READ-CACHE-HIT-FIX：Cache API 返回的 Response headers 不可变；
-      // 外层 workerBCors / 迁址头中间件若直接改 c.res.headers 会抛 TypeError → Hono 500
-      // 并继承 public max-age 被 CDN 缓存。命中时复制成可写头的新响应再返回。
-      return new Response(hit.body, {
-        status: hit.status,
-        statusText: hit.statusText,
-        headers: new Headers(hit.headers),
-      });
+    if (!bypassPublicCache) {
+      const hit = await cache.match(cacheKey);
+      if (hit) {
+        // PUBLIC-READ-CACHE-HIT-FIX：Cache API 返回的 Response headers 不可变；
+        // 外层 workerBCors / 迁址头中间件若直接改 c.res.headers 会抛 TypeError → Hono 500
+        // 并继承 public max-age 被 CDN 缓存。命中时复制成可写头的新响应再返回。
+        return new Response(hit.body, {
+          status: hit.status,
+          statusText: hit.statusText,
+          headers: new Headers(hit.headers),
+        });
+      }
     }
     await next();
     const res = c.res;
     if (res && res.status === 200) {
       const cached = new Response(res.clone().body, res);
-      applyCachePolicy(
-        cached.headers,
-        getReadCachePolicy(mode, `public, max-age=${ttlSec}`),
-      );
-      c.executionCtx.waitUntil(cache.put(cacheKey, cached.clone()));
+      if (bypassPublicCache) {
+        // 登录读请求不走共享缓存，也不让浏览器按 public max-age 缓存旧列表
+        applyCachePolicy(cached.headers, {
+          cacheControl: 'private, no-store',
+          vary: 'Authorization',
+        });
+      } else {
+        applyCachePolicy(
+          cached.headers,
+          getReadCachePolicy(mode, `public, max-age=${ttlSec}`),
+        );
+        c.executionCtx.waitUntil(cache.put(cacheKey, cached.clone()));
+      }
       c.res = cached;
     }
   };

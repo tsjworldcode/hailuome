@@ -34,6 +34,7 @@ import { PostCard } from './PostCard';
 import { buildPostDetailHref } from '../lib/postDetailUrl';
 import { buildUserProfileHref } from '../lib/userProfileUrl';
 import { countVisibleRepostsForItem } from '../lib/repostCount';
+import { filterStaleOwnFeedItems } from '../lib/feedOwnership';
 import { InlineComposer } from './InlineComposer';
 import { RegistryRegisterBanner } from './RegistryRegisterBanner';
 import { D1StorageAlertBanner } from './D1StorageAlertBanner';
@@ -1291,8 +1292,13 @@ async function fetchLatestFeedItemsForPoll(tab: TabKey, workerBUrl: string): Pro
       .filter((p) => p.source_type === 'official')
       .map((p) => postToFeedItem(p, publicNodeUrl));
     const followingData = await client.getFeed(params).catch(() => null);
+    const followingItems = filterStaleOwnFeedItems(
+      followingData?.items ?? [],
+      localPage.items,
+      [publicNodeUrl, workerBUrl],
+    );
     return remapFeedItemsIfProtected(
-      mergeForYouCandidates([...localPage.items, ...officialItems], followingData?.items ?? []),
+      mergeForYouCandidates([...localPage.items, ...officialItems], followingItems),
       workerBUrl,
     );
   }
@@ -1317,6 +1323,7 @@ async function fetchLatestFeedItemsForPoll(tab: TabKey, workerBUrl: string): Pro
   const officialItems = fromB.filter((p) => p.source_type === 'official');
   const kvLocalItems = fromB.filter((p) => p.source_type !== 'official');
   let ownerLocalItems: readonly FeedItem[] = [];
+  let ownerLocalReady = false;
   if (ownerLoggedIn) {
     try {
       const localPage = await loadOwnerLocalPostsForFeed({
@@ -1326,15 +1333,20 @@ async function fetchLatestFeedItemsForPoll(tab: TabKey, workerBUrl: string): Pro
         mapImages: mapLocalImages,
       });
       ownerLocalItems = localPage.items;
+      ownerLocalReady = true;
     } catch {
       ownerLocalItems = [];
     }
   }
   const followingData = await client.getFeed(params).catch(() => null);
-  return mergeForYouCandidates(
-    [...ownerLocalItems, ...officialItems],
-    [...kvLocalItems, ...(followingData?.items ?? [])],
-  );
+  const secondaryItems = ownerLocalReady
+    ? filterStaleOwnFeedItems(
+        [...kvLocalItems, ...(followingData?.items ?? [])],
+        ownerLocalItems,
+        [publicNodeUrl, workerBUrl],
+      )
+    : [...kvLocalItems, ...(followingData?.items ?? [])];
+  return mergeForYouCandidates([...ownerLocalItems, ...officialItems], secondaryItems);
 }
 
 /** FEED-NEW-POSTS-POLL-1：点击顶部提示 → 把 pending 新帖合并到当前列表顶部并回到顶端。 */
@@ -1596,10 +1608,17 @@ async function loadFeed(args: LoadFeedArgs): Promise<void> {
           followingData = null;
         }
       }
+      const followingItems = append
+        ? (followingData?.items ?? [])
+        : filterStaleOwnFeedItems(
+            followingData?.items ?? [],
+            localPage.items,
+            [publicNodeUrl, workerBUrl],
+          );
       items = remapFeedItemsIfProtected(
         mergeForYouCandidates(
           [...localPage.items, ...officialItems],
-          followingData?.items ?? [],
+          followingItems,
         ),
         workerBUrl,
       );
@@ -1644,6 +1663,7 @@ async function loadFeed(args: LoadFeedArgs): Promise<void> {
           // UX-FEED-REPOST-HOME-1：已登录 For you 合并本机 D1 帖（含刚转发）。
           // Worker B posts:latest 走 waitUntil + 边缘缓存，会比个人页 D1 慢一拍。
           let ownerLocalItems: readonly FeedItem[] = [];
+          let ownerLocalReady = false;
           if (ownerLoggedIn) {
             try {
               const localPage = await loadOwnerLocalPostsForFeed({
@@ -1653,14 +1673,23 @@ async function loadFeed(args: LoadFeedArgs): Promise<void> {
                 mapImages: mapLocalImages,
               });
               ownerLocalItems = localPage.items;
+              ownerLocalReady = true;
             } catch {
               ownerLocalItems = [];
             }
           }
           const followingData = await client.getFeed(params).catch(() => null);
+          const secondaryItems =
+            ownerLocalReady && !append
+              ? filterStaleOwnFeedItems(
+                  [...kvLocalItems, ...(followingData?.items ?? [])],
+                  ownerLocalItems,
+                  [publicNodeUrl, workerBUrl],
+                )
+              : [...kvLocalItems, ...(followingData?.items ?? [])];
           items = mergeForYouCandidates(
             [...ownerLocalItems, ...officialItems],
-            [...kvLocalItems, ...(followingData?.items ?? [])],
+            secondaryItems,
           );
           nextCursor = data.cursor;
           nextHasMore = data.has_more;
