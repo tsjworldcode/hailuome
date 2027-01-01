@@ -45,7 +45,7 @@ export function parseDefaultPeers(raw: unknown): DefaultPeer[] {
 export function parseDefaultPeersJson(raw: string | null | undefined): DefaultPeer[] {
   if (!raw) return [];
   try {
-    return parseDefaultPeers(JSON.parse(raw));
+    return parseDefaultPeers(JSON.parse(raw.replace(/^\uFEFF/, '')));
   } catch {
     return [];
   }

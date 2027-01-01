@@ -80,13 +80,17 @@ function parsePeers(raw) {
 }
 
 function loadPeers() {
-  const fromEnv = (process.env.DEFAULT_PEERS_JSON ?? '').trim();
+  // 去掉 BOM/首尾空白：GitHub Secret 可能带上 BOM 或换行
+  const fromEnv = (process.env.DEFAULT_PEERS_JSON ?? '').replace(/^\uFEFF/, '').trim();
   if (fromEnv) {
-    return { peers: parsePeers(fromEnv), source: 'env' };
+    const peers = parsePeers(fromEnv);
+    if (peers.length > 0) return { peers, source: 'env' };
+    console.warn('[default-peers] DEFAULT_PEERS_JSON 解析失败或为空，继续尝试本地 default-peers.json');
   }
   if (existsSync(LOCAL_CONFIG_PATH)) {
     try {
-      return { peers: parsePeers(readFileSync(LOCAL_CONFIG_PATH, 'utf8')), source: 'local-file' };
+      const raw = readFileSync(LOCAL_CONFIG_PATH, 'utf8').replace(/^\uFEFF/, '');
+      return { peers: parsePeers(raw), source: 'local-file' };
     } catch {
       return { peers: [], source: 'local-file' };
     }
