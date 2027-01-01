@@ -142,6 +142,11 @@ async function listDmWrappedKeysCached(
 function invalidateWrappedKeysCache(): void {
   wrappedKeysCache = null;
 }
+
+/** 用户点击「重新加载历史」时强制下次读取最新 D1 会话钥包裹，不用 5 秒短缓存。 */
+export function invalidateDmWrappedKeysCache(): void {
+  invalidateWrappedKeysCache();
+}
 const MAX_DM_IMAGE_BYTES = 10 * 1024 * 1024;
 /** M10-P3：短语音条上限（与 Messaging Media KV 兜底兼容）。 */
 export const MAX_DM_VOICE_BYTES = 5 * 1024 * 1024;
@@ -766,13 +771,18 @@ async function listMessageKeyCandidates(
         entry.key_epoch === item.envelope.key_epoch,
     );
     if (row) {
-      const wrapped = JSON.parse(row.wrapped_key_json) as DmWrappedKeyJson;
-      const payload = await unwrapSessionPayloadFlexible(wrapped, item.conversation_id, passwordHash);
-      push({ key: messageKeyFromHex(payload.message_key_hex), source: 'remote', payload });
+      try {
+        const wrapped = JSON.parse(row.wrapped_key_json) as DmWrappedKeyJson;
+        const payload = await unwrapSessionPayloadFlexible(wrapped, item.conversation_id, passwordHash);
+        push({ key: messageKeyFromHex(payload.message_key_hex), source: 'remote', payload });
+      } catch {
+        // 包裹已存在但当前密钥材料解不开（旧密码世代 / 旧 vault / 旧身份已丢失）：
+        // 属于永久解密失败，继续尝试 ECDH 推导，不能冒充“密钥暂不可用”让重新加载无限失败。
+      }
     }
   } catch {
     wrappedKeyUnavailable = true;
-    // D1 包裹不可用不阻断：下面还有 ECDH 推导
+    // D1 包裹接口临时不可用不阻断：下面还有 ECDH 推导
   }
 
   const identity = await getDmIdentity();

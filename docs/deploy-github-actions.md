@@ -44,6 +44,7 @@
 | `OWNER_SEED_USERNAME` | 可选 | 首次部署站主登录名；省略默认 `admin`，首次登录后须改用户名。**重置密码时默认沿用现有用户名**（仅在现有用户名仍是默认 `admin` 时强制下次登录改用户名） |
 | `OWNER_SEED_PASSWORD` | ✅（首次部署 / 重置） | 站主强密码：至少 8 位且同时包含字母和数字。首次部署（空表）写入；已有站主平时部署自动跳过、不会覆盖已改密码。**忘记密码重置时**：先把这个 Secret 改成新密码，再手动触发并勾选 `reset_owner_credentials`。密码只从 Secret 读取，绝不会放进公开的 Run workflow 输入或日志 |
 | `REGISTRY_URL` | 可选 | 覆盖默认注册中心 |
+| `DEFAULT_PEERS_JSON` | 可选 | 默认节点配置（JSON：`{ "peers": [{ "worker_b_url", "handle", "display_name" }] }`）。部署时写入本节点 D1 `system_config.default_peers_json`；本节点地址命中列表时开启好友申请自动同意/回关；新节点首次部署由 Cron 自动关注并向这些节点发起好友申请。未配置时自动跳过，不影响普通部署；私有仓也可放在 `apps/worker-a/scripts/default-peers.json`（公开快照不包含该文件） |
 | `TURN_KEY_ID` / `TURN_KEY_SECRET` | 可选 | 自动 TURN Key；首次部署自动创建，之后可复用。配置 `GH_SECRETS_TOKEN` 后由工作流自动写回；也可手动预置 |
 | `GH_SECRETS_TOKEN` | 推荐 | PAT（classic `repo`，或 fine-grained `Secrets: Read and write`）；用于把本次 TURN Key 与 `PASSWORD_PROOF_PEPPER` 自动持久化到仓库 Secrets，避免每次部署新建 Key，并保留站主凭证校验密钥的备份 |
 | `PASSWORD_PROOF_PEPPER` | 推荐 | 站主凭证校验密钥（≥32 字符）。首次部署自动生成并注入 Worker A；配置 `GH_SECRETS_TOKEN` 后由工作流写回本 Secret。**丢失会锁死站主登录**，请另外备份到密码管理器；详见 [`deploy.md`](./deploy.md)「PASSWORD_PROOF_PEPPER」 |

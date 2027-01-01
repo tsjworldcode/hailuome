@@ -13,6 +13,7 @@ import { getDmKekMaterial, isDmLegacyIdentityPending } from '../lib/dmSession';
 import {
   buildConversationSummaries,
   decryptDmMessageItem,
+  invalidateDmWrappedKeysCache,
   type DmItemFailure,
   deleteLocalConversation,
   DmArchiveFailedError,
@@ -864,7 +865,19 @@ export function Messages() {
     if (!conversationId || loadingHistory || loadingOlderDm) return;
     setHistoryIssue(null);
     setOlderCursorDm(null);
+    // 重新读取 D1 最新包裹并清掉本会话临时的 key 暂不可用提示；若失败仍在会由本次加载重新写回。
+    invalidateDmWrappedKeysCache();
+    setFailures(prev => prev.filter(f => !(f.conversationId === conversationId && f.reason === 'key')));
     await loadInitialDmHistory(conversationId, dmSessionSeqRef.current);
+  }
+
+  /** 旧历史页的“重新加载历史”：刷新包裹缓存并重试原游标，成功后清除对应 key 提示。 */
+  async function retryConversationIssue(issue: DmItemFailure | undefined): Promise<void> {
+    if (!issue) return;
+    invalidateDmWrappedKeysCache();
+    setFailures(prev => prev.filter(f => !(f.conversationId === issue.conversationId && f.reason === 'key')));
+    if (issue.historyCursor) await loadOlderDmHistory(issue.historyCursor);
+    else await retryDmHistory();
   }
 
   /** DM-RELIABILITY-C：重新扫描入口 — 丢弃游标从首页重走全部历史页，发现迟到旧消息并对账。 */
@@ -1483,8 +1496,7 @@ export function Messages() {
       {(conversationIssue || inboundDecryptFailures > 0) && (
         <div class={`mx-3 mt-3 space-y-2 ${showListOnMobile ? 'hidden min-[960px]:block' : ''}`}>
           {conversationIssue && <p role="status" data-dm-issue={reason} class="text-sm">{conversationIssue}{' '}
-            <button type="button" class="underline" onClick={() => void (issue?.historyCursor
-              ? loadOlderDmHistory(issue.historyCursor) : retryDmHistory())}>{t('messagesHistoryRetry')}</button>
+            <button type="button" class="underline" onClick={() => void retryConversationIssue(issue)}>{t('messagesHistoryRetry')}</button>
           </p>}
           {inboundDecryptFailures > 0 && (
             <div
