@@ -36,7 +36,7 @@
 
 <p align="center"><sub>Chinese login / English login / Home timeline (click an image to open the full-size screenshot)</sub></p>
 
-> These are real screenshots of the running app. More UI screenshots and a public read-only demo node will be added later; please treat the running app as the source of truth.
+> These screenshots show a running node. The current interface may differ.
 
 ---
 
