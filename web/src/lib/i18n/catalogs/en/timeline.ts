@@ -52,6 +52,7 @@ export default {
   homeTitle: 'Home',
   lightboxClose: 'Close',
   lightboxCloseAria: 'Close image viewer',
+  lightboxFitWidth: 'Fit width',
   lightboxHintPinch: 'Pinch to zoom',
   lightboxHintSwipe: 'Swipe left or right to change image; swipe down to close',
   lightboxNext: 'Next',

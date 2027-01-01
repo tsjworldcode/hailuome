@@ -52,6 +52,7 @@ export default {
   homeTitle: '首页',
   lightboxClose: '关闭',
   lightboxCloseAria: '关闭灯箱',
+  lightboxFitWidth: '适应宽度',
   lightboxHintPinch: '双指可缩放',
   lightboxHintSwipe: '左右滑切换图片，向下划关闭',
   lightboxNext: '下一张',

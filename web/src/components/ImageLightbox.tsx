@@ -23,9 +23,13 @@ import type { CSSProperties, VNode } from 'preact';
 import { t } from '../lib/i18n';
 import { MediaImage } from './MediaImage';
 
-/** 缩放下限 / 上限（CSS transform: scale 倍数） */
+/**
+ * 缩放下限 / 上限（CSS transform: scale 倍数）
+ * UX-APPLE-10d：上限 8x——长截图在 80vh 适配高度下可能只有约 90px 宽（如 1080×7896 文章截图），
+ * 4x 仍不足以让文字放大到帖子卡片宽度；同时视口固定为 90vw×80vh，放大后可平移查看全图。
+ */
 const MIN_SCALE = 1;
-const MAX_SCALE = 4;
+const MAX_SCALE = 8;
 const SCALE_STEP = 0.25;
 
 /** 触屏手势阈值（按屏宽/屏高比例计算触发距离） */
@@ -77,7 +81,8 @@ export function ImageLightbox({
   const hasMultiple = total > 1;
 
   // UX-APPLE-10c：平移必须跨手势累积，并按裁剪框限制范围，避免松手/再次拖动时回弹或把图片拖出屏幕
-  const stageRef = useRef<HTMLButtonElement | null>(null);
+  // UX-APPLE-10d：裁剪框改为固定的 90vw×80vh 视口（不再随未放大图片 shrink-to-fit 成一条窄缝）
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const txRef = useRef(0);
   const tyRef = useRef(0);
   const dragOriginRef = useRef<{ tx: number; ty: number }>({ tx: 0, ty: 0 });
@@ -217,8 +222,12 @@ export function ImageLightbox({
     }
 
     function onPointerDown(event: PointerEvent): void {
-      // 只响应 touch / pen，避免桌面鼠标误进入拖动状态机
-      if (event.pointerType === 'mouse') return;
+      // UX-APPLE-10d：桌面鼠标在已放大时允许拖动平移（1x 时保留单击关闭/双击放大，不进入拖动状态机）
+      if (event.pointerType === 'mouse') {
+        if (event.button !== 0 || scaleRef.current <= MIN_SCALE + 0.01) return;
+        const stage = stageRef.current;
+        if (!stage || !(event.target instanceof Node) || !stage.contains(event.target)) return;
+      }
       pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
       const pointCount = pointersRef.current.size;
       if (pointCount === 1) {
@@ -365,6 +374,17 @@ export function ImageLightbox({
   function bumpScale(delta: number): void {
     commitScale(scaleRef.current + delta);
   }
+  /** UX-APPLE-10d：把长截图/纵向图片一次放大到视口宽度（不超过 MAX_SCALE），并定位到顶部方便阅读 */
+  function fitWidth(): void {
+    const stage = stageRef.current;
+    const img = stage ? (stage.querySelector('img') as HTMLImageElement | null) : null;
+    if (!stage || !img || img.offsetWidth <= 0) return;
+    const next = clamp(stage.clientWidth / img.offsetWidth, MIN_SCALE, MAX_SCALE);
+    commitScale(next);
+    const maxY = Math.max(0, (img.offsetHeight * next - stage.clientHeight) / 2);
+    if (maxY > 0) commitPan(0, maxY, next);
+    else resetPan();
+  }
   function resetTransform(): void {
     commitScale(MIN_SCALE);
     resetPan();
@@ -431,6 +451,15 @@ export function ImageLightbox({
           </button>
           <button
             type="button"
+            onClick={fitWidth}
+            aria-label={t('lightboxFitWidth')}
+            title={t('lightboxFitWidth')}
+            class="inline-flex h-9 items-center justify-center rounded-full bg-white/10 px-3 text-xs text-white transition hover:bg-white/20"
+          >
+            {t('lightboxFitWidth')}
+          </button>
+          <button
+            type="button"
             onClick={onClose}
             aria-label={t('lightboxCloseAria')}
             title={t('lightboxClose')}
@@ -479,10 +508,13 @@ export function ImageLightbox({
         </button>
       )}
 
-      {/* 当前图：点击图片 = 重置缩放或关闭；双击 = 缩放切换 */}
-      <div class="flex max-h-[80vh] max-w-[90vw] items-center justify-center">
+      {/* 当前图：固定视口裁剪（90vw×80vh），图片按 80vh/90vw 适配后在其内部缩放平移；
+          点击图片 = 重置缩放或关闭；双击 = 缩放切换 */}
+      <div
+        ref={stageRef}
+        class="relative flex h-[80vh] w-[90vw] items-center justify-center overflow-hidden"
+      >
         <button
-          ref={stageRef}
           type="button"
           onClick={() => {
             if (consumeSuppressedClick()) return;
@@ -492,7 +524,9 @@ export function ImageLightbox({
           onDblClick={() => {
             bumpScale(scale >= MAX_SCALE ? -MAX_SCALE + MIN_SCALE : SCALE_STEP * 2);
           }}
-          class="block max-h-[80vh] max-w-[90vw] cursor-zoom-in overflow-hidden rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+          class={`block max-h-full max-w-full overflow-visible rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+            scale > MIN_SCALE ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'
+          }`}
         >
           <MediaImage
             key={currentSrc}
