@@ -33,7 +33,6 @@ import {
   Smartphone,
   Globe,
   Link2,
-  Clock,
   Shield,
   HardDrive,
   BadgeCheck,
@@ -65,7 +64,6 @@ export type SettingsSectionKey =
   | 'registryProfile'
   | 'urlChange'
   | 'totp'
-  | 'ownerSessions'
   | 'endpoint'
   | 'readProtection'
   | 'mediaStorage'
@@ -148,7 +146,6 @@ export const SETTINGS_CATEGORIES: ReadonlyArray<SettingsCategoryDef> = [
     icon: SlidersHorizontal,
     sections: [
       'urlChange',
-      'ownerSessions',
       'registryDiagnostics',
       'ownerEngagement',
       'rtcIce',
@@ -220,7 +217,6 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSectionDef> = [
 
   /* 高级（运维 / 排障；URL 换绑与会话管理也归此） */
   { key: 'urlChange',          category: 'advanced',   icon: Link2,       descKey: 'settingsSectionUrlChangeDesc' },
-  { key: 'ownerSessions',      category: 'advanced',   icon: Clock,       descKey: 'settingsSectionOwnerSessionsDesc' },
   { key: 'registryDiagnostics', category: 'advanced',  icon: Activity,    descKey: 'settingsSectionRegistryDiagnosticsDesc' },
   { key: 'ownerEngagement',     category: 'advanced',  icon: ChartColumn, descKey: 'settingsSectionOwnerEngagementDesc' },
   { key: 'rtcIce',              category: 'advanced',  icon: Radio,       descKey: 'settingsSectionRtcIceDesc' },

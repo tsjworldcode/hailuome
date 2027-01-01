@@ -11,6 +11,7 @@ import { resolveIdentityDb } from '../db/bindings';
 import {
   checkLoginLockout,
   clearLoginFailures,
+  deriveLoginAttemptKey,
   recordLoginFailure,
 } from './loginAttempts';
 import { resolveTrustedClientIp } from './ownerGatewayIp';
@@ -76,10 +77,12 @@ export async function assertUrlChangeStepUp(
   }
 
   const ip = await resolveTrustedClientIp(c, bodyText);
+  // PRIVACY-LOGIN-RECORD-OFF-1：频控键改用键控哈希，不把明文 IP 写入 D1
+  const attemptKey = await deriveLoginAttemptKey(ip, c.env.JWT_SECRET);
   // M-OPT-SPLIT-3 试点：login_attempts 走 IDENTITY_DB（lib/loginAttempts.ts）。
   // M-OPT-SPLIT-4：owner_credentials / owner_totp_* 同库；一次解析，闭包共享。
   const identityDb = resolveIdentityDb(c.env);
-  const lockStatus = await checkLoginLockout(identityDb, ip);
+  const lockStatus = await checkLoginLockout(identityDb, attemptKey);
   if (lockStatus.locked) {
     return {
       ok: false,
@@ -102,7 +105,7 @@ export async function assertUrlChangeStepUp(
     c.env.PASSWORD_PROOF_PEPPER ?? '',
   );
   if (!passwordOk) {
-    await recordLoginFailure(identityDb, ip);
+    await recordLoginFailure(identityDb, attemptKey);
     return {
       ok: false,
       status: 401,
@@ -133,7 +136,7 @@ export async function assertUrlChangeStepUp(
   }
 
   if (totpStep.kind === 'totp_invalid' || totpStep.kind === 'recovery_invalid') {
-    await recordLoginFailure(identityDb, ip);
+    await recordLoginFailure(identityDb, attemptKey);
     return {
       ok: false,
       status: 401,
@@ -145,6 +148,6 @@ export async function assertUrlChangeStepUp(
     };
   }
 
-  await clearLoginFailures(identityDb, ip);
+  await clearLoginFailures(identityDb, attemptKey);
   return null;
 }

@@ -679,33 +679,6 @@ export interface OnlineStatusSnapshot {
   readonly owner_dormant_feed_policy: OwnerDormantFeedPolicy;
 }
 
-/** M34-4：Settings 最近登录设备（无完整明文 IP；M34-4b 可含脱敏 ip_masked） */
-export interface OwnerSessionListItem {
-  readonly session_id: string;
-  readonly created_at: string;
-  readonly last_seen_at: string;
-  readonly ended_at: string | null;
-  readonly ip_country: string | null;
-  /** M34-4b：脱敏 IP，如 203.0.113.* */
-  readonly ip_masked: string | null;
-  readonly user_agent_family: string | null;
-  readonly channel: string;
-  readonly is_current: boolean;
-  readonly is_active: boolean;
-  readonly can_revoke_jwt: boolean;
-}
-
-export interface OwnerSessionListResponse {
-  readonly items: readonly OwnerSessionListItem[];
-}
-
-export interface OwnerSessionRevokeResult {
-  readonly ended: boolean;
-  readonly jwt_revoked: boolean;
-  readonly is_current: boolean;
-  readonly owner_engagement: OwnerEngagementStatus;
-}
-
 export interface FeedAggregateRunResult {
   readonly status: string;
   readonly fetched: number;
@@ -1456,10 +1429,6 @@ export interface WorkerAClient {
   getOnlineStatus(): Promise<OnlineStatusSnapshot>;
   /** M34-2：手动跑一轮关注流聚合（绕过 dormant skip） */
   runFeedAggregateNow(): Promise<FeedAggregateRunResult>;
-  /** M34-4：最近登录设备列表 */
-  listOwnerSessions(input?: { limit?: number }): Promise<OwnerSessionListResponse>;
-  /** M34-4：注销指定会话（可踢掉其它设备 JWT） */
-  revokeOwnerSession(sessionId: string): Promise<OwnerSessionRevokeResult>;
   getRegistryRecommendedUsers(): Promise<RegistryRecommendedUsersResponse>;
   /** 右栏「推荐关注」立即向注册中心拉一次推荐 */
   refreshRegistryRecommendedUsers(): Promise<RegistryRecommendationsRefreshResult>;

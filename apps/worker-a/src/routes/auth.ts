@@ -208,14 +208,9 @@ authApp.post('/login', (c) =>
   const totpCode = typeof body.totp_code === 'string' ? body.totp_code.trim() : '';
   const recoveryCode = typeof body.recovery_code === 'string' ? body.recovery_code.trim() : '';
 
-  // ---- 2. 可信 IP 仅作频控键；NCF-2B：判定下沉 services/auth runOwnerLogin ----
-  // 防身份关联：attemptKey 不得写入对外 message / JSON 回显字段。
+  // ---- 2. 可信 IP 仅作频控键（键控哈希后入库）；NCF-2B：判定下沉 services/auth runOwnerLogin ----
+  // 防身份关联：attemptKey 不得写入对外 message / JSON 回显字段，也不保存为设备记录。
   const attemptKey = await resolveTrustedClientIp(c, bodyText);
-  const clientMeta = {
-    clientIp: attemptKey,
-    ipCountry: (c.req.header('CF-IPCountry') ?? '').trim().slice(0, 2) || null,
-    userAgent: c.req.header('User-Agent') ?? null,
-  };
   const result = await executeOwnerLogin(c.env, {
     attemptKey,
     username,
@@ -228,11 +223,7 @@ authApp.post('/login', (c) =>
   // metric 仅记 status 枚举（ok / invalid / locked / …），禁止写 IP / username
   writeCounter(c.env, 'auth.login', { status: result.status });
   span.setAttribute('auth.login.status', result.status);
-  return ownerLoginResultToResponse(c, result, {
-    ...clientMeta,
-    totpCode,
-    recoveryCode,
-  });
+  return ownerLoginResultToResponse(c, result);
   }),
 );
 
@@ -242,36 +233,19 @@ function extractBearerToken(c: Ctx): string | null {
   return m?.[1]?.trim() || null;
 }
 
-/** 将深模块 result 映射为历史 HTTP JSON 契约；M34-1 成功时附带 session_id。 */
+/** 将深模块 result 映射为历史 HTTP JSON 契约；不再返回 session_id / 不写登录设备记录。 */
 async function ownerLoginResultToResponse(
   c: Ctx,
   result: OwnerLoginResult,
-  meta: {
-    clientIp: string;
-    ipCountry: string | null;
-    userAgent: string | null;
-    totpCode: string;
-    recoveryCode: string;
-  },
 ): Promise<Response> {
   if (result.status === 'ok' && result.data?.token) {
     const { token, expires_at, legacy_mode, must_change_credentials } = result.data;
-    let sessionId: string | undefined;
     try {
-      const { recordOwnerLoginSuccess } = await import('../services/ownerEngagement/sessionLifecycle');
-      const sess = await recordOwnerLoginSuccess(c.env, {
-        token,
-        legacyMode: legacy_mode === true,
-        ...(meta.totpCode ? { totpCode: meta.totpCode } : {}),
-        ...(meta.recoveryCode ? { recoveryCode: meta.recoveryCode } : {}),
-        clientIp: meta.clientIp,
-        ipCountry: meta.ipCountry,
-        userAgent: meta.userAgent,
-      });
-      sessionId = sess.session_id;
+      // PRIVACY-LOGIN-RECORD-OFF-1：登录成功只更新站主活跃时间（system_config），不保存设备/IP/审计行
+      const { markOwnerEngagementActive } = await import('../services/ownerEngagement/sessionLifecycle');
+      await markOwnerEngagementActive(c.env);
     } catch (err) {
-      // 会话审计失败不阻断登录（JWT 已签发）
-      console.warn('[auth/login] owner session record failed', err);
+      console.warn('[auth/login] owner engagement update failed', err);
     }
     return c.json({
       ok: true,
@@ -280,33 +254,8 @@ async function ownerLoginResultToResponse(
         expires_at,
         ...(legacy_mode ? { legacy_mode: true } : {}),
         ...(must_change_credentials ? { must_change_credentials: true } : {}),
-        ...(sessionId ? { session_id: sessionId } : {}),
       },
     });
-  }
-
-  // M34-1：失败审计（TOTP_REQUIRED 不算失败；锁定也不记登录方法失败）
-  if (
-    result.status === 'invalid' ||
-    result.status === 'totp_invalid' ||
-    result.status === 'recovery_invalid'
-  ) {
-    try {
-      const { recordOwnerLoginFailure } = await import('../services/ownerEngagement/sessionLifecycle');
-      await recordOwnerLoginFailure(c.env, {
-        loginMethod:
-          result.status === 'totp_invalid'
-            ? 'totp'
-            : result.status === 'recovery_invalid'
-              ? 'recovery'
-              : 'password',
-        clientIp: meta.clientIp,
-        ipCountry: meta.ipCountry,
-        userAgent: meta.userAgent,
-      });
-    } catch {
-      /* 审计失败忽略 */
-    }
   }
 
   if (result.status === 'locked') {
@@ -374,36 +323,22 @@ authApp.post('/session/heartbeat', async (c) => {
   if (!token) {
     return c.json({ ok: false, error_code: 'UNAUTHORIZED', message: '缺少登录凭证' }, 401);
   }
-  let body: { session_id?: unknown } = {};
+  // PRIVACY-LOGIN-RECORD-OFF-1：心跳只更新活跃时间，不读取 IP/UA、不记录设备会话
   try {
-    body = (await c.req.json()) as { session_id?: unknown };
-  } catch {
-    body = {};
+    const { markOwnerEngagementActive } = await import('../services/ownerEngagement/sessionLifecycle');
+    const result = await markOwnerEngagementActive(c.env);
+    return c.json({
+      ok: true,
+      data: {
+        session_id: '',
+        owner_engagement: 'active',
+        last_seen_at: result.last_seen_at,
+      },
+    });
+  } catch (err) {
+    console.warn('[auth/heartbeat] owner engagement update failed', err);
+    return c.json({ ok: true, data: { session_id: '', owner_engagement: 'active', last_seen_at: new Date().toISOString() } });
   }
-  const sessionId = typeof body.session_id === 'string' ? body.session_id.trim() : '';
-  const { heartbeatOwnerSession } = await import('../services/ownerEngagement/sessionLifecycle');
-  const result = await heartbeatOwnerSession(c.env, {
-    token,
-    sessionId: sessionId || null,
-    clientIp: await resolveTrustedClientIp(c, sessionId ? JSON.stringify(body) : '{}'),
-    ipCountry: (c.req.header('CF-IPCountry') ?? '').trim().slice(0, 2) || null,
-    userAgent: c.req.header('User-Agent') ?? null,
-  });
-  // M34-5：JWT 有效时心跳总会触达/重开会话；保留分支兼容历史 HeartbeatResult 联合类型
-  if (!result.ok) {
-    return c.json(
-      { ok: false, error_code: result.error_code, message: result.message },
-      result.httpStatus as 401 | 404,
-    );
-  }
-  return c.json({
-    ok: true,
-    data: {
-      session_id: result.session_id,
-      owner_engagement: result.owner_engagement,
-      last_seen_at: result.last_seen_at,
-    },
-  });
 });
 
 authApp.post('/logout', async (c) => {
@@ -411,25 +346,20 @@ authApp.post('/logout', async (c) => {
   if (!token) {
     return c.json({ ok: false, error_code: 'UNAUTHORIZED', message: '缺少登录凭证' }, 401);
   }
-  let body: { session_id?: unknown } = {};
   try {
-    body = (await c.req.json()) as { session_id?: unknown };
-  } catch {
-    body = {};
+    const { logoutOwnerSession } = await import('../services/ownerEngagement/sessionLifecycle');
+    const result = await logoutOwnerSession(c.env);
+    return c.json({
+      ok: true,
+      data: {
+        ended: result.ended,
+        owner_engagement: result.owner_engagement,
+      },
+    });
+  } catch (err) {
+    console.warn('[auth/logout] owner engagement update failed', err);
+    return c.json({ ok: true, data: { ended: false, owner_engagement: 'dormant' } });
   }
-  const sessionId = typeof body.session_id === 'string' ? body.session_id.trim() : '';
-  const { logoutOwnerSession } = await import('../services/ownerEngagement/sessionLifecycle');
-  const result = await logoutOwnerSession(c.env, {
-    token,
-    sessionId: sessionId || null,
-  });
-  return c.json({
-    ok: true,
-    data: {
-      ended: result.ended,
-      owner_engagement: result.owner_engagement,
-    },
-  });
 });
 
 // ---------------------------------------------------------------------------

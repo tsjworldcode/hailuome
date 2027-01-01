@@ -107,8 +107,6 @@ app.use('/api/local/rtc/turn-credentials', requireOwnerJWT());
 app.use('/api/local/follows/pull-probe', requireOwnerJWT());
 app.use('/api/local/online-status', requireOwnerJWT());
 app.use('/api/local/feed-aggregate/run', requireOwnerJWT());
-app.use('/api/local/owner-sessions', requireOwnerJWT());
-app.use('/api/local/owner-sessions/*', requireOwnerJWT());
 app.use('/api/local/operation-logs', requireOwnerJWT());
 app.use('/api/local/operation-logs/cleanup', requireOwnerJWT());
 app.use('/api/local/mutual-follows', requireOwnerJWT());

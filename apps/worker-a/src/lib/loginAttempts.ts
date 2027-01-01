@@ -29,6 +29,21 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * PRIVACY-LOGIN-RECORD-OFF-1：频控主键改为键控哈希，不再把明文 IP 写入 D1。
+ * 同一 IP 在密钥不变时可稳定映射，仅用于登录失败频控。
+ */
+export async function deriveLoginAttemptKey(ip: string, secret: string | undefined): Promise<string> {
+  const salt = (secret ?? '').trim() || 'hailuo-login-attempt-key';
+  const normalized = ip.trim() || 'unknown';
+  return sha256Hex(`${salt}\0${normalized}`);
+}
+
 /**
  * 提取客户端 IP，用于 login_attempts 频控 PK。
  *

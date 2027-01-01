@@ -8,8 +8,6 @@ import type {
   FollowPullProbeResult,
   FollowerTokenModeSetting,
   OnlineStatusSnapshot,
-  OwnerSessionListResponse,
-  OwnerSessionRevokeResult,
 } from './types';
 
 /** 关注 API 方法集 */
@@ -24,8 +22,6 @@ export function createFollowsApi(t: WorkerATransport): Pick<
   | 'probeFollowNodePulls'
   | 'getOnlineStatus'
   | 'runFeedAggregateNow'
-  | 'listOwnerSessions'
-  | 'revokeOwnerSession'
 > {
   return {
     async listFollows() {
@@ -113,24 +109,5 @@ export function createFollowsApi(t: WorkerATransport): Pick<
       return data.data;
     },
 
-    async listOwnerSessions(input) {
-      const q =
-        input?.limit != null && Number.isFinite(input.limit)
-          ? `?limit=${encodeURIComponent(String(Math.floor(input.limit)))}`
-          : '';
-      const data = await t.callWithJwt<{ data: OwnerSessionListResponse }>(
-        `/api/local/owner-sessions${q}`,
-      );
-      return data.data;
-    },
-
-    async revokeOwnerSession(sessionId) {
-      const id = encodeURIComponent(sessionId.trim());
-      const data = await t.callWithJwt<{ data: OwnerSessionRevokeResult }>(
-        `/api/local/owner-sessions/${id}`,
-        { method: 'DELETE' },
-      );
-      return data.data;
-    },
   };
 }

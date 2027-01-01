@@ -286,20 +286,6 @@ export const OWNER_GATEWAY_RULES = [
   },
   {
     "match": "exact",
-    "path": "/api/local/owner-sessions",
-    "methods": [
-      "GET"
-    ]
-  },
-  {
-    "match": "prefix",
-    "pathPrefix": "/api/local/owner-sessions/",
-    "methods": [
-      "DELETE"
-    ]
-  },
-  {
-    "match": "exact",
     "path": "/api/local/registry-recommended-users",
     "methods": [
       "GET"

@@ -134,9 +134,9 @@ X-Signature: <ed25519_signature_hex>
 >
 > **推荐流程**：`GET /auth/login-params?username=` → 浏览器 `derivePasswordHash` → `POST /auth/login` 传 `password_hash`。
 >
-> **失败频控**：同 IP 在 **15 分钟内累计 5 次失败** 自动锁定 **5 分钟**，期间任何登录请求（含正确凭证）一律返 `LOGIN_LOCKED`。客户端 IP 优先级 `CF-Connecting-IP > X-Forwarded-For 首段 > 'unknown'`。
+> **失败频控**：同 IP 在 **15 分钟内累计 5 次失败** 自动锁定 **5 分钟**，期间任何登录请求（含正确凭证）一律返 `LOGIN_LOCKED`。客户端 IP 优先级 `CF-Connecting-IP > X-Forwarded-For 首段 > 'unknown'`；**PRIVACY-LOGIN-RECORD-OFF-1** 起 `login_attempts` 只存键控 SHA-256 哈希（`deriveLoginAttemptKey`），不落明文 IP。
 >
-> **M34-1**：成功登录额外写入 D1 `owner_sessions` / `owner_login_events`（IP 仅存 hash，禁止明文回显），并返回 `session_id`；Web 用其做心跳。
+> **PRIVACY-LOGIN-RECORD-OFF-1**：已取消最近登录设备 / 登录审计记录；登录成功只更新 `system_config.owner_engagement=active` / `owner_last_seen_at`，**不写** `owner_sessions` / `owner_login_events`，不保存 IP/脱敏 IP/国家/设备 UA，响应**不再返回** `session_id`。
 
 **请求体（正式路径，推荐）**：
 ```json
@@ -181,8 +181,7 @@ X-Signature: <ed25519_signature_hex>
   "data": {
     "token": "<jwt>",
     "expires_at": "2026-01-02T00:00:00.000Z",
-    "legacy_mode": true,
-    "session_id": "oss_…"
+    "legacy_mode": true
   }
 }
 ```
@@ -192,7 +191,6 @@ X-Signature: <ed25519_signature_hex>
 - `expires_at`：ISO 8601 过期时间
 - `legacy_mode?: boolean`：仅老 secret 回落路径下为 true，正式路径不出现该字段
 - `must_change_credentials?: boolean`：M8-7 命令行部署注入默认 `admin`/`admin` 后为 true；前端应引导用户走 `change-password` 更换用户名与密码
-- `session_id?: string`：**M34-1** 浏览器会话 ID；Web 心跳 / 登出携带；审计失败时可能省略
 
 **错误码**：
 - `AUTH_INVALID`（401）：**用户名不存在 / 密码错误 / 缺字段 一律返此码**，响应内容完全一致以防用户名枚举
@@ -203,42 +201,31 @@ X-Signature: <ed25519_signature_hex>
 
 ### POST /auth/session/heartbeat
 
-**JWT 鉴权**。**M34-1 / M34-5**：更新 `owner_sessions.last_seen_at`，并写 `system_config.owner_engagement=active` / `owner_last_seen_at`。心跳窗口默认 300s（`OWNER_SESSION_TTL_SEC`）。
-
-**请求体**（可空对象）：
-```json
-{ "session_id": "oss_…" }
-```
-
-无 `session_id` 时按 JWT 指纹续开或复用最近未结束会话。
-
-**M34-5**：若携带的 `session_id` 已超时 / 已结束 / 指纹不符，但 **JWT 仍有效**，服务端**自动结束旧行并重开会话**，返回新的 `session_id` 与 `owner_engagement=active`，**不再**因旧会话卡死返回 `SESSION_EXPIRED` / `SESSION_NOT_FOUND`（避免「浏览器还登录着、Cron 却永久 dormant」）。
+**JWT 鉴权**。**PRIVACY-LOGIN-RECORD-OFF-1**：只更新 `system_config.owner_engagement=active` / `owner_last_seen_at`（用于 dormant Feed 节能门控，心跳窗口默认 300s `OWNER_SESSION_TTL_SEC`）；**不读 IP/国家/User-Agent，不写 `owner_sessions` / `owner_login_events`**。请求体可为空对象（忽略 `session_id`）。
 
 **成功**：
 ```json
 {
   "ok": true,
   "data": {
-    "session_id": "oss_…",
+    "session_id": "",
     "owner_engagement": "active",
     "last_seen_at": "2026-08-29T08:00:00.000Z"
   }
 }
 ```
 
-**错误码**：`UNAUTHORIZED`（401，缺/无效 JWT）。响应**不含**明文 IP。（历史 `SESSION_NOT_FOUND` / `SESSION_EXPIRED` 仅兼容旧客户端；当前实现在 JWT 有效时不返回。）
+**错误码**：`UNAUTHORIZED`（401，缺/无效 JWT）。
 
 ### POST /auth/logout
 
-**JWT 鉴权**。**M34-1**：结束当前 `session_id`（或该 JWT 最近开会话）；若无其它窗口内活跃会话则 `owner_engagement=dormant`。
-
-**请求体**（可空）：`{ "session_id": "oss_…" }`
+**JWT 鉴权**。**PRIVACY-LOGIN-RECORD-OFF-1**：仅把 `system_config.owner_engagement` 置为 `dormant`（不维护设备会话行，`ended` 恒为 false）。
 
 **成功**：
 ```json
 {
   "ok": true,
-  "data": { "ended": true, "owner_engagement": "dormant" }
+  "data": { "ended": false, "owner_engagement": "dormant" }
 }
 ```
 
@@ -1052,70 +1039,9 @@ TOTP 管理接口均需站主 JWT。启用、禁用、刷新恢复码还必须�
 
 ---
 
-### GET /api/local/owner-sessions
+### GET /api/local/owner-sessions / DELETE /api/local/owner-sessions/:sessionId（已移除）
 
-**JWT 鉴权**（M34-4）。Settings「最近登录设备」列表。
-
-**查询参数**：`limit`（可选，默认 20，上限 50）。
-
-**响应**（**禁止**回显 `ip_hash` / `token_hash` / `jwt_fingerprint` / **完整明文 IP**；**允许**脱敏 `ip_masked`）：
-```json
-{
-  "ok": true,
-  "data": {
-    "items": [
-      {
-        "session_id": "oses_01HXYZ",
-        "created_at": "2026-08-29T10:00:00.000Z",
-        "last_seen_at": "2026-08-29T11:00:00.000Z",
-        "ended_at": null,
-        "ip_country": "SG",
-        "ip_masked": "203.0.113.*",
-        "user_agent_family": "Chrome / Windows",
-        "channel": "web",
-        "is_current": true,
-        "is_active": true,
-        "can_revoke_jwt": true
-      }
-    ]
-  }
-}
-```
-
-| 字段 | 说明 |
-|------|------|
-| `ip_masked` | M34-4b：脱敏 IP（IPv4 `a.b.c.*` / IPv6 前 4 hextet + `:*`）；旧会话可空 |
-| `is_current` | 是否为本请求 JWT 对应会话 |
-| `is_active` | 未结束且仍在 `OWNER_SESSION_TTL_SEC` 心跳窗内 |
-| `can_revoke_jwt` | 是否存有 `token_hash`（迁移前旧会话可能为 false，仍可结束会话行） |
-
-**错误码**：`UNAUTHORIZED` · `OWNER_SESSIONS_LIST_FAILED`
-
----
-
-### DELETE /api/local/owner-sessions/:sessionId
-
-**JWT 鉴权**（M34-4）。结束指定会话；若有 `token_hash` 则写入 `revoked_tokens` 使该设备 JWT 立即失效；然后**删除** `owner_sessions` 这一行，设置页列表不再显示。登录审计 `owner_login_events` 不删。
-
-**响应**：
-```json
-{
-  "ok": true,
-  "data": {
-    "ended": true,
-    "jwt_revoked": true,
-    "is_current": false,
-    "owner_engagement": "active"
-  }
-}
-```
-
-| 字段 | 说明 |
-|------|------|
-| `is_current` | 若为 true，前端应清本地 JWT 并回到登录页 |
-| `jwt_revoked` | 是否已写入 `revoked_tokens`（无 hash 的旧会话可能为 false） |
-
-**错误码**：`UNAUTHORIZED` · `SESSION_ID_REQUIRED` · `SESSION_NOT_FOUND` · `OWNER_SESSION_REVOKE_FAILED`
+**PRIVACY-LOGIN-RECORD-OFF-1（2027-01-01）**：已取消「最近登录设备」功能，上述两个端点、Settings 高级对应分区、Owner Gateway allowlist 规则与前端客户端方法均已移除。历史数据由 migration `0105_purge_login_ip_records.sql` 清空（`owner_sessions` / `owner_login_events` / `login_attempts`），之后不再记录设备/IP 数据。
 
 ---
 
@@ -5042,7 +4968,7 @@ v4 时代另有周期 `maybeScheduleRegistryPolicyPoll` / `maybeScheduleRegistry
 
 **站主 `dormant`（未登录浏览器）时 Cron 节能（M34-2 ✅ / M34-2b 纠偏）**：默认 **跳过** `feed-aggregate`（不主动拉关注节点帖子）；`url-change-notify` 为 `active_only`；`probe-storage` dormant 降为每 6h。**不跳过** presence（R-MSG-2c）、D1 GC；**不跳过** 群 `group-sync-batch` / `group-outbox-retry` / `group-media-mirror-retry`（群成员发信与 sync 义务，与浏览器是否打开无关）；DM/群 **被动收件** 不变。粉丝读 Worker B `/feed` 仍用已有 KV 缓存（可能变陈旧直至站主再次登录或 `POST /api/local/feed-aggregate/run`）。
 
-env：`OWNER_SESSION_TTL_SEC`（默认 300）；`OWNER_DORMANT_FEED_POLICY=skip|slow|normal`（默认 `skip`，M34-2 生效）。登录审计表 `owner_sessions` / `owner_login_events`（D1 only，IP 哈希存储）。
+env：`OWNER_SESSION_TTL_SEC`（默认 300）；`OWNER_DORMANT_FEED_POLICY=skip|slow|normal`（默认 `skip`，M34-2 生效）。**PRIVACY-LOGIN-RECORD-OFF-1 起**不再记录 `owner_sessions` / `owner_login_events` 或任何 IP/设备信息（仅保留 `system_config` 活跃时间用于 dormant 节能）；登录失败频控 `login_attempts` 仅存键控哈希。
 
 **M34-3 · 注册中心双态**：`buildDailySyncPostBody` 附带 `owner_activity_hint`；注册中心写入 `users.owner_engagement` + **双槽位** `owner_last_online_at` / `owner_last_offline_at`（每用户最多两条、同槽覆盖、非累计；M34-3b），**仅** `/admin/api/users*` 可见，**禁止**进入 `GET /lookup`。
 

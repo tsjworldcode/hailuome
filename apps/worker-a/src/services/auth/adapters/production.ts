@@ -17,6 +17,7 @@ import { resolveIdentityDb } from '../../../db/bindings';
 import {
   checkLoginLockout,
   clearLoginFailures,
+  deriveLoginAttemptKey,
   recordLoginFailure,
 } from '../../../lib/loginAttempts';
 import {
@@ -77,9 +78,13 @@ export function createProductionOwnerLoginDeps(env: Env): OwnerLoginDeps {
   const identityDb = resolveIdentityDb(env);
   return {
     lockoutRepo: {
-      check: (attemptKey) => checkLoginLockout(identityDb, attemptKey),
-      recordFailure: (attemptKey) => recordLoginFailure(identityDb, attemptKey),
-      clearFailures: (attemptKey) => clearLoginFailures(identityDb, attemptKey),
+      // PRIVACY-LOGIN-RECORD-OFF-1：只以键控哈希作为频控键，D1 不保存明文 IP
+      check: async (attemptKey) =>
+        checkLoginLockout(identityDb, await deriveLoginAttemptKey(attemptKey, env.JWT_SECRET)),
+      recordFailure: async (attemptKey) =>
+        recordLoginFailure(identityDb, await deriveLoginAttemptKey(attemptKey, env.JWT_SECRET)),
+      clearFailures: async (attemptKey) =>
+        clearLoginFailures(identityDb, await deriveLoginAttemptKey(attemptKey, env.JWT_SECRET)),
     },
     credentialsRepo: {
       isEmpty: () => isOwnerCredentialsEmpty(identityDb),

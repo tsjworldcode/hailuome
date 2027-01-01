@@ -55,7 +55,6 @@ import { SettingsFollowerTokenSection } from './SettingsFollowerTokenSection';
 import { SettingsHiddenPostsSection } from './SettingsHiddenPostsSection';
 import { SettingsRegistryDiagnosticsSection } from './SettingsRegistryDiagnosticsSection';
 import { SettingsOwnerEngagementSection } from './SettingsOwnerEngagementSection';
-import { SettingsOwnerSessionsSection } from './SettingsOwnerSessionsSection';
 import { SettingsDmPrivacySection } from './SettingsDmPrivacySection';
 import { SettingsFriendRequestsSection } from './SettingsFriendRequestsSection';
 import { SettingsRtcIceSection } from './SettingsRtcIceSection';
@@ -146,7 +145,6 @@ function Settings(): VNode {
       visibleSections.has('registryProfile') ||
       visibleSections.has('totp') ||
       visibleSections.has('urlChange') ||
-      visibleSections.has('ownerSessions') ||
       visibleSections.has('ownerEngagement') ||
       visibleSections.has('publicProfile'));
 
@@ -336,8 +334,7 @@ function Settings(): VNode {
         {show('theme', () => <ThemeToggle />)}
         {show('language', () => <LanguageToggle />)}
 
-        {show('ownerSessions', () => <SettingsOwnerSessionsSection />)}
-        {show('registryDiagnostics', () => <SettingsRegistryDiagnosticsSection />)}
+          {show('registryDiagnostics', () => <SettingsRegistryDiagnosticsSection />)}
         {show('ownerEngagement', () => <SettingsOwnerEngagementSection />)}
         {show('rtcIce', () => <SettingsRtcIceSection />)}
 
