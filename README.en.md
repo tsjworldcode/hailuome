@@ -19,6 +19,7 @@
 ## Live node and official website
 
 - **Live node (5da477)**: [https://hailuo-web-5da477-67d8947e7678d16c63786f498d09.pages.dev/](https://hailuo-web-5da477-67d8947e7678d16c63786f498d09.pages.dev/)
+- **Android app (APK)**: [Download the latest APK](https://github.com/tsjworldcode/hailuo-android/releases/latest) (Android 10+; [source](https://github.com/tsjworldcode/hailuo-android))
 - **Official website**: [https://ava1314.eu.org/en/](https://ava1314.eu.org/en/) / [https://hailuome.pages.dev/](https://hailuome.pages.dev/)
 
 > The live node accepts only the original owner username and password; no public demo or guest account is offered.
