@@ -33,6 +33,20 @@ module.exports = {
           '"Source Han Sans SC"',
           'sans-serif',
         ],
+        // POST-FONT-1：帖子正文贴近 X/Twitter 的字体栈（Latin 先走系统无衬线，中文回落系统黑体）
+        post: [
+          '-apple-system',
+          'BlinkMacSystemFont',
+          '"Segoe UI"',
+          'Roboto',
+          'Helvetica',
+          'Arial',
+          '"PingFang SC"',
+          '"Hiragino Sans GB"',
+          '"Microsoft YaHei"',
+          '"Noto Sans SC"',
+          'sans-serif',
+        ],
         // 登录页：苹果常用系统栈（SF / 苹方），避开 Segoe 把中文衬成 Windows 黑体感
         apple: [
           '-apple-system',

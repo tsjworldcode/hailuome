@@ -320,6 +320,7 @@ export function PostDetail(): VNode {
       {ready && (
         <PostCard
           item={ready.item}
+          variant="detail"
           authorHandle={
             ready.isLocal && !isGuest ? ownHandle : ready.item.author_handle
           }

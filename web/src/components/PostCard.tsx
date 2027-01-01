@@ -72,6 +72,8 @@ export interface PostCardProps {
   readonly readOnly?: boolean;
   /** USER-PROFILE-1：作者头像/昵称点击跳转链接（本人 /profile，好友 /user/?node=&handle=） */
   readonly authorHref?: string;
+  /** POST-FONT-1：列表 15px/20px，详情页 17px/24px（对齐 X 时间线 / 单帖页字级） */
+  readonly variant?: 'timeline' | 'detail';
 }
 
 /**
@@ -139,7 +141,15 @@ export function PostCard({
   postHref,
   readOnly = false,
   authorHref,
+  variant = 'timeline',
 }: PostCardProps): VNode {
+  // POST-FONT-1：对齐 X 正文字级/行高/字距/颜色（浅色 #0f1419、深色 #e7e9ea）
+  const postTextClass =
+    variant === 'detail'
+      ? 'whitespace-pre-wrap break-words font-post tracking-normal font-normal text-[17px] leading-6 text-[#0f1419] dark:text-[#e7e9ea]'
+      : 'whitespace-pre-wrap break-words font-post tracking-normal font-normal text-[15px] leading-5 text-[#0f1419] dark:text-[#e7e9ea]';
+  const replyTextClass =
+    'whitespace-pre-wrap break-words font-post tracking-normal font-normal text-[15px] leading-5 text-[#0f1419] dark:text-[#e7e9ea]';
   useEffect(() => {
     initLanguage();
   }, []);
@@ -495,7 +505,7 @@ export function PostCard({
             ) : (
               <PostContent
                 content={item.content}
-                class="mt-1 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-900 dark:text-zinc-50"
+                class={`mt-1 ${postTextClass}`}
               />
             ))}
 
@@ -576,7 +586,7 @@ export function PostCard({
                 <>
                   <PostContent
                     content={originPost.content}
-                    class="mt-2 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-900 dark:text-zinc-50"
+                    class={`mt-2 ${postTextClass}`}
                   />
                   <PostLinkPreview content={originPost.content} preview={originPost.link_preview} />
                   {(originPost.video_urls?.length ?? 0) > 0 && (
@@ -757,7 +767,7 @@ export function PostCard({
                         <span aria-hidden="true">·</span>
                         <time dateTime={reply.created_at}>{formatRelativeTime(reply.created_at, now, language.value)}</time>
                       </div>
-                      <p class="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-900 dark:text-zinc-50">{reply.content}</p>
+                      <p class={`mt-0.5 ${replyTextClass}`}>{reply.content}</p>
                     </li>
                   ))}
                 </ul>
