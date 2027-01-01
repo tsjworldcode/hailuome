@@ -16,6 +16,15 @@
 
 ---
 
+## Live node and official website
+
+- **Live node (5da477)**: [https://hailuo-web-5da477-67d8947e7678d16c63786f498d09.pages.dev/](https://hailuo-web-5da477-67d8947e7678d16c63786f498d09.pages.dev/)
+- **Official website**: [https://ava1314.eu.org/en/](https://ava1314.eu.org/en/)
+
+> The live node accepts only the original owner username and password; no public demo or guest account is offered.
+
+---
+
 ## Screenshots
 
 <p align="center">
