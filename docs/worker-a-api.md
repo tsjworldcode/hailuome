@@ -2746,6 +2746,12 @@ envelope body：
 
 路由：`apps/worker-a/src/routes/node-settings.ts`（既有 `nodeSettingsApp`）。
 
+### 默认节点引导与自动同意（DEFAULT-PEERS-1）
+
+- 首次部署 `seed-default-owner.mjs --if-empty` 成功写入站主凭证时置 `system_config.default_peers_bootstrap_pending='true'`；Worker A Cron 在站主注册完成后认领一次：为三个默认节点（`5da477` / `04c0c5` / `2159b1`）写入本地 `follows` 并发起好友申请（跳过本节点自身，内部豁免 `ALREADY_FOLLOWING`），完成后置 `'false'`；用户之后取关不会被重新加回。
+- 三个默认目标节点（本节点公开基址命中 `DEFAULT_PEERS`）默认开启自动同意/自动回关：inbox 落库后经 `waitUntil` 调用 `acceptRequest` 写 follows 并投递 `accepted` outbox，仍走完整签名/黑名单/Pin/频控/公开公钥核对门禁。
+- `system_config.friend_requests_auto_accept_enabled` 可显式 `'true'` / `'false'` 覆盖（默认仅三个默认目标节点开启；其它节点默认关闭）。
+
 ### 群号窗诊断（`GET /api/node-settings/group-lifecycle` · V2-20 ✅ 已落地）
 
 - 鉴权：站主 JWT（既有 `nodeSettingsApp` 父中间件）。
@@ -5064,6 +5070,12 @@ envelope body：
 - `PATCH /api/node-settings/friend-requests` body=`{ allow_incoming: boolean }` — 站主开关
 
 路由：`apps/worker-a/src/routes/node-settings.ts`（既有 `nodeSettingsApp`）。
+
+### 默认节点引导与自动同意（DEFAULT-PEERS-1）
+
+- 首次部署 `seed-default-owner.mjs --if-empty` 成功写入站主凭证时置 `system_config.default_peers_bootstrap_pending='true'`；Worker A Cron 在站主注册完成后认领一次：为三个默认节点（`5da477` / `04c0c5` / `2159b1`）写入本地 `follows` 并发起好友申请（跳过本节点自身，内部豁免 `ALREADY_FOLLOWING`），完成后置 `'false'`；用户之后取关不会被重新加回。
+- 三个默认目标节点（本节点公开基址命中 `DEFAULT_PEERS`）默认开启自动同意/自动回关：inbox 落库后经 `waitUntil` 调用 `acceptRequest` 写 follows 并投递 `accepted` outbox，仍走完整签名/黑名单/Pin/频控/公开公钥核对门禁。
+- `system_config.friend_requests_auto_accept_enabled` 可显式 `'true'` / `'false'` 覆盖（默认仅三个默认目标节点开启；其它节点默认关闭）。
 
 ### 群号窗诊断（`GET /api/node-settings/group-lifecycle` · V2-20 ✅ 已落地）
 

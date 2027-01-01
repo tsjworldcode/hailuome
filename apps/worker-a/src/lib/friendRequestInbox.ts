@@ -42,7 +42,8 @@ import { normalizeWorkerBOrigin, normalizeHandleLocalSegment } from '@hailuo/sha
 import type { Env } from '../env';
 import { resolveLocalNodeUrlAliases, isLocalNodeUrlMatch } from './localPublicBaseUrl';
 import { checkAndIncrementFriendRequestInboxRate } from './friendRequestRateLimit';
-import { truncateFriendRequestMessage } from './friendRequests';
+import { truncateFriendRequestMessage, acceptRequest } from './friendRequests';
+import { deliverStatusOutbox } from './friendRequestOutboxDeliver';
 import { recordFriendRequestNotification } from './friendRequestNotify';
 import { isNodeBlacklisted } from './blacklistLookup';
 import { resolveContentDb, resolveIdentityDb } from '../db/bindings';
@@ -253,6 +254,64 @@ export async function isFriendRequestInboxEnabled(env: Env): Promise<boolean> {
   }
 }
 
+// ---- 2.1 自动同意/自动回关（DEFAULT-PEERS-1） ------------------------
+
+export const FRIEND_REQUEST_AUTO_ACCEPT_CONFIG_KEY = 'friend_requests_auto_accept_enabled';
+
+/**
+ * 是否开启“收到好友申请后自动同意并回关”。
+ * 默认关闭；部署脚本 ensure-default-peers 会在三个默认目标节点上把
+ * system_config.friend_requests_auto_accept_enabled 置为 'true'（其它节点不写/保持关闭）。
+ * 注意：自动同意仍走完整门禁（签名、黑名单、pin 校验、频控、公开档案公钥核对）。
+ */
+export async function isFriendRequestAutoAcceptEnabled(env: Env): Promise<boolean> {
+  try {
+    const row = await resolveIdentityDb(env)
+      .prepare(`SELECT value FROM system_config WHERE key = ? LIMIT 1`)
+      .bind(FRIEND_REQUEST_AUTO_ACCEPT_CONFIG_KEY)
+      .first<{ value: string }>();
+    const raw = (row?.value ?? '').trim().toLowerCase();
+    return raw === 'true' || raw === '1';
+  } catch {
+    return false;
+  }
+}
+
+export interface IngestFriendRequestInboxOptions {
+  /** 路由层传入：自动同意/回执投递放到 waitUntil，不阻塞 inbox 响应 */
+  readonly waitUntil?: (promise: Promise<unknown>) => void;
+}
+
+async function maybeAutoAcceptInboxRequest(
+  env: Env,
+  requestId: string,
+  options?: IngestFriendRequestInboxOptions,
+): Promise<void> {
+  const task = (async () => {
+    if (!(await isFriendRequestAutoAcceptEnabled(env))) return;
+    // 自动同意即“自动回关”：acceptRequest 会在本端 follows 写入 origin（对方节点）
+    const accepted = await acceptRequest(env, requestId);
+    if (!accepted.ok) {
+      if (accepted.error_code !== 'ALREADY_RESOLVED') {
+        console.warn('[friendRequestInbox] 自动同意失败', {
+          requestId,
+          error_code: accepted.error_code,
+        });
+      }
+      return;
+    }
+    // 回执投递给 origin；失败由既有 outbox cron 重试
+    await deliverStatusOutbox(env, requestId, 'accepted', env.ED25519_PRIVATE_KEY);
+  })().catch((err) => {
+    console.warn('[friendRequestInbox] 自动同意异常', err);
+  });
+  if (options?.waitUntil) {
+    options.waitUntil(task);
+    return;
+  }
+  await task;
+}
+
 // ---- 3. 黑名单门控（接收方专用） ------------------------------------
 // M-OPT-SPLIT-5：统一走 blacklistLookup（GOVERNANCE_DB）
 
@@ -303,6 +362,7 @@ export async function ingestFriendRequestInbox(
   rawBody: string,
   expectedPath: string,
   now: Date = new Date(),
+  options?: IngestFriendRequestInboxOptions,
 ): Promise<FriendRequestInboxResult<IngestFriendRequestInboxSuccess>> {
   // ---- 1) JSON 解析 + 字段校验 --------------------------------------
   let parsedJson: unknown;
@@ -404,6 +464,8 @@ export async function ingestFriendRequestInbox(
   // ---- 8) pending 幂等查重 ----------------------------------------
   const existingId = await findExistingPendingRequest(env, originNodeUrlNorm, body.target.handle);
   if (existingId) {
+    // 默认目标节点：重复投递时也尝试自动同意（例如首轮自动同意因远端公钥暂不可达失败）
+    await maybeAutoAcceptInboxRequest(env, existingId, options);
     return {
       ok: true,
       data: {
@@ -485,6 +547,9 @@ export async function ingestFriendRequestInbox(
     related_node_url: originNodeUrlNorm,
     ...(previewParts.length > 0 ? { content_preview: previewParts.join(' · ') } : {}),
   });
+
+  // 三个默认目标节点开启自动同意/自动回关
+  await maybeAutoAcceptInboxRequest(env, body.request_id, options);
 
   return {
     ok: true,

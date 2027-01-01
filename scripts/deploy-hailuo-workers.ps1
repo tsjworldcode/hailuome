@@ -236,6 +236,11 @@ try {
     $seedCode = Invoke-NpmCapture { & node $seedScript --production $seedModeArg --yes --from-env }
     if ($seedCode -ne 0) { throw "seed-default-owner.mjs failed" }
 
+    # DEFAULT-PEERS-1：写入默认节点列表（DEFAULT_PEERS_JSON 或私有仓本地 default-peers.json；都没有时脚本告警跳过）
+    $ensurePeersScript = Join-Path $RepoRoot "apps\worker-a\scripts\ensure-default-peers.mjs"
+    $ensurePeersCode = Invoke-NpmCapture { & node $ensurePeersScript --production --yes }
+    if ($ensurePeersCode -ne 0) { throw "ensure-default-peers.mjs failed" }
+
     # 资源名升级后 token URL 可能为空；finalize 在 Phase 3 才写回，此处先按项目名解析
     $resolveScript = Join-Path $ScriptsDir "resolve-deploy-worker-urls.mjs"
     if (Test-Path $resolveScript) {

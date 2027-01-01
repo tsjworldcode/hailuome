@@ -393,7 +393,16 @@ async function main() {
            WHERE key = 'owner_must_change_credentials' AND value = 'false'
          );`;
 
-  const seedSql = `${insertCred}\n${setFlag}`;
+  // DEFAULT-PEERS-1：仅首次部署写入站主凭证（--if-empty 且非 --force）时置一次引导标记；
+  // Worker A Cron 认领后会写入三个默认节点的关注并发起好友申请，完成后清为 'false'。
+  const bootstrapFlag =
+    !opts.force && opts.ifEmpty
+      ? `\n/* DEFAULT-PEERS-1：首次部署一次性默认关注/加好友引导标记（Cron 认领） */
+INSERT OR IGNORE INTO system_config (key, value, updated_at)
+VALUES ('default_peers_bootstrap_pending', 'true', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));`
+      : '';
+
+  const seedSql = `${insertCred}\n${setFlag}${bootstrapFlag}`;
 
   console.log('即将执行的 SQL（不含密码明文）：');
   console.log(seedSql.slice(0, 200) + '…');

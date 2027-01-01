@@ -3,6 +3,7 @@
  * NCF-WEB-2：PostCard 以展示为主；交互状态机在 hooks/postCard。
  * PostCardProps 保持稳定（Timeline / Profile 调用方零改）。
  */
+import '@fontsource-variable/inter';
 import type { VNode } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { MessageCircle, Repeat2, Heart, Bookmark, Share, EyeOff, Sparkles } from 'lucide-preact';

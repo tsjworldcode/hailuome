@@ -98,7 +98,10 @@ friendRequestsInternalApp.post('/inbox', async (c) => {
     return errorJson(c, 400, 'INVALID_BODY', '请求体为空');
   }
   const url = new URL(c.req.url);
-  const result = await ingestFriendRequestInbox(c.env, rawBody, url.pathname);
+  // DEFAULT-PEERS-1：默认目标节点自动同意/回执投递放 waitUntil，避免阻塞 inbox 响应
+  const result = await ingestFriendRequestInbox(c.env, rawBody, url.pathname, new Date(), {
+    waitUntil: (p) => c.executionCtx.waitUntil(p),
+  });
   return resultToResponse(c, result);
 });
 

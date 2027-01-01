@@ -81,6 +81,8 @@ async function main() {
   runWrangler(['deploy', '--env', 'production', '--config', 'apps/worker-a/wrangler.toml']);
   // 对齐本地 deploy-hailuo-workers：A deploy 后立刻 seed 站主
   runNode('scripts/ci-seed-default-owner.mjs');
+  // DEFAULT-PEERS-1：写入默认节点列表 + 默认目标节点自动同意开关
+  runNode('scripts/ci-ensure-default-peers.mjs');
   runWrangler(['deploy', '--env', 'production', '--config', 'apps/worker-b/wrangler.toml']);
 
   runNode('scripts/ci-put-secrets.mjs');

@@ -43,6 +43,7 @@ import {
   runRotatedHourlyGc,
 } from './handlers/cronBudget';
 import { maybeScheduleRegistryDailySync } from './handlers/registryDailySyncCron';
+import { runDefaultPeersBootstrap } from './lib/defaultPeersBootstrap';
 import { registerPrivateExtensions } from './private-extensions';
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -266,6 +267,8 @@ export default {
 
       // ── 每分钟（早退前）──
       // R-MSG-2c：日常只跑 presence；停周期 policy-digest / 推荐门闩（force/urgent 另路径）
+      // DEFAULT-PEERS-1：新节点首次部署后由 Cron 认领一次默认关注/加好友引导（无 pending 时仅 1 次 D1 读）
+      ctx.waitUntil(runDefaultPeersBootstrap(env));
       ctx.waitUntil(refreshPostsCacheIfDirty(env));
       // M-F2：取关清缓存后置 feed_latest_dirty，由本 cron 刷 feed:latest KV
       //      （F-01：HTTP 路径零 KV.put；dirty=false 时仅 1 次 SELECT，0 KV 写）

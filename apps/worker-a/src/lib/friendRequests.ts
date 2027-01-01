@@ -153,6 +153,12 @@ export interface ValidateTargetInput {
   readonly target_node_url: string;
   readonly target_handle: string;
   readonly message: string | null;
+  /**
+   * DEFAULT-PEERS-1：仅内部默认节点引导使用。
+   * 新节点首次部署会先写入对三个默认节点的 follows，再发起好友申请；
+   * 正常站主手动发起仍保持 ALREADY_FOLLOWING 门禁不变。
+   */
+  readonly allowAlreadyFollowing?: boolean;
 }
 
 export interface ValidatedTarget {
@@ -391,7 +397,8 @@ export async function validateTarget(
 
   // ---- 4. 本端已关注判定（单边；避免跨节点同步延迟误拒）-----------------
   // M17-FIX-4：错误码 ALREADY_FOLLOWING（原 ALREADY_FRIENDS 误称互粉）。
-  if (await isLocalFollowing(env, targetNodeUrl)) {
+  // 默认节点引导场景允许“先关注再发好友申请”，普通站主入口仍拒绝。
+  if (!input.allowAlreadyFollowing && (await isLocalFollowing(env, targetNodeUrl))) {
     return { ok: false, status: 409, error_code: 'ALREADY_FOLLOWING', message: '已关注对方，无需重复发起请求' };
   }
 

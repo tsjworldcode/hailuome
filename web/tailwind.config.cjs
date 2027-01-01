@@ -35,6 +35,9 @@ module.exports = {
         ],
         // POST-FONT-1：帖子正文贴近 X/Twitter 的字体栈（Latin 先走系统无衬线，中文回落系统黑体）
         post: [
+          // POST-FONT-2：仅帖子正文自托管开源 Inter Variable（Latin 子集，unicode-range 不含 CJK，
+          // 中文仍由后面的 PingFang/微软雅黑/Noto Sans SC 系统黑体渲染）
+          '"Inter Variable"',
           '-apple-system',
           'BlinkMacSystemFont',
           '"Segoe UI"',
