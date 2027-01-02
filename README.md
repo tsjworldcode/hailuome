@@ -16,6 +16,20 @@
 
 海螺是开源的自托管社交网络。准备好 GitHub 和 Cloudflare 账号即可开始，无需维护 VPS。基础部署按免费套餐设计，超出额度或使用可选服务可能产生费用。
 
+## 中英文登录界面
+
+<p align="center">
+  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/login.png">
+    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/login.png" alt="海螺节点站主登录界面 — 自托管社交平台" width="340" />
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/login.en.png">
+    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/login.en.png" alt="Hailuome English owner login — self-hosted social node" width="340" />
+  </a>
+</p>
+
+## 登录后的首页
+
 <p align="center">
   <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/home.png">
     <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/home.png" alt="海螺节点首页信息流 — 去中心化社交网络时间线" width="880" />
@@ -36,21 +50,6 @@
 想注册后直接使用，现成的社交平台更省事。愿意自己部署，又想在独立站点间互相关注，可以试试海螺。发现新节点依赖海螺注册中心，公开内容可能被读者另行保存。
 
 [安卓客户端源码](https://github.com/tsjworldcode/hailuo-android)（Android 10 及以上） · [备用官网](https://ava1314.eu.org/)
-
-<details>
-<summary>展开查看中英文登录界面</summary>
-
-<p align="center">
-  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/login.png">
-    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/login.png" alt="海螺节点站主登录界面 — 自托管社交平台" width="340" />
-  </a>
-  &nbsp;&nbsp;
-  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/login.en.png">
-    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/login.en.png" alt="Hailuome English owner login — self-hosted social node" width="340" />
-  </a>
-</p>
-
-</details>
 
 ## 功能一览
 
