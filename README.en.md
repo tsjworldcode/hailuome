@@ -4,6 +4,14 @@
 
 Post a photo on your site. Friends who follow you from their own Hailuome sites can see it in their timelines and reply across sites.
 
+## Try Hailuome without deploying
+
+**Live demo**　<https://hailuo-web-5da477-67d8947e7678d16c63786f498d09.pages.dev/>
+
+**Username** `admin123456`　**Password** `admin123456@`
+
+Sign in and try publishing a post to see it in the timeline. Everyone shares this account and can see your activity. Use sample content, keep personal information out, and leave the login settings unchanged.
+
 **[Deploy your site](#deploy)** · [Preview the feed](./docs/images/home.png) · [Compare options](#compare) · [Website](https://hailuome.pages.dev/en/) · [Android APK](https://github.com/tsjworldcode/hailuo-android/releases/latest)
 
 Hailuome is an open-source, self-hosted social network. You need GitHub and Cloudflare accounts, with no VPS to maintain. The basic setup targets the free tier. Usage limits and optional service fees apply.
