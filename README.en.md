@@ -4,13 +4,15 @@
 
 Post a photo on your site. Friends who follow you from their own Hailuome sites can see it in their timelines and reply across sites.
 
+**Your posts live only on your own node. No other node, follower, or platform can delete them — you manage your content, and you are responsible for it.** The interface is available in Chinese and English, with light and dark themes.
+
 ## Try Hailuome without deploying
 
 **Live demo**　<https://hailuo-web-5da477-67d8947e7678d16c63786f498d09.pages.dev/>
 
 **Username** `admin123456`　**Password** `admin123456@`
 
-Sign in and try publishing a post to see it in the timeline. Everyone shares this account and can see your activity. Use sample content, keep personal information out, and leave the login settings unchanged.
+This is a shared owner account on the demo node, with permission to post, delete posts, and change settings. Use sample content only, do not enter personal or private information, and leave the login settings unchanged. Everyone shares this account and can see your activity.
 
 **[Deploy your site](#deploy)** · [Preview the feed](./docs/images/home.png) · [Compare options](#compare) · [Website](https://hailuome.pages.dev/en/) · [Android APK](https://github.com/tsjworldcode/hailuo-android/releases/latest)
 
@@ -43,7 +45,7 @@ Hailuome is an open-source, self-hosted social network. You need GitHub and Clou
 | What matters to you? | Social platform | Independent blog | Hailuome |
 |---|---|---|---|
 | Getting started | Create an account | Choose a host or run your own site | Deploy to your Cloudflare account with GitHub Actions |
-| Managing posts | The platform hosts them. Export options vary. | Depends on your hosting setup | Store posts in your own account and export them when you move |
+| Managing posts | The platform hosts them. Export options vary. | Depends on your hosting setup | Posts stay in your own account; nobody else can delete them. You manage them and answer for them. Export when you move. |
 | Following friends | Follow accounts on the platform | Often via RSS or email | Read posts from other Hailuome sites in your own timeline |
 | Private conversations | Varies by platform | Usually a separate app | End-to-end encryption for DMs between mutual followers and for group chats |
 
@@ -56,6 +58,7 @@ For a quick signup, a hosted platform is simpler. Choose Hailuome if you want to
 | Area | Capabilities |
 |---|---|
 | Core social | Create / edit / delete posts (text + images), follow / unfollow, timeline, likes, replies, bookmarks, drafts, offline support, PWA |
+| Interface and language | Chinese / English UI switch, light / dark themes, mobile bottom navigation with a More sheet, image lightbox |
 | Private messaging | 1:1 end-to-end encrypted DMs (mutual followers), end-to-end encrypted group chats (Gossip-tree relay), group membership and approval management, 1:1 voice calls (WebRTC, optional Cloudflare TURN) |
 | Privacy and access control | Five read-protection modes (`public-read` / `token-required` / `following-only` / `mutual-only` / `owner-only`), blocklists, token revocation, TOTP 2FA |
 | Data and security | Ed25519 post signatures, follower tokens with 24h TTL and revocation, Worker A never public, node export / import migration |

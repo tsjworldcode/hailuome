@@ -654,6 +654,31 @@ check(
 const readmeFreeTier = existsSync(join(root, 'scripts/publish-public/README.public.md'))
   ? readText('scripts/publish-public/README.public.md')
   : readme;
+// 公开仓会从模板重新生成，两个语言版本都要能先预览、对比，再进入部署。
+function checkPublicIntro(lang, doc) {
+  // 体验账号专供公开试用，检查入口和字段，避免在测试输出中打印凭据。
+  const intro = doc.split('](./docs/images/home.png)')[0];
+  check(`公开${lang} README 保留共享体验入口`,
+    intro.includes('<https://hailuo-web-5da477-67d8947e7678d16c63786f498d09.pages.dev/>') &&
+    /\*\*(用户名|Username)\*\* `[^`\s]+`\s+\*\*(密码|Password)\*\* `[^`\s]+`/.test(intro));
+  // 按实际图片顺序检查，避免把首屏的截图链接误判成首页大图。
+  const preview = doc.split('<a id="compare">')[0];
+  const images = [...preview.matchAll(/<img\s+src="[^"]*\/([^/"]+\.png)"/g)].map(match => match[1]);
+  check(`公开${lang} README 直接展示登录界面再展示首页`,
+    images.join(',') === 'login.png,login.en.png,home.png' && !/<details\b/i.test(preview));
+  const ownershipHead = doc.split('](./docs/images/home.png)')[0];
+  check(`公开${lang} README 首屏写明帖子由自己管理并负责`,
+    lang === '中文'
+      ? /删不掉/.test(ownershipHead) && /自己管理/.test(ownershipHead) && /自己负责/.test(ownershipHead)
+      : /can delete them/.test(ownershipHead) && /manage your content/.test(ownershipHead) && /responsible for it/.test(ownershipHead));
+  check(`公开${lang} README 首屏提到中英文与深浅主题`,
+    lang === '中文'
+      ? /中文 \/ English/.test(ownershipHead) && /浅色 \/ 深色主题/.test(ownershipHead)
+      : /Chinese and English/.test(ownershipHead) && /light and dark themes/.test(ownershipHead));
+  check(`公开${lang} README 首屏预览和部署入口`, doc.includes('](./docs/images/home.png)') &&
+    ['deploy', 'compare'].every(id => doc.includes(`](#${id})`) && doc.includes(`<a id="${id}"></a>`)));
+}
+checkPublicIntro('中文', readmeFreeTier);
 check(
   '公开 README 免费额度表把 TURN 独立成行并说明其用途（语音通话中继，非存储）',
   /\| TURN \|/.test(readmeFreeTier) &&
@@ -683,6 +708,7 @@ const publicEnRel = existsSync(join(root, 'scripts/publish-public/README.en.md')
     : '';
 if (publicEnRel) {
   const publicEn = readText(publicEnRel);
+  checkPublicIntro('英文', publicEn);
   check(
     '公开英文 README 架构图与 FAQ 使用 Web Worker Owner Gateway（不再写 Pages Owner Gateway）',
     !/Cloudflare Pages \/ Owner Gateway/.test(publicEn) &&
