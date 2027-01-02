@@ -1,4 +1,4 @@
-# 海螺 Hailuome · 自己搭一个微博，和朋友跨站互动
+# 海螺 Hailuome · 自己搭一个微博/推特，和朋友跨站互动
 
 **简体中文** · [English](./README.en.md)
 
