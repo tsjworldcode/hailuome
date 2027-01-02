@@ -7,6 +7,7 @@
 // （关注/群聊/记录/书签/设置），静态 HTML + 极小事件委托脚本，零 Preact 水合。
 import {
   House,
+  Sparkles,
   Feather,
   UserRound,
   Users,
@@ -21,7 +22,7 @@ import {
 } from 'lucide-preact';
 
 interface Props {
-  active?: 'home' | 'composer' | 'profile' | 'follows' | 'friends' | 'notes' | 'bookmarks' | 'messages' | 'notifications' | 'groups' | 'settings' | 'register' | 'certify';
+  active?: 'home' | 'ai' | 'composer' | 'profile' | 'follows' | 'friends' | 'notes' | 'bookmarks' | 'messages' | 'notifications' | 'groups' | 'settings' | 'register' | 'certify';
 }
 const { active } = Astro.props;
 
@@ -45,6 +46,7 @@ const primaryItems: ReadonlyArray<NavItem> = [
 
 // 更多弹层：次级入口（保留原 8 项中的 5 项 + 书签）
 const moreItems: ReadonlyArray<NavItem> = [
+  { key: 'ai', href: '/ai/', label: 'AI', icon: Sparkles },
   { key: 'follows', href: '/follows', label: '关注', icon: Users },
   { key: 'groups', href: '/groups/', label: '群聊', icon: MessagesSquare },
   { key: 'notes', href: '/notes', label: '记录', icon: NotebookPen },

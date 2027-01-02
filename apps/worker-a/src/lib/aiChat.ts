@@ -8,10 +8,17 @@
  * - 任何错误都返回明确中文错误码，不把模型原始报错透传给前端。
  */
 
-export const AI_CHAT_MODE_KEYS = ['auto', 'fast', 'balanced', 'strong'] as const;
+export const AI_CHAT_MODE_KEYS = [
+  'auto',
+  'fast',
+  'balanced',
+  'strong',
+  'qwen',
+  'glm',
+] as const;
 export type AiChatModeKey = (typeof AI_CHAT_MODE_KEYS)[number];
 
-export const AI_CHAT_MODEL_KEYS = ['fast', 'balanced', 'strong'] as const;
+export const AI_CHAT_MODEL_KEYS = ['fast', 'balanced', 'strong', 'qwen', 'glm'] as const;
 export type AiChatModelKey = (typeof AI_CHAT_MODEL_KEYS)[number];
 
 export interface AiChatMessage {
@@ -35,10 +42,17 @@ export interface AiChatModelSpec {
 }
 
 /**
- * 模型分配：
- * - fast：最低延迟与最低成本，承担短对话/问候；
- * - balanced：中文与综合任务更强（DeepSeek V4.1 Flash），承担大多数问答；
- * - strong：复杂分析/代码/长文（Llama 3.3 70B fp8 fast），每日额度很小，避免烧光 Free 10k neurons。
+ * 模型分配（均已在 Free 账号实测可调用）：
+ * - 自动路由三档（核心）：
+ *   fast：最低延迟与最低成本，承担短对话/问候；
+ *   balanced：Gemma 4 26B（Google 轻量 MoE，中文与综合任务，便宜且快），承担大多数问答；
+ *   strong：复杂分析/代码/长文（Llama 3.3 70B fp8 fast），每日额度较小，避免烧光 Free 10k neurons。
+ * - 手动实验模型（不参与 auto 路由，供「AI」栏手动选择实验）：
+ *   qwen：Qwen 3.8 27B（长上下文/推理，输出最贵，额度最少）；
+ *   glm：GLM 4.7 Flash（智谱推理模型，快且省额度）。
+ * 注意：`@cf/deepseek-ai/deepseek-v4.1-flash-1214` 需要 Workers Paid（实测 Free 返回 5035），
+ * 因此不再放进白名单；如未来升级到 Paid 再评估加回。
+ * 额度为每日次数上限；总和 80 与默认每日总次数 80 对齐。
  */
 export const AI_CHAT_MODELS: Record<AiChatModelKey, AiChatModelSpec> = {
   fast: {
@@ -47,16 +61,17 @@ export const AI_CHAT_MODELS: Record<AiChatModelKey, AiChatModelSpec> = {
     inputNeuronsPerMTok: 4119,
     outputNeuronsPerMTok: 34868,
     maxTokens: 400,
-    dailyCap: 24,
+    dailyCap: 30,
     fallback: [],
   },
   balanced: {
     key: 'balanced',
-    model: '@cf/deepseek-ai/deepseek-v4.1-flash-1214',
-    inputNeuronsPerMTok: 27273,
-    outputNeuronsPerMTok: 109091,
+    model: '@cf/google/gemma-4-26b-a4b-it',
+    // $0.10 / $0.30 per M tokens（按 $0.011 / 1000 neurons 折算）
+    inputNeuronsPerMTok: 9091,
+    outputNeuronsPerMTok: 27273,
     maxTokens: 512,
-    dailyCap: 12,
+    dailyCap: 24,
     fallback: ['fast'],
   },
   strong: {
@@ -65,14 +80,34 @@ export const AI_CHAT_MODELS: Record<AiChatModelKey, AiChatModelSpec> = {
     inputNeuronsPerMTok: 26668,
     outputNeuronsPerMTok: 204805,
     maxTokens: 512,
+    dailyCap: 8,
+    fallback: ['balanced', 'fast'],
+  },
+  qwen: {
+    key: 'qwen',
+    model: '@cf/qwen/qwen3.8-27b',
+    // $0.45 / $3.20 per M tokens（按 $0.011 / 1000 neurons 折算）
+    inputNeuronsPerMTok: 40909,
+    outputNeuronsPerMTok: 290909,
+    maxTokens: 512,
     dailyCap: 4,
     fallback: ['balanced', 'fast'],
   },
+  glm: {
+    key: 'glm',
+    model: '@cf/zai-org/glm-4.7-flash',
+    // $0.0605 / $0.40 per M tokens
+    inputNeuronsPerMTok: 5500,
+    outputNeuronsPerMTok: 36364,
+    maxTokens: 512,
+    dailyCap: 14,
+    fallback: ['fast'],
+  },
 };
 
-export const AI_CHAT_DAILY_REQUESTS_DEFAULT = 40;
-/** 默认给首页对话留 6000 neurons/天，剩余额度留给「链接帖自动概述」等同账号 AI 功能 */
-export const AI_CHAT_DAILY_NEURONS_DEFAULT = 6000;
+export const AI_CHAT_DAILY_REQUESTS_DEFAULT = 80;
+/** 默认给首页对话留 8000 neurons/天，剩余 2000 留给「链接帖自动概述」等同账号 AI 功能 */
+export const AI_CHAT_DAILY_NEURONS_DEFAULT = 8000;
 export const AI_CHAT_MINUTE_REQUESTS_DEFAULT = 6;
 
 export const AI_CHAT_MAX_MESSAGES = 12;
@@ -232,9 +267,7 @@ export function routeAiChatModel(messages: readonly AiChatMessage[]): AiChatRout
 
 /** 自动模式额度不够时的降级链（只向更便宜/更快的模型降级）。 */
 export function aiChatDowngradeChain(modelKey: AiChatModelKey): AiChatModelKey[] {
-  if (modelKey === 'strong') return ['strong', 'balanced', 'fast'];
-  if (modelKey === 'balanced') return ['balanced', 'fast'];
-  return ['fast'];
+  return [modelKey, ...AI_CHAT_MODELS[modelKey].fallback];
 }
 
 export interface AiChatUsageSnapshot {
@@ -245,7 +278,11 @@ export interface AiChatUsageSnapshot {
 }
 
 export function emptyAiChatUsage(): AiChatUsageSnapshot {
-  return { dayRequests: 0, dayNeurons: 0, minuteRequests: 0, byModel: { fast: 0, balanced: 0, strong: 0 } };
+  const byModel = Object.fromEntries(AI_CHAT_MODEL_KEYS.map((key) => [key, 0])) as Record<
+    AiChatModelKey,
+    number
+  >;
+  return { dayRequests: 0, dayNeurons: 0, minuteRequests: 0, byModel };
 }
 
 export type AiChatErrorCode =

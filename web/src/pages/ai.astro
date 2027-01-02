@@ -1,0 +1,13 @@
+---
+// HOME-AI-CHAT-1：独立 AI 页（左侧导航「AI」入口；与首页「AI」Tabs 共用 AiChatPanel）
+import Layout from '../layouts/Layout.astro';
+import { AiChatPanel } from '../components/AiChatPanel.tsx';
+---
+
+<Layout
+  title="海螺节点 — AI"
+  description="海螺节点 — 首页 AI 助手"
+  navActive="ai"
+>
+  <AiChatPanel standalone client:load />
+</Layout>

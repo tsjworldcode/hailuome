@@ -1174,8 +1174,8 @@ export interface GroupSendMessageResponse {
 // =====================================================================
 
 /** HOME-AI-CHAT-1：首页 AI 栏模式 / 模型 key（与 Worker A 白名单一致） */
-export type AiChatModeKey = 'auto' | 'fast' | 'balanced' | 'strong';
-export type AiChatModelKey = 'fast' | 'balanced' | 'strong';
+export type AiChatModeKey = 'auto' | 'fast' | 'balanced' | 'strong' | 'qwen' | 'glm';
+export type AiChatModelKey = 'fast' | 'balanced' | 'strong' | 'qwen' | 'glm';
 
 export interface AiChatMessageInput {
   readonly role: 'user' | 'assistant';

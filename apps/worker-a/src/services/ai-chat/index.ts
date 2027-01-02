@@ -9,6 +9,7 @@
 import type { Env } from '../../env';
 import { resolveIdentityDb } from '../../db/bindings';
 import {
+  AI_CHAT_MODE_KEYS,
   AI_CHAT_MODELS,
   AI_CHAT_MODEL_KEYS,
   aiChatDowngradeChain,
@@ -143,7 +144,7 @@ async function readUsage(env: Env, now = new Date()): Promise<AiChatUsageSnapsho
       .first<{ cnt: number }>(),
   ]);
   const snapshot = emptyAiChatUsage();
-  const byModel: Record<AiChatModelKey, number> = { fast: 0, balanced: 0, strong: 0 };
+  const byModel: Record<AiChatModelKey, number> = { ...snapshot.byModel };
   let dayRequests = 0;
   let dayNeurons = 0;
   for (const row of dayRows.results ?? []) {
@@ -222,12 +223,10 @@ export async function getAiChatConfig(env: Env): Promise<AiChatConfigResponse> {
   return {
     enabled,
     default_mode: 'auto',
-    modes: [
-      { key: 'auto', models: ['fast', 'balanced', 'strong'] },
-      { key: 'fast', models: ['fast'] },
-      { key: 'balanced', models: ['balanced'] },
-      { key: 'strong', models: ['strong'] },
-    ],
+    modes: AI_CHAT_MODE_KEYS.map((key) => ({
+      key,
+      models: key === 'auto' ? (['fast', 'balanced', 'strong'] as const) : ([key] as const),
+    })),
     models: AI_CHAT_MODEL_KEYS.map((key) => {
       const spec = AI_CHAT_MODELS[key];
       const used = usage.byModel[key] ?? 0;

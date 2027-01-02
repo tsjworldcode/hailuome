@@ -119,9 +119,9 @@ export interface Env {
   LINK_AI_MODEL?: string;
   /** HOME-AI-CHAT-1：首页 AI 对话开关；默认开启，仅显式 false/0/off/no 关闭。 */
   AI_CHAT_ENABLED?: string;
-  /** HOME-AI-CHAT-1：每日对话总次数上限（默认 40，范围 1~100）。 */
+  /** HOME-AI-CHAT-1：每日对话总次数上限（默认 80，范围 1~100）。 */
   AI_CHAT_DAILY_REQUESTS?: string;
-  /** HOME-AI-CHAT-1：每日预估神经元预算（默认 6000，范围 500~9000；与链接概述共用 Free 10k 额度）。 */
+  /** HOME-AI-CHAT-1：每日预估神经元预算（默认 8000，范围 500~9000；与链接概述共用 Free 10k 额度）。 */
   AI_CHAT_DAILY_NEURONS?: string;
   /** HOME-AI-CHAT-1：每分钟最多请求次数（默认 6，范围 1~30）。 */
   AI_CHAT_MINUTE_REQUESTS?: string;

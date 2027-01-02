@@ -117,6 +117,9 @@ BLACKLIST_KV_WRITE_BUDGET = "100"
 # ALL-AUDIT-Y-16（🟡 16-2）：OpenTelemetry 总开关 —— 默认 "false"（0 quota 风险）
 # 启用：设 "true" + 确认下方 ANALYTICS binding 已配；详见 docs/observability-plan.md §1.1
 OTEL_ENABLED = "false"
+# HOME-AI-CHAT-1：首页 AI 对话额度（80 次/天、8000 预估神经元/天；留约 2000 给链接帖自动概述）
+AI_CHAT_DAILY_REQUESTS = "80"
+AI_CHAT_DAILY_NEURONS = "8000"
 
 # ALL-AUDIT-Y-16：Workers Analytics Engine（metric 出口）
 # OTEL_ENABLED=false 时业务代码不写 datapoint，binding 存在也不占 quota
@@ -175,6 +178,9 @@ WORKER_A_ORIGIN = "https://hailuo-web-prod-placeholder.pages.dev"
 # 启用方法：wrangler secret put OTEL_ENABLED = "true" + 加 [[analytics_engine_datasets]] binding
 # 详见 docs/observability-plan.md §1.1
 OTEL_ENABLED = "false"
+# HOME-AI-CHAT-1：首页 AI 对话额度（顶层不继承，显式复刻）
+AI_CHAT_DAILY_REQUESTS = "80"
+AI_CHAT_DAILY_NEURONS = "8000"
 
 # LINK-AI-SUMMARY-1：Workers AI 绑定非继承，production 必须显式重复声明
 [env.production.ai]
@@ -266,6 +272,9 @@ BLACKLIST_KV_WRITE_BUDGET = "100"
 URGENT_POLICY_PULL_ENABLED = "false"
 # ALL-AUDIT-Y-16：OpenTelemetry 总开关 —— 默认关闭
 OTEL_ENABLED = "false"
+# HOME-AI-CHAT-1：首页 AI 对话额度（preview 与生产对齐）
+AI_CHAT_DAILY_REQUESTS = "80"
+AI_CHAT_DAILY_NEURONS = "8000"
 
 # LINK-AI-SUMMARY-1：Workers AI 绑定非继承，preview 同样显式声明
 [env.preview.ai]

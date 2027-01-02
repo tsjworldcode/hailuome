@@ -1,6 +1,7 @@
 /** M-i18n-L4：LanguageScript chrome key 清单（SSOT） */
 export const CHROME_KEYS = [
   "navHome",
+  "navAi",
   "navComposer",
   "navProfile",
   "navFollows",
@@ -25,6 +26,7 @@ export const CHROME_KEYS = [
   "navProfilePendingCertify",
   "settingsPageTitle",
   "titleHome",
+  "titleAi",
   "titleComposer",
   "titleProfile",
   "titleFollows",

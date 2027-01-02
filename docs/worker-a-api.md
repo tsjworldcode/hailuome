@@ -1387,20 +1387,23 @@ FoF 表：`fof_recommended_users`（GOVERNANCE，M17-4-2b Cron 写入）。元�
 
 ## 首页 AI 对话接口（HOME-AI-CHAT-1）
 
-**JWT 鉴权**（站主，经 Owner Gateway 同源访问；浏览器不直连 Worker A 地址）。首页 Tabs 新增「AI」栏，打开后可与 Cloudflare Workers AI 对话；Worker A 复用既有 `[ai] binding = "AI"`，**不新增 binding / D1 库 / KV**。
+**JWT 鉴权**（站主，经 Owner Gateway 同源访问；浏览器不直连 Worker A 地址）。入口：首页 Tabs 的「AI」栏（`#ai`）+ 左侧主导航「AI」（`/ai/` 独立页，手机端在「更多」弹层里），打开后可与其他 Cloudflare Workers AI 对话；Worker A 复用既有 `[ai] binding = "AI"`，**不新增 binding / D1 库 / KV**。
 
 ### 模型分配（只允许白名单，客户端不能传任意模型 ID）
 
 | 模式 key | Workers AI 模型 | 输入/输出神经元素（每 M token） | 单次 max_tokens | 每日次数上限 | 定位 |
 |---|---|---|---|---|---|
-| `fast` | `@cf/meta/llama-3.1-8b-instruct-fp8-fast` | 4,119 / 34,868 | 400 | 24 | 短对话、问候，最快最省 |
-| `balanced` | `@cf/deepseek-ai/deepseek-v4.1-flash-1214` | 27,273 / 109,091 | 512 | 12 | 中文与综合问答（自动模式默认主力） |
-| `strong` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | 26,668 / 204,805 | 512 | 4 | 复杂分析/代码/长文，额度很少 |
+| `fast` | `@cf/meta/llama-3.1-8b-instruct-fp8-fast` | 4,119 / 34,868 | 400 | 30 | 短对话、问候，最快最省 |
+| `balanced` | `@cf/google/gemma-4-26b-a4b-it` | 9,091 / 27,273 | 512 | 24 | Gemma 4 26B：Google 轻量模型，中文与综合问答（自动模式默认主力） |
+| `strong` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | 26,668 / 204,805 | 512 | 8 | 复杂分析/代码/长文 |
+| `qwen` | `@cf/qwen/qwen3.8-27b` | 40,909 / 290,909 | 512 | 4 | 千问：长上下文与推理（输出最贵，每日少量；仅手动） |
+| `glm` | `@cf/zai-org/glm-4.7-flash` | 5,500 / 36,364 | 512 | 14 | GLM 4.7 Flash：智谱推理模型，快速省额度（仅手动） |
 
-- `mode = "auto"`（默认）：服务端按问题长度与类型路由 —— 长文本或分析/推理/代码类 → `strong`；中文较长、翻译/解释/总结或多轮 → `balanced`；其它短对话 → `fast`。若路由到的模型当日额度已满，自动向更便宜模型降级（`strong → balanced → fast`）。
-- 手动选择 `fast` / `balanced` / `strong`：达到该模型每日上限时返回 `AI_MODEL_DAILY_LIMIT`，不静默换模型。
-- 主模型调用失败/超时（单次 20s、整次总预算 34s）时按备选链尝试（`strong → balanced → fast`，`balanced → fast`），返回 `used_fallback: true`。
-- 每日总次数上限 40、每分钟 6 次、每日预估神经元预算 6,000（为同账号其他 Workers AI 功能如「链接帖自动概述」预留 Free 10,000 neurons/天余量）。可用 Worker A `vars` 覆盖：`AI_CHAT_ENABLED`（默认开，仅 `false/0/off/no` 关闭）、`AI_CHAT_DAILY_REQUESTS`（默认 40，1~100）、`AI_CHAT_DAILY_NEURONS`（默认 6000，500~9000）、`AI_CHAT_MINUTE_REQUESTS`（默认 6，1~30）。
+- 上述 5 个模型均已在 Free 账号实测可调用。`@cf/deepseek-ai/deepseek-v4.1-flash-1214` 需要 Workers Paid plan（Free 调用返回 5035），因此不在白名单内；旧版曾把它作为 `balanced`，部署实测会自动回退到 `fast`，现已替换为 Gemma 4 26B。
+- `mode = "auto"`（默认）：服务端按问题长度与类型路由 —— 长文本或分析/推理/代码类 → `strong`；中文较长、翻译/解释/总结或多轮 → `balanced`；其它短对话 → `fast`。若路由到的模型当日额度已满，自动向更便宜模型降级（`strong → balanced → fast`）。`qwen` / `glm` 不参与自动路由，只供手动选择实验。
+- 手动选择 `fast` / `balanced` / `strong` / `qwen` / `glm`：达到该模型每日上限时返回 `AI_MODEL_DAILY_LIMIT`，不静默换模型。
+- 主模型调用失败/超时（单次 20s、整次总预算 34s）时按备选链尝试（`strong → balanced → fast`，`balanced → fast`，`qwen → balanced → fast`，`glm → fast`），返回 `used_fallback: true`。
+- 每日总次数上限 80、每分钟 6 次、每日预估神经元预算 8,000（为同账号其他 Workers AI 功能如「链接帖自动概述」预留约 2,000 / Free 10,000 neurons/天余量）。可用 Worker A `vars` 覆盖（`wrangler.toml` 顶层/production/preview 已显式写 `AI_CHAT_DAILY_REQUESTS="80"`、`AI_CHAT_DAILY_NEURONS="8000"`）：`AI_CHAT_ENABLED`（默认开，仅 `false/0/off/no` 关闭）、`AI_CHAT_DAILY_REQUESTS`（默认 80，1~100）、`AI_CHAT_DAILY_NEURONS`（默认 8000，500~9000）、`AI_CHAT_MINUTE_REQUESTS`（默认 6，1~30）。
 - 用量与频控写入 `IDENTITY_DB.ai_chat_requests`（migration `0106_ai_chat_requests.sql`；按 `day_utc` / `created_at` 索引，只记模型与预估神经元，不保存对话内容与 IP；每次请求顺手清理 7 天前旧行）。
 - 对话记录仅保存在浏览器 `localStorage['hailuo:ai-chat']`（最多 40 条），清空即删；消息内容会发送给 Cloudflare Workers AI 处理。
 
@@ -1418,19 +1421,21 @@ FoF 表：`fof_recommended_users`（GOVERNANCE，M17-4-2b Cron 写入）。元�
       { "key": "auto", "models": ["fast", "balanced", "strong"] },
       { "key": "fast", "models": ["fast"] },
       { "key": "balanced", "models": ["balanced"] },
-      { "key": "strong", "models": ["strong"] }
+      { "key": "strong", "models": ["strong"] },
+      { "key": "qwen", "models": ["qwen"] },
+      { "key": "glm", "models": ["glm"] }
     ],
     "models": [
-      { "key": "fast", "model": "@cf/meta/llama-3.1-8b-instruct-fp8-fast", "max_tokens": 400, "daily_cap": 24, "used": 0, "remaining": 24 }
+      { "key": "fast", "model": "@cf/meta/llama-3.1-8b-instruct-fp8-fast", "max_tokens": 400, "daily_cap": 30, "used": 0, "remaining": 30 }
     ],
     "quota": {
       "day_utc": "2027-01-02",
-      "daily_requests_limit": 40,
+      "daily_requests_limit": 80,
       "daily_requests_used": 0,
-      "daily_requests_remaining": 40,
-      "daily_neurons_limit": 6000,
+      "daily_requests_remaining": 80,
+      "daily_neurons_limit": 8000,
       "daily_neurons_used": 0,
-      "daily_neurons_remaining": 6000,
+      "daily_neurons_remaining": 8000,
       "minute_requests_limit": 6
     }
   }
@@ -1451,7 +1456,7 @@ FoF 表：`fof_recommended_users`（GOVERNANCE，M17-4-2b Cron 写入）。元�
 ```
 
 - `messages`：只接受 `user` / `assistant`（客户端传 `system` 会被忽略，系统提示词固定在服务端）；单条 ≤ 2000 字；服务端只保留最近 12 条并裁剪到总 6000 字以内；最后一条必须是 `user`。
-- `mode`：`auto`（默认） / `fast` / `balanced` / `strong`；非法值 400 `AI_BAD_REQUEST`。
+- `mode`：`auto`（默认） / `fast` / `balanced` / `strong` / `qwen` / `glm`；非法值 400 `AI_BAD_REQUEST`。
 
 **成功响应**（`Cache-Control: private, no-store`）：
 
@@ -1468,12 +1473,12 @@ FoF 表：`fof_recommended_users`（GOVERNANCE，M17-4-2b Cron 写入）。元�
     "duration_ms": 820,
     "quota": {
       "day_utc": "2027-01-02",
-      "daily_requests_limit": 40,
+      "daily_requests_limit": 80,
       "daily_requests_used": 1,
-      "daily_requests_remaining": 39,
-      "daily_neurons_limit": 6000,
+      "daily_requests_remaining": 79,
+      "daily_neurons_limit": 8000,
       "daily_neurons_used": 18,
-      "daily_neurons_remaining": 5982,
+      "daily_neurons_remaining": 7982,
       "minute_requests_limit": 6
     }
   }
@@ -1494,7 +1499,7 @@ FoF 表：`fof_recommended_users`（GOVERNANCE，M17-4-2b Cron 写入）。元�
 
 **Owner Gateway**：`GET /api/ai/config`、`POST /api/ai/chat` 已进 `packages/shared-utils/owner-gateway-allowlist.json`（`scripts/gen-owner-gateway-allowlist.mjs` 生成 `web/worker/_owner-allowlist.js` 与 `web/functions/_owner-allowlist.js`）。
 
-**前端**：`web/src/components/AiChatPanel.tsx`（`Timeline.tsx` 的 AI tab，hash `#ai`）；模式 chips 显示每模型今日剩余次数，回复下方显示实际模型与耗时；未开启/额度用完有明确中文提示。
+**前端**：`web/src/components/AiChatPanel.tsx` 同时用于 `Timeline.tsx` 的 AI tab（hash `#ai`）和独立页 `web/src/pages/ai.astro`（左侧导航「AI」/ 手机端更多弹层「AI」）；模式 chips 显示每模型今日剩余次数（自动/快速/均衡(Gemma)/深度/千问/GLM），回复下方显示实际模型与耗时；未开启/额度用完有明确中文提示。
 
 **日志与隐私**：只记 `model` key、耗时、错误名与字数，不打印对话内容、不记录 IP（对齐 PRIVACY-LOGIN-RECORD-OFF-1 / 12-anti-deanonymization）。
 

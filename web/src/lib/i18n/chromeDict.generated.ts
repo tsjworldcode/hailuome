@@ -6,6 +6,7 @@ export const HTML_LANG = {
 export const CHROME_DICT = {
   "en": {
     "navHome": "Home",
+    "navAi": "AI",
     "navComposer": "Post",
     "navProfile": "Profile",
     "navFollows": "Following",
@@ -30,6 +31,7 @@ export const CHROME_DICT = {
     "navProfilePendingCertify": "Pending verification",
     "settingsPageTitle": "Settings",
     "titleHome": "HailuoMe — Home",
+    "titleAi": "HailuoMe — AI",
     "titleComposer": "HailuoMe — Post",
     "titleProfile": "HailuoMe — Profile",
     "titleFollows": "HailuoMe — Following",
@@ -58,6 +60,7 @@ export const CHROME_DICT = {
   },
   "zh": {
     "navHome": "首页",
+    "navAi": "AI",
     "navComposer": "发帖",
     "navProfile": "个人主页",
     "navFollows": "关注",
@@ -82,6 +85,7 @@ export const CHROME_DICT = {
     "navProfilePendingCertify": "待认证",
     "settingsPageTitle": "设置",
     "titleHome": "首页",
+    "titleAi": "海螺节点 — AI",
     "titleComposer": "海螺节点 — 发帖",
     "titleProfile": "海螺节点 — 个人主页",
     "titleFollows": "海螺节点 — 关注管理",

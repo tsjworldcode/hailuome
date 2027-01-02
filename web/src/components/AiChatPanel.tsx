@@ -40,7 +40,14 @@ interface StoredChatState {
   readonly mode: AiChatModeKey;
 }
 
-const MODE_KEYS: readonly AiChatModeKey[] = ['auto', 'fast', 'balanced', 'strong'];
+const MODE_KEYS: readonly AiChatModeKey[] = [
+  'auto',
+  'fast',
+  'balanced',
+  'strong',
+  'qwen',
+  'glm',
+];
 
 function isModeKey(v: unknown): v is AiChatModeKey {
   return typeof v === 'string' && (MODE_KEYS as readonly string[]).includes(v);
@@ -111,6 +118,10 @@ function modeLabel(mode: AiChatModeKey): string {
       return t('aiModeBalanced');
     case 'strong':
       return t('aiModeStrong');
+    case 'qwen':
+      return t('aiModeQwen');
+    case 'glm':
+      return t('aiModeGlm');
   }
 }
 
@@ -124,6 +135,10 @@ function modeDesc(mode: AiChatModeKey): string {
       return t('aiModeBalancedDesc');
     case 'strong':
       return t('aiModeStrongDesc');
+    case 'qwen':
+      return t('aiModeQwenDesc');
+    case 'glm':
+      return t('aiModeGlmDesc');
   }
 }
 
@@ -132,7 +147,12 @@ function resolveErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
-export function AiChatPanel(): VNode {
+interface AiChatPanelProps {
+  /** 独立 /ai/ 页使用：不套 Timeline tabpanel 的 id / role / aria-labelledby */
+  readonly standalone?: boolean;
+}
+
+export function AiChatPanel({ standalone = false }: AiChatPanelProps = {}): VNode {
   const initial = useRef<StoredChatState | null>(null);
   if (initial.current === null) initial.current = readStoredAiChat();
 
@@ -283,9 +303,10 @@ export function AiChatPanel(): VNode {
 
   return (
     <section
-      id="timeline-feed-panel"
-      role="tabpanel"
-      aria-labelledby="feed-tab-ai"
+      id={standalone ? 'ai-chat-page' : 'timeline-feed-panel'}
+      role={standalone ? 'region' : 'tabpanel'}
+      aria-labelledby={standalone ? undefined : 'feed-tab-ai'}
+      aria-label={standalone ? t('aiPanelTitle') : undefined}
       class="flex min-h-[calc(100dvh-190px)] flex-1 flex-col md:min-h-[calc(100dvh-130px)]"
     >
       {/* 头部：标题、隐私提示、清空 */}
