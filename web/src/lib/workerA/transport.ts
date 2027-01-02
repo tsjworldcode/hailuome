@@ -5,7 +5,8 @@ import type { WorkerAClientOptions } from './types';
 
 export interface WorkerATransport {
   readonly callPublic: <T>(path: string, init?: RequestInit) => Promise<T>;
-  readonly callWithJwt: <T>(path: string, init?: RequestInit) => Promise<T>;
+  /** 可选 timeoutMs：AI 对话等长请求可放宽超时（默认仍 20s） */
+  readonly callWithJwt: <T>(path: string, init?: RequestInit, timeoutMs?: number) => Promise<T>;
   readonly callWithJwtBlob: (path: string, init?: RequestInit) => Promise<ArrayBuffer>;
   readonly buildQuery: (params: Record<string, string | number | undefined>) => string;
 }
@@ -87,14 +88,14 @@ export function createWorkerATransport(opts: WorkerAClientOptions): WorkerATrans
     return requestJson<T>(fetchFn, `${baseUrl}${path}`, init);
   }
 
-  async function callWithJwt<T>(path: string, init?: RequestInit): Promise<T> {
+  async function callWithJwt<T>(path: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
     const jwt = getJwt();
     if (!jwt) {
       throw new ApiError(401, { error_code: 'UNAUTHORIZED' });
     }
     const headers = new Headers(init?.headers);
     headers.set('Authorization', `Bearer ${jwt}`);
-    return requestJson<T>(fetchFn, `${baseUrl}${path}`, { ...init, headers });
+    return requestJson<T>(fetchFn, `${baseUrl}${path}`, { ...init, headers }, timeoutMs);
   }
 
   async function callWithJwtBlob(path: string, init?: RequestInit): Promise<ArrayBuffer> {

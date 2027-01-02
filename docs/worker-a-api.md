@@ -1385,6 +1385,121 @@ FoF 表：`fof_recommended_users`（GOVERNANCE，M17-4-2b Cron 写入）。元�
 
 ---
 
+## 首页 AI 对话接口（HOME-AI-CHAT-1）
+
+**JWT 鉴权**（站主，经 Owner Gateway 同源访问；浏览器不直连 Worker A 地址）。首页 Tabs 新增「AI」栏，打开后可与 Cloudflare Workers AI 对话；Worker A 复用既有 `[ai] binding = "AI"`，**不新增 binding / D1 库 / KV**。
+
+### 模型分配（只允许白名单，客户端不能传任意模型 ID）
+
+| 模式 key | Workers AI 模型 | 输入/输出神经元素（每 M token） | 单次 max_tokens | 每日次数上限 | 定位 |
+|---|---|---|---|---|---|
+| `fast` | `@cf/meta/llama-3.1-8b-instruct-fp8-fast` | 4,119 / 34,868 | 400 | 24 | 短对话、问候，最快最省 |
+| `balanced` | `@cf/deepseek-ai/deepseek-v4.1-flash-1214` | 27,273 / 109,091 | 512 | 12 | 中文与综合问答（自动模式默认主力） |
+| `strong` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | 26,668 / 204,805 | 512 | 4 | 复杂分析/代码/长文，额度很少 |
+
+- `mode = "auto"`（默认）：服务端按问题长度与类型路由 —— 长文本或分析/推理/代码类 → `strong`；中文较长、翻译/解释/总结或多轮 → `balanced`；其它短对话 → `fast`。若路由到的模型当日额度已满，自动向更便宜模型降级（`strong → balanced → fast`）。
+- 手动选择 `fast` / `balanced` / `strong`：达到该模型每日上限时返回 `AI_MODEL_DAILY_LIMIT`，不静默换模型。
+- 主模型调用失败/超时（单次 20s、整次总预算 34s）时按备选链尝试（`strong → balanced → fast`，`balanced → fast`），返回 `used_fallback: true`。
+- 每日总次数上限 40、每分钟 6 次、每日预估神经元预算 6,000（为同账号其他 Workers AI 功能如「链接帖自动概述」预留 Free 10,000 neurons/天余量）。可用 Worker A `vars` 覆盖：`AI_CHAT_ENABLED`（默认开，仅 `false/0/off/no` 关闭）、`AI_CHAT_DAILY_REQUESTS`（默认 40，1~100）、`AI_CHAT_DAILY_NEURONS`（默认 6000，500~9000）、`AI_CHAT_MINUTE_REQUESTS`（默认 6，1~30）。
+- 用量与频控写入 `IDENTITY_DB.ai_chat_requests`（migration `0106_ai_chat_requests.sql`；按 `day_utc` / `created_at` 索引，只记模型与预估神经元，不保存对话内容与 IP；每次请求顺手清理 7 天前旧行）。
+- 对话记录仅保存在浏览器 `localStorage['hailuo:ai-chat']`（最多 40 条），清空即删；消息内容会发送给 Cloudflare Workers AI 处理。
+
+### GET /api/ai/config
+
+返回可用模式、每模型今日已用/剩余次数与总配额；`enabled=false` 表示未绑定 `AI` 或 `AI_CHAT_ENABLED` 关闭。响应 `Cache-Control: private, no-store` + `Vary: Authorization`。
+
+```json
+{
+  "ok": true,
+  "data": {
+    "enabled": true,
+    "default_mode": "auto",
+    "modes": [
+      { "key": "auto", "models": ["fast", "balanced", "strong"] },
+      { "key": "fast", "models": ["fast"] },
+      { "key": "balanced", "models": ["balanced"] },
+      { "key": "strong", "models": ["strong"] }
+    ],
+    "models": [
+      { "key": "fast", "model": "@cf/meta/llama-3.1-8b-instruct-fp8-fast", "max_tokens": 400, "daily_cap": 24, "used": 0, "remaining": 24 }
+    ],
+    "quota": {
+      "day_utc": "2027-01-02",
+      "daily_requests_limit": 40,
+      "daily_requests_used": 0,
+      "daily_requests_remaining": 40,
+      "daily_neurons_limit": 6000,
+      "daily_neurons_used": 0,
+      "daily_neurons_remaining": 6000,
+      "minute_requests_limit": 6
+    }
+  }
+}
+```
+
+### POST /api/ai/chat
+
+**请求体**：
+
+```json
+{
+  "mode": "auto",
+  "messages": [
+    { "role": "user", "content": "你好" }
+  ]
+}
+```
+
+- `messages`：只接受 `user` / `assistant`（客户端传 `system` 会被忽略，系统提示词固定在服务端）；单条 ≤ 2000 字；服务端只保留最近 12 条并裁剪到总 6000 字以内；最后一条必须是 `user`。
+- `mode`：`auto`（默认） / `fast` / `balanced` / `strong`；非法值 400 `AI_BAD_REQUEST`。
+
+**成功响应**（`Cache-Control: private, no-store`）：
+
+```json
+{
+  "ok": true,
+  "data": {
+    "reply": "你好！有什么可以帮你？",
+    "model": "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
+    "model_key": "fast",
+    "mode": "auto",
+    "requested_mode": "auto",
+    "used_fallback": false,
+    "duration_ms": 820,
+    "quota": {
+      "day_utc": "2027-01-02",
+      "daily_requests_limit": 40,
+      "daily_requests_used": 1,
+      "daily_requests_remaining": 39,
+      "daily_neurons_limit": 6000,
+      "daily_neurons_used": 18,
+      "daily_neurons_remaining": 5982,
+      "minute_requests_limit": 6
+    }
+  }
+}
+```
+
+**错误码**：
+
+- `400 AI_BAD_REQUEST`：消息为空 / 最后一条不是 user / 单条或总字数超限 / `mode` 非法
+- `401 UNAUTHORIZED`：未登录或 JWT 失效（JWT 中间件）
+- `429 AI_RATE_LIMITED`：每分钟超过 `AI_CHAT_MINUTE_REQUESTS`（响应带 `Retry-After: 60`）
+- `429 AI_DAILY_LIMIT`：今日对话总次数已用完
+- `429 AI_NEURON_BUDGET`：今日预估神经元预算已用完
+- `429 AI_MODEL_DAILY_LIMIT`：所选模型（或自动模式可降级的模型）今日额度已用完
+- `502 AI_UPSTREAM_ERROR`：全部模型调用失败（网络/模型错误/空回复/超时）
+- `503 AI_UNAVAILABLE`：未绑定 `AI` 或 `AI_CHAT_ENABLED=false`
+- `503 AI_CONFIG_FAILED`：读取/写入 `ai_chat_requests` 用量失败
+
+**Owner Gateway**：`GET /api/ai/config`、`POST /api/ai/chat` 已进 `packages/shared-utils/owner-gateway-allowlist.json`（`scripts/gen-owner-gateway-allowlist.mjs` 生成 `web/worker/_owner-allowlist.js` 与 `web/functions/_owner-allowlist.js`）。
+
+**前端**：`web/src/components/AiChatPanel.tsx`（`Timeline.tsx` 的 AI tab，hash `#ai`）；模式 chips 显示每模型今日剩余次数，回复下方显示实际模型与耗时；未开启/额度用完有明确中文提示。
+
+**日志与隐私**：只记 `model` key、耗时、错误名与字数，不打印对话内容、不记录 IP（对齐 PRIVACY-LOGIN-RECORD-OFF-1 / 12-anti-deanonymization）。
+
+---
+
 ### POST /api/local/registry/rotate-token（R-MSG-1b / R-MSG-1d）
 
 **JWT 鉴权**。代理注册中心 `POST /api/node/rotate-token`（旧 `nat_` + Ed25519 签名由 `registryFetch` 注入），成功后**原子**写入本节点（**R-MSG-1d**：三处均为 AES-GCM 密文 `natw1:…`，需 `NODE_API_TOKEN_WRAP_SECRET`；发请求时再 unwrap 为明文 Bearer）：

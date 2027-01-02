@@ -342,6 +342,20 @@ export const OWNER_GATEWAY_RULES = [
   },
   {
     "match": "exact",
+    "path": "/api/ai/config",
+    "methods": [
+      "GET"
+    ]
+  },
+  {
+    "match": "exact",
+    "path": "/api/ai/chat",
+    "methods": [
+      "POST"
+    ]
+  },
+  {
+    "match": "exact",
     "path": "/api/interactions/sign-envelope",
     "methods": [
       "POST"

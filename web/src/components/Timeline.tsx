@@ -38,6 +38,7 @@ import { filterStaleOwnFeedItems } from '../lib/feedOwnership';
 import { InlineComposer } from './InlineComposer';
 import { RegistryRegisterBanner } from './RegistryRegisterBanner';
 import { D1StorageAlertBanner } from './D1StorageAlertBanner';
+import { AiChatPanel } from './AiChatPanel';
 import { CompactLanguageToggle } from './LanguageToggle';
 import { FriendsRelationSignals } from './FriendsRelationSignals';
 import {
@@ -129,8 +130,10 @@ const FEED_LIMIT = 20;
 /** FEED-NEW-POSTS-POLL-1：可见时每 45 秒检查当前 tab 顶部是否有新帖（X 风格顶部提示，不自动打断阅读） */
 const NEW_POSTS_POLL_MS = 45_000;
 
-type TabKey = 'for-you' | 'following' | 'friends';
-const FEED_TAB_ORDER: readonly TabKey[] = ['for-you', 'following', 'friends'];
+type TabKey = 'for-you' | 'following' | 'friends' | 'ai';
+/** HOME-AI-CHAT-1：前三个是 Feed tab，'ai' 是首页 AI 对话栏 */
+type FeedTabKey = Exclude<TabKey, 'ai'>;
+const FEED_TAB_ORDER: readonly TabKey[] = ['for-you', 'following', 'friends', 'ai'];
 const FEED_TABPANEL_ID = 'timeline-feed-panel';
 
 interface TabBucket {
@@ -207,6 +210,8 @@ const buckets: Record<TabKey, TabBucket> = {
   'for-you': createBucket(),
   following: createBucket(),
   friends: createBucket(),
+  // HOME-AI-CHAT-1：AI 栏不使用 Feed bucket，占位保持 Record<TabKey> 类型完整
+  ai: createBucket(),
 };
 
 /** M17-4-3：互粉 node_url 集合缓存（null=未拉） */
@@ -246,6 +251,7 @@ function parseHashToTab(hash: string): TabKey {
   const h = hash.replace(/^#/, '').toLowerCase();
   if (h === 'following') return 'following';
   if (h === 'friends') return 'friends';
+  if (h === 'ai') return 'ai';
   return 'for-you';
 }
 
@@ -680,11 +686,12 @@ export function Timeline(): VNode {
           />
         </>
       )}
+      {activeTab.value === 'ai' && <AiChatPanel />}
     </div>
   );
 }
 
-function isFeedTab(tab: TabKey): tab is TabKey {
+function isFeedTab(tab: TabKey): tab is FeedTabKey {
   return tab === 'for-you' || tab === 'following' || tab === 'friends';
 }
 
@@ -693,7 +700,9 @@ function isFeedTab(tab: TabKey): tab is TabKey {
 // =====================================================================
 
 function Tabs(): VNode {
-  const pendingCount = buckets[activeTab.value].pendingNewPosts.value.length;
+  const pendingCount = isFeedTab(activeTab.value)
+    ? buckets[activeTab.value].pendingNewPosts.value.length
+    : 0;
   return (
     <header class="sticky top-0 z-20 shrink-0 border-b border-[#eff3f4] bg-white/85 backdrop-blur-md dark:border-[#2f3336] dark:bg-black/85">
       {/* UX-POLISH-4：手机端隐藏标题+语言切换行（NavBar 已有 logo + 退出），只保留 Tabs，头部省约 45px */}
@@ -709,6 +718,7 @@ function Tabs(): VNode {
         <TabButton tab="for-you" label={t('homeTabForYou')} />
         <TabButton tab="following" label={t('homeTabFollowing')} />
         <TabButton tab="friends" label={t('homeTabFriends')} />
+        <TabButton tab="ai" label={t('homeTabAi')} />
       </nav>
       {/* FEED-NEW-POSTS-POLL-1：X 风格顶部胶囊提示；不自动插入，点击后合并到列表顶部 */}
       {pendingCount > 0 && (

@@ -36,6 +36,7 @@ import { messagingCapacityApp } from './routes/messaging-capacity';
 import { messagingEventsApp } from './routes/messaging-events';
 import { nodeMigrateApp } from './routes/node-migrate';
 import { nodeHostedL0App } from './routes/node-hosted-l0';
+import { aiChatApp } from './routes/ai-chat';
 import { refreshPostsCacheIfDirty, refreshFeedLatestIfDirty } from './handlers/cron';
 import {
   buildCronBudgetTasks,
@@ -119,6 +120,10 @@ app.use('/api/dm/*', requireOwnerJWT());
 app.route('/api/dm', dmApp);
 app.use('/api/me/dm-pubkey', requireOwnerJWT());
 app.route('/api/me', dmMeApp);
+
+// HOME-AI-CHAT-1：首页 AI 对话（站主 JWT + Owner Gateway allowlist；只调用白名单 Workers AI 模型）。
+app.use('/api/ai/*', requireOwnerJWT());
+app.route('/api/ai', aiChatApp);
 
 // M11：站主私有记录，只走 Worker A JWT，不进入 Worker B 公共读层。
 app.use('/api/private-notes', requireOwnerJWT());

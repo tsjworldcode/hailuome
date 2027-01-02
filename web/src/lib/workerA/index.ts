@@ -18,6 +18,7 @@ import { createRegistryApi } from './registry';
 import { createRegistrySyncApi } from './registrySync';
 import { createRtcApi } from './rtc';
 import { createUrlChangeApi } from './urlChange';
+import { createAiApi } from './ai';
 import type { WorkerAClient, WorkerAClientOptions } from './types';
 
 export * from './types';
@@ -45,5 +46,6 @@ export function createWorkerAClient(opts: WorkerAClientOptions): WorkerAClient {
     ...createRegistrySyncApi(t),
     ...createRtcApi(t),
     ...createUrlChangeApi(t),
+    ...createAiApi(t),
   } satisfies WorkerAClient;
 }

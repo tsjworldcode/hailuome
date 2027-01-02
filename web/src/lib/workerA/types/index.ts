@@ -1173,6 +1173,59 @@ export interface GroupSendMessageResponse {
 // 客户端构造
 // =====================================================================
 
+/** HOME-AI-CHAT-1：首页 AI 栏模式 / 模型 key（与 Worker A 白名单一致） */
+export type AiChatModeKey = 'auto' | 'fast' | 'balanced' | 'strong';
+export type AiChatModelKey = 'fast' | 'balanced' | 'strong';
+
+export interface AiChatMessageInput {
+  readonly role: 'user' | 'assistant';
+  readonly content: string;
+}
+
+export interface AiChatQuota {
+  readonly day_utc: string;
+  readonly daily_requests_limit: number;
+  readonly daily_requests_used: number;
+  readonly daily_requests_remaining: number;
+  readonly daily_neurons_limit: number;
+  readonly daily_neurons_used: number;
+  readonly daily_neurons_remaining: number;
+  readonly minute_requests_limit: number;
+}
+
+export interface AiChatModelConfig {
+  readonly key: AiChatModelKey;
+  readonly model: string;
+  readonly max_tokens: number;
+  readonly daily_cap: number;
+  readonly used: number;
+  readonly remaining: number;
+}
+
+export interface AiChatConfigResponse {
+  readonly enabled: boolean;
+  readonly default_mode: 'auto';
+  readonly modes: readonly { readonly key: AiChatModeKey; readonly models: readonly AiChatModelKey[] }[];
+  readonly models: readonly AiChatModelConfig[];
+  readonly quota: AiChatQuota;
+}
+
+export interface AiChatSendInput {
+  readonly messages: readonly AiChatMessageInput[];
+  readonly mode?: AiChatModeKey;
+}
+
+export interface AiChatSendResponse {
+  readonly reply: string;
+  readonly model: string;
+  readonly model_key: AiChatModelKey;
+  readonly mode: AiChatModeKey;
+  readonly requested_mode: AiChatModeKey;
+  readonly used_fallback: boolean;
+  readonly duration_ms: number;
+  readonly quota: AiChatQuota;
+}
+
 export interface WorkerAClientOptions {
   /** Worker A 基址；调用方运行时注入（§F-02：不读 env / localStorage） */
   readonly baseUrl: string;
@@ -1320,6 +1373,10 @@ export interface WorkerAClient {
   getMe(): Promise<OwnerProfile>;
   /** D1-STORAGE-ALERT-NODE-1：取首页 D1 存储 80% 告警状态（需 JWT） */
   getD1StorageAlert(): Promise<D1StorageAlertState>;
+  /** HOME-AI-CHAT-1：首页 AI 栏配置（可用模式、模型与今日剩余额度；需 JWT） */
+  getAiChatConfig(): Promise<AiChatConfigResponse>;
+  /** HOME-AI-CHAT-1：发送首页 AI 对话（单次最长 45s；服务端白名单模型与额度控制） */
+  sendAiChat(input: AiChatSendInput): Promise<AiChatSendResponse>;
   /** 更新站主公开资料（昵称、简介、头像、公开联系邮箱） */
   updateProfile(input: OwnerProfileUpdateInput): Promise<OwnerProfile>;
   /** M2-1b：修改当前账号密码（需 JWT + 旧密码二次验证） */
