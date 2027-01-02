@@ -41,10 +41,10 @@ const items: ReadonlyArray<NavItem> = [
     const Icon = item.icon;
     const isActive = active === item.key;
     const baseCls =
-      'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-1.5 text-[9px] leading-tight transition';
+      'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[10px] leading-tight tracking-tight transition-colors';
     const cls = isActive
-      ? `${baseCls} font-semibold text-sky-600 dark:text-sky-400`
-      : `${baseCls} font-normal text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-50`;
+      ? `${baseCls} font-semibold text-sky-700 dark:text-sky-300`
+      : `${baseCls} font-medium text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100`;
     return (
       <a
         href={item.href}
@@ -54,7 +54,13 @@ const items: ReadonlyArray<NavItem> = [
         data-astro-prefetch="false"
         data-i18n-attr={`aria-label:nav${item.key.charAt(0).toUpperCase()}${item.key.slice(1)}`}
       >
-        <Icon size={22} strokeWidth={isActive ? 2.5 : 2} aria-hidden="true" />
+        <span
+          class={`flex h-7 w-10 items-center justify-center rounded-full transition-colors ${
+            isActive ? 'bg-sky-50 dark:bg-sky-500/15' : ''
+          }`}
+        >
+          <Icon size={20} strokeWidth={isActive ? 2.4 : 1.9} aria-hidden="true" />
+        </span>
         <span class="whitespace-nowrap" data-i18n={`nav${item.key.charAt(0).toUpperCase()}${item.key.slice(1)}`}>{item.label}</span>
       </a>
     );

@@ -494,7 +494,7 @@ export function ImageLightbox({
         if (consumeSuppressedClick()) return;
         if (e.target === e.currentTarget) onClose();
       }}
-      class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 backdrop-blur-sm"
+      class="hailuo-overlay-in fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 backdrop-blur-sm"
     >
       {/* 顶部工具条：计数 + 缩放控件 + 关闭 */}
       <div class="absolute inset-x-0 top-0 flex items-center justify-between gap-2 px-4 py-3 text-sm text-white">

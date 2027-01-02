@@ -106,8 +106,8 @@ function OwnerAvatar({ avatarKey, workerBUrl, alt, seed }: {
     const letter = avatarLetter(alt || seed);
     return (
       <span
-        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white"
-        style={`background-color: hsl(${hue}, 60%, 55%)`}
+        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white ring-1 ring-black/5 dark:ring-white/10"
+        style={`background-color: hsl(${hue}, 54%, 48%)`}
         aria-hidden="true"
       >
         {letter}
@@ -120,7 +120,7 @@ function OwnerAvatar({ avatarKey, workerBUrl, alt, seed }: {
       alt={alt}
       width={40}
       height={40}
-      class="h-10 w-10 shrink-0 rounded-full object-cover"
+      class="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-black/5 dark:ring-white/10"
       onError={() => setErrored(true)}
     />
   );

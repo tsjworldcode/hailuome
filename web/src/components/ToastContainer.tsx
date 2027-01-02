@@ -17,7 +17,7 @@ import { t } from '../lib/i18n';
 
 function ToastItem({ toast }: { toast: Toast }): VNode {
   const baseCls =
-    'pointer-events-auto flex items-start gap-2 rounded-lg border px-3 py-2 text-sm shadow-lg backdrop-blur-sm transition-opacity';
+    'hailuo-toast-in pointer-events-auto flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-sm shadow-lg shadow-zinc-900/10 backdrop-blur-sm transition-opacity';
   const colorCls =
     toast.kind === 'error'
       ? 'border-rose-300 bg-rose-50/95 text-rose-900 dark:border-rose-700 dark:bg-rose-950/95 dark:text-rose-100'

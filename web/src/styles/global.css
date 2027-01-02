@@ -96,14 +96,15 @@
     letter-spacing: 0;
   }
 
-  /* UX-APPLE-5：系统偏好减少动效时关掉非必要 transition / animation */
+  /* UX-POLISH-1：减少动效只去掉位移/缩放/循环动画，保留颜色与透明度反馈（不再一刀切杀掉所有过渡） */
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      transition-property: opacity, color, background-color, border-color, fill, stroke !important;
+      transition-duration: var(--duration-fast) !important;
       scroll-behavior: auto !important;
     }
   }
@@ -250,4 +251,37 @@
       padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
     }
   }
+}
+
+/* UX-POLISH-1：弹层 / Toast 轻入场（只用于首次挂载；减少动效时由上方规则即时呈现） */
+@keyframes hailuo-overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes hailuo-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+@keyframes hailuo-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+.hailuo-overlay-in {
+  animation: hailuo-overlay-in var(--duration-base) var(--ease-out) both;
+}
+
+.hailuo-dialog-in {
+  animation: hailuo-dialog-in var(--duration-slow) var(--ease-out) both;
+}
+
+.hailuo-toast-in {
+  animation: hailuo-toast-in var(--duration-base) var(--ease-out) both;
 }

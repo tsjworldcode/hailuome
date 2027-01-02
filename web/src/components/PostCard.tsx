@@ -145,12 +145,13 @@ export function PostCard({
   variant = 'timeline',
 }: PostCardProps): VNode {
   // POST-FONT-1：对齐 X 正文字级/行高/字距/颜色（浅色 #0f1419、深色 #e7e9ea）
+  // UX-POLISH-1：中文正文行高从 20px 放宽到 22px（详情 26px），长段中文更透气、不挤成一块
   const postTextClass =
     variant === 'detail'
-      ? 'whitespace-pre-wrap break-words font-post tracking-normal font-normal text-[17px] leading-6 text-[#0f1419] dark:text-[#e7e9ea]'
-      : 'whitespace-pre-wrap break-words font-post tracking-normal font-normal text-[15px] leading-5 text-[#0f1419] dark:text-[#e7e9ea]';
+      ? 'whitespace-pre-wrap break-words font-post tracking-normal font-normal text-[17px] leading-[26px] text-[#0f1419] dark:text-[#e7e9ea]'
+      : 'whitespace-pre-wrap break-words font-post tracking-normal font-normal text-[15px] leading-[22px] text-[#0f1419] dark:text-[#e7e9ea]';
   const replyTextClass =
-    'whitespace-pre-wrap break-words font-post tracking-normal font-normal text-[15px] leading-5 text-[#0f1419] dark:text-[#e7e9ea]';
+    'whitespace-pre-wrap break-words font-post tracking-normal font-normal text-[15px] leading-[22px] text-[#0f1419] dark:text-[#e7e9ea]';
   useEffect(() => {
     initLanguage();
   }, []);
@@ -169,7 +170,8 @@ export function PostCard({
     (authorDisplayName && authorDisplayName.trim()) || handleLabel || handle;
   const hue = avatarHue(item.node_url);
   const letter = avatarLetter(displayName);
-  const avatarStyle = `background-color: hsl(${hue}, 60%, 55%)`;
+  // UX-POLISH-1：头像饱和度略降（60%/55% → 54%/48%），在浅色时间线上不再荧光刺眼
+  const avatarStyle = `background-color: hsl(${hue}, 54%, 48%)`;
   const isOfficialPost = item.source_type === 'official';
   const isRepostCard = item.post_kind === 'repost' && Boolean(item.repost_of);
   const interactionNodeUrl =
@@ -278,12 +280,12 @@ export function PostCard({
       src={authorAvatarUrl}
       alt=""
       loading="lazy"
-      class="h-10 w-10 shrink-0 rounded-full object-cover"
+      class="h-10 w-10 shrink-0 rounded-full object-cover ring-1 ring-black/5 dark:ring-white/10"
       ariaHidden
     />
   ) : (
     <div
-      class="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full text-base font-bold text-white"
+      class="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full text-base font-bold text-white ring-1 ring-black/5 dark:ring-white/10"
       style={avatarStyle}
       aria-hidden="true"
     >
@@ -506,7 +508,7 @@ export function PostCard({
             ) : (
               <PostContent
                 content={item.content}
-                class={`mt-1 ${postTextClass}`}
+                class={`mt-1.5 ${postTextClass}`}
               />
             ))}
 
@@ -533,7 +535,7 @@ export function PostCard({
             <div
               class={`mt-3 grid gap-0.5 overflow-hidden rounded-2xl ring-1 ring-[#eff3f4] dark:ring-[#2f3336] ${gridCols} ${
                 visibleImages.length === 1
-                  ? 'max-h-[510px]'
+                  ? 'aspect-[16/10] max-h-[510px]'
                   : 'h-[min(510px,70vw)] max-h-[510px]'
               }`}
             >
@@ -556,7 +558,7 @@ export function PostCard({
                     sizes="(max-width: 760px) 100vw, 760px"
                     class={
                       visibleImages.length === 1
-                        ? 'max-h-[510px] w-full object-cover transition group-hover/lightbox:opacity-95'
+                        ? 'h-full w-full object-cover object-top transition group-hover/lightbox:opacity-95'
                         : 'h-full min-h-0 w-full object-cover transition group-hover/lightbox:opacity-95'
                     }
                   />
@@ -605,7 +607,7 @@ export function PostCard({
                   {originPost.image_urls.length > 0 && (originPost.video_urls?.length ?? 0) === 0 && (
                     <div
                       class={`mt-2 grid gap-0.5 overflow-hidden rounded-2xl ring-1 ring-[#eff3f4] dark:ring-[#2f3336] ${
-                        originPost.image_urls.length === 1 ? 'grid-cols-1 max-h-[510px]' : 'grid-cols-2 h-[min(510px,70vw)] max-h-[510px]'
+                        originPost.image_urls.length === 1 ? 'grid-cols-1 aspect-[16/10] max-h-[510px]' : 'grid-cols-2 h-[min(510px,70vw)] max-h-[510px]'
                       }`}
                     >
                       {rewriteImageUrlsForBrowser(originPost.image_urls).slice(0, 4).map((src) => (
@@ -630,7 +632,7 @@ export function PostCard({
                             sizes="(max-width: 760px) 50vw, 380px"
                             class={
                               originPost.image_urls.length === 1
-                                ? 'max-h-[510px] w-full object-cover transition group-hover/lightbox:opacity-95'
+                                ? 'h-full w-full object-cover object-top transition group-hover/lightbox:opacity-95'
                                 : 'h-full min-h-0 w-full object-cover transition group-hover/lightbox:opacity-95'
                             }
                           />
@@ -662,7 +664,7 @@ export function PostCard({
               disabled={isOfficialPost}
             >
               <MessageCircle size={18} strokeWidth={2} aria-hidden="true" />
-              <span class="text-xs tabular-nums">{replyCount}</span>
+              {replyCount > 0 && <span class="text-xs tabular-nums">{replyCount}</span>}
             </button>
             <button
               type="button"
@@ -673,7 +675,9 @@ export function PostCard({
               disabled={isOfficialPost || isRepostCard || repostBusy}
             >
               <Repeat2 size={18} strokeWidth={2} aria-hidden="true" />
-              <span class="text-xs tabular-nums">{repostBusy ? '…' : repostCount}</span>
+              {(repostBusy || repostCount > 0) && (
+                <span class="text-xs tabular-nums">{repostBusy ? '…' : repostCount}</span>
+              )}
             </button>
             <button
               type="button"
@@ -685,7 +689,7 @@ export function PostCard({
               disabled={isOfficialPost || interactionBusy}
             >
               <Heart size={18} strokeWidth={2} fill={likedByMe ? 'currentColor' : 'none'} aria-hidden="true" />
-              <span class="text-xs tabular-nums">{likeCount}</span>
+              {likeCount > 0 && <span class="text-xs tabular-nums">{likeCount}</span>}
             </button>
             <button
               type="button"
@@ -705,7 +709,7 @@ export function PostCard({
                 fill={bookmarked ? 'currentColor' : 'none'}
                 aria-hidden="true"
               />
-              <span class="text-xs tabular-nums">{bookmarked ? 1 : 0}</span>
+              {bookmarked && <span class="text-xs tabular-nums">1</span>}
             </button>
             {!isOfficialPost && (
               <button
@@ -727,7 +731,6 @@ export function PostCard({
               disabled
             >
               <Share size={18} strokeWidth={2} aria-hidden="true" />
-              <span class="text-xs tabular-nums">0</span>
             </button>
           </div>
           )}

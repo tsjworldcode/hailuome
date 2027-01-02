@@ -49,7 +49,7 @@ export function LogoutConfirmDialog({ pending, onCancel, onConfirm }: Props): VN
 
   return createPortal(
     <div
-      class="pointer-events-auto fixed inset-0 z-[9999] flex min-h-[100dvh] items-center justify-center bg-zinc-950/55 px-4 py-6 backdrop-blur-md"
+      class="hailuo-overlay-in pointer-events-auto fixed inset-0 z-[9999] flex min-h-[100dvh] items-center justify-center bg-zinc-950/55 px-4 py-6 backdrop-blur-md"
       role="presentation"
       onClick={(event) => {
         if (event.currentTarget === event.target && !pending) onCancel();
@@ -57,7 +57,7 @@ export function LogoutConfirmDialog({ pending, onCancel, onConfirm }: Props): VN
     >
       <section
         ref={sectionRef}
-        class="w-full max-w-[400px] overflow-hidden rounded-2xl border border-zinc-200 bg-white text-zinc-900 shadow-2xl dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
+        class="hailuo-dialog-in w-full max-w-[400px] overflow-hidden rounded-2xl border border-zinc-200 bg-white text-zinc-900 shadow-2xl dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
         role="dialog"
         aria-modal="true"
         aria-labelledby="logout-confirm-title"

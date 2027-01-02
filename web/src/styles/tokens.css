@@ -59,6 +59,14 @@
 
   /* 触控目标最小尺寸（44×44px，与 iOS / WCAG 2.5.5 一致） */
   --tap-target-min: 44px;
+
+  /* UX-POLISH-1：共享动效 token（强 ease-out / 移动曲线 / 时长梯度） */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 240ms;
 }
 
 /* UX-AUDIT-13a：深色 token 必须跟随 ThemeScript / ThemeToggle 写入的 html.dark class，

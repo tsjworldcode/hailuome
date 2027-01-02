@@ -48,8 +48,8 @@ function LanguageButtons({ compact = false }: { readonly compact?: boolean }): V
       aria-label={compact ? t('languageCompactLabel') : t('languageGroup')}
       class={
         compact
-          ? 'inline-flex overflow-hidden rounded-full border border-slate-200 bg-slate-100 shadow-sm backdrop-blur transition-colors dark:border-zinc-700 dark:bg-zinc-950'
-          : 'mt-3 inline-flex flex-wrap gap-1 rounded-full border border-slate-200 bg-slate-100 p-1 shadow-inner transition-colors dark:border-zinc-700 dark:bg-zinc-950'
+          ? 'inline-flex items-center gap-0.5 rounded-full border border-zinc-200/80 bg-zinc-100/70 p-0.5 transition-colors dark:border-zinc-800 dark:bg-zinc-900/70'
+          : 'mt-3 inline-flex flex-wrap gap-1 rounded-full border border-zinc-200/80 bg-zinc-100/70 p-1 transition-colors dark:border-zinc-800 dark:bg-zinc-900/70'
       }
     >
       {LANGUAGE_CODES.map((code: Language) => {
@@ -64,14 +64,14 @@ function LanguageButtons({ compact = false }: { readonly compact?: boolean }): V
             onClick={() => void setLanguage(code)}
             class={
               compact
-                ? 'px-3 py-1.5 text-xs font-semibold transition ' +
+                ? 'min-w-[36px] rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ' +
                   (active
-                    ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-white'
-                    : 'text-slate-600 hover:bg-white hover:text-slate-950 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50')
-                : 'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition ' +
+                    ? 'bg-white text-sky-700 shadow-sm shadow-zinc-900/5 ring-1 ring-black/[0.04] dark:bg-zinc-800 dark:text-sky-300 dark:ring-white/10'
+                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100')
+                : 'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-colors ' +
                   (active
-                    ? 'bg-sky-600 text-white shadow-sm hover:bg-sky-700 dark:bg-sky-500 dark:text-white dark:hover:bg-sky-400'
-                    : 'text-slate-700 hover:bg-white hover:text-slate-950 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50')
+                    ? 'bg-white text-sky-700 shadow-sm shadow-zinc-900/5 ring-1 ring-black/[0.04] dark:bg-zinc-800 dark:text-sky-300 dark:ring-white/10'
+                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100')
             }
           >
             {compact ? meta.shortName : meta.nativeName}
