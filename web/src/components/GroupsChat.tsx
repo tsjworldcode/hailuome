@@ -1624,7 +1624,7 @@ export function GroupsChat() {
           </button>
           <button
             type="button"
-            class="rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            class="rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
             disabled={creating || !createName.trim()}
             onClick={() => void handleCreateGroup()}
           >
@@ -1665,7 +1665,7 @@ export function GroupsChat() {
           </button>
           <button
             type="button"
-            class="rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            class="rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
             disabled={joining || !joinPaste.trim()}
             onClick={() => void handleJoinGroup()}
           >
@@ -1757,7 +1757,7 @@ export function GroupsChat() {
           </button>
           <button
             type="button"
-            class="rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white"
+            class="rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover"
             onClick={() => setInviteOpen(false)}
           >
             {t('groupsCancel')}
@@ -2096,7 +2096,7 @@ export function GroupsChat() {
                             <span class="flex gap-2">
                               <button
                                 type="button"
-                                class="rounded-lg bg-sky-600 px-2 py-1 text-xs text-white disabled:opacity-50"
+                                class="rounded-full bg-accent-strong px-2.5 py-1 text-xs font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:opacity-50"
                                 disabled={rowBusy}
                                 onClick={() => void handleJoinRequest('approve', r.member_worker_b_url)}
                               >
@@ -2321,7 +2321,7 @@ export function GroupsChat() {
           {settingsTab === 'info' && selectedGroup && isGroupModerator(selectedGroup) ? (
             <button
               type="button"
-              class="rounded-xl bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              class="rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
               disabled={savingSettings}
               onClick={() => void handleSaveSettings()}
             >

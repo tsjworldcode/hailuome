@@ -281,7 +281,7 @@ export function DmBackupPanel(): VNode {
               type="button"
               disabled={dmExporting.value}
               onClick={() => void handleDmExportConfirm()}
-              class="rounded-md bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+              class="rounded-full bg-accent-strong px-3 py-1.5 text-xs font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {dmExporting.value ? t('dmBackupExporting') : t('dmBackupExportConfirm')}
             </button>
@@ -324,7 +324,7 @@ export function DmBackupPanel(): VNode {
               type="button"
               disabled={dmImporting.value}
               onClick={() => fileInputRef.current?.click()}
-              class="rounded-md bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+              class="rounded-full bg-accent-strong px-3 py-1.5 text-xs font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {t('dmBackupChooseFile')}
             </button>

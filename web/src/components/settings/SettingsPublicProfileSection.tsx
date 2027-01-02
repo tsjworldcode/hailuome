@@ -45,7 +45,7 @@ export function SettingsPublicProfileSection(): VNode | null {
                   class="h-16 w-16 rounded-full border border-zinc-300 object-cover dark:border-zinc-700"
                 />
               ) : (
-                <div class="flex h-16 w-16 items-center justify-center rounded-full bg-sky-600 text-xl font-bold text-white">
+                <div class="flex h-16 w-16 items-center justify-center rounded-full bg-accent-strong text-xl font-bold text-accent-contrast">
                   {loggedInHandle.value.slice(0, 1).toUpperCase()}
                 </div>
               )}

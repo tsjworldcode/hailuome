@@ -309,7 +309,7 @@ export function UrlChangeWizard({ currentNodeUrl, onUrlChanged }: UrlChangeWizar
                   <button
                     type="button"
                     disabled={announceBusy.value}
-                    class="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:bg-sky-400"
+                    class="rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
                     onClick={() => {
                       announceError.value = null;
                       announceConfirmOpen.value = true;
@@ -420,7 +420,7 @@ export function UrlChangeWizard({ currentNodeUrl, onUrlChanged }: UrlChangeWizar
               href={proofUrl}
               target="_blank"
               rel="noopener noreferrer"
-              class="ml-1 break-all text-sky-600 hover:underline dark:text-sky-400"
+              class="ml-1 break-all text-sky-700 hover:underline dark:text-sky-300"
             >
               {proofUrl}
             </a>
@@ -473,7 +473,7 @@ export function UrlChangeWizard({ currentNodeUrl, onUrlChanged }: UrlChangeWizar
           <button
             type="button"
             disabled={busy.value || expiresInSec.value <= 0}
-            class="rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:bg-sky-400"
+            class="rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
             onClick={() => void handleConfirm()}
           >
             {busy.value ? t('urlChangeConfirming') : t('urlChangeConfirm')}
@@ -556,7 +556,7 @@ export function UrlChangeWizard({ currentNodeUrl, onUrlChanged }: UrlChangeWizar
       <button
         type="submit"
         disabled={busy.value}
-        class="rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:bg-sky-400"
+        class="rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
       >
         {busy.value ? t('urlChangePrechecking') : t('urlChangeStartPrecheck')}
       </button>

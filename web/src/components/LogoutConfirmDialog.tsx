@@ -105,7 +105,7 @@ export function LogoutConfirmDialog({ pending, onCancel, onConfirm }: Props): VN
             type="button"
             disabled={pending}
             onClick={onConfirm}
-            class="rounded-full bg-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-700 disabled:cursor-wait disabled:opacity-70 dark:bg-sky-500 dark:hover:bg-sky-400"
+            class="rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast shadow-sm transition hover:bg-accent-strong-hover disabled:cursor-wait disabled:opacity-70"
             data-i18n={pending ? 'navLoggingOut' : 'navLogoutDialogConfirm'}
           >
             {pending ? t('navLoggingOut') : t('navLogoutDialogConfirm')}

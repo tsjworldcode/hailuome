@@ -28,7 +28,7 @@ export function RegistryRegisterBanner(): VNode {
         </div>
         <a
           href="/register"
-          class="shrink-0 rounded-full bg-sky-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400"
+          class="shrink-0 rounded-full bg-accent-strong px-4 py-2 text-sm font-bold text-accent-contrast transition hover:bg-accent-strong-hover"
           data-i18n="registryBannerAction"
         >
           {t('registryBannerAction')}

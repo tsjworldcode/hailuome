@@ -252,7 +252,7 @@ export function RightRailSearch(): VNode {
       {state === 'ready' && result && (
         <article class="mx-1 mt-2 rounded-2xl border border-[#eff3f4] bg-white p-3.5 shadow-sm dark:border-[#2f3336] dark:bg-zinc-950">
           <div class="flex items-start gap-3">
-            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-600 text-sm font-bold text-white">
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent-strong text-sm font-bold text-accent-contrast">
               {(resultHandleLabel.charAt(0) || result.handle.charAt(0) || 'H').toUpperCase()}
             </div>
             <div class="min-w-0 flex-1">

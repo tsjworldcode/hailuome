@@ -702,7 +702,7 @@ export function RegistryRegister(): VNode {
             {!emailVerified && (
               <a
                 href="/certify"
-                class="inline-block rounded-full bg-sky-600 px-6 py-2 text-sm font-bold text-white hover:bg-sky-700"
+                class="inline-block rounded-full bg-accent-strong px-6 py-2 text-sm font-bold text-accent-contrast transition hover:bg-accent-strong-hover"
               >
                 {t('registryGoCertify')}
               </a>
@@ -769,7 +769,7 @@ export function RegistryRegister(): VNode {
         <h1 class="text-2xl font-bold text-zinc-900 dark:text-zinc-50">{t('registryFormTitle')}</h1>
         <p class="mt-2 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
           {t('registryFormDescription')}
-          <a href="/terms" class="text-sky-600 hover:underline dark:text-sky-400" target="_blank" rel="noopener noreferrer">
+          <a href="/terms" class="text-sky-700 hover:underline dark:text-sky-300" target="_blank" rel="noopener noreferrer">
             {t('registryTermsLink')}
           </a>
           {t('registryFormDescriptionSuffix')}
@@ -850,7 +850,7 @@ export function RegistryRegister(): VNode {
           />
           <span>
             {t('registryTermsAcceptPrefix')}
-            <a href="/terms" class="text-sky-600 hover:underline dark:text-sky-400" target="_blank" rel="noopener noreferrer">
+            <a href="/terms" class="text-sky-700 hover:underline dark:text-sky-300" target="_blank" rel="noopener noreferrer">
               {t('registryTermsAcceptLink', undefined, { version: PROJECT_TERMS_VERSION })}
             </a>
           </span>
@@ -927,7 +927,7 @@ export function RegistryRegister(): VNode {
                   onClick={() => {
                     void handleGenerateOutboundTemplate();
                   }}
-                  class="rounded-full bg-sky-600 px-5 py-2 text-sm font-bold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  class="rounded-full bg-accent-strong px-5 py-2 text-sm font-bold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {outboundTemplateLoading.value
                     ? t('registryOutboundGenerating')

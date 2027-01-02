@@ -216,7 +216,7 @@ export function LoginScreen({ onSubmit }: { readonly onSubmit: (e: Event) => Pro
           <button
             type="submit"
             disabled={loginPending.value}
-            class="w-full rounded-2xl bg-[#f6821f] py-3.5 text-base font-semibold text-white shadow-[0_4px_14px_rgba(246,130,31,0.35)] transition hover:-translate-y-px hover:bg-[#e57517] hover:shadow-[0_6px_18px_rgba(246,130,31,0.4)] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
+            class="w-full rounded-2xl bg-[#f6821f] py-3.5 text-base font-bold text-zinc-950 shadow-[0_4px_14px_rgba(246,130,31,0.35)] transition hover:-translate-y-px hover:bg-[#e57517] hover:shadow-[0_6px_18px_rgba(246,130,31,0.4)] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 dark:shadow-[0_4px_14px_rgba(246,130,31,0.25)]"
           >
             {loginPending.value
               ? t('loginSubmitting')

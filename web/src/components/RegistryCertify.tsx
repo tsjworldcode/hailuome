@@ -273,7 +273,7 @@ export function RegistryCertify(): VNode {
         <h1 class="text-2xl font-bold text-zinc-900 dark:text-zinc-50">{t('registryCertifyTitle')}</h1>
         <p class="mt-2 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
           {t('registryCertifyDescription')}
-          <a href="/settings" class="font-semibold text-sky-600 hover:underline dark:text-sky-400">
+          <a href="/settings" class="font-semibold text-sky-700 hover:underline dark:text-sky-300">
             {t('registryCertifySettingsLink')}
           </a>
           {t('registryCertifyDescriptionSuffix')}
@@ -347,7 +347,7 @@ export function RegistryCertify(): VNode {
             <button
               type="button"
               disabled={!hasEmail || inboundIssuing.value}
-              class="w-full rounded-full bg-sky-600 py-3 text-sm font-bold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+              class="w-full rounded-full bg-accent-strong py-3 text-sm font-bold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
               onClick={() => void handleIssueInboundAddress()}
             >
               {inboundIssuing.value ? t('registryCertifyInboundIssuing') : t('registryCertifyInboundIssue')}
@@ -436,7 +436,7 @@ export function RegistryCertify(): VNode {
               <button
                 type="button"
                 disabled={!hasEmail || certified.value || sendCooldown.value > 0 || !espAffordable}
-                class="shrink-0 rounded-full border border-sky-500 px-4 py-2 text-sm font-semibold text-sky-600 hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-sky-400 dark:hover:bg-sky-500/10"
+                class="shrink-0 rounded-full border border-sky-500 px-4 py-2 text-sm font-semibold text-sky-700 hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-sky-300 dark:hover:bg-sky-500/10"
                 onClick={() => void handleSendCode()}
               >
                 {sendCooldown.value > 0 ? `${sendCooldown.value}s` : t('registryCertifySendCode')}
