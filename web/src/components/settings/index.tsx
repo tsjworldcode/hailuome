@@ -163,7 +163,7 @@ function Settings(): VNode {
       />
 
       {/* 唯一纵向滚动容器：左栏不在这里面，所以不会跟着滑 */}
-      <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain pb-16">
+      <div class="hailuo-hide-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain pb-16">
         {/* UX：设置页顶部直显当前应用版本；书签页给出显眼入口（尤其移动端无左栏） */}
         <div class="mb-1.5 flex items-center justify-between gap-3 px-1">
           <a

@@ -205,37 +205,61 @@
     @apply border border-zinc-300 dark:border-zinc-700;
   }
 
-  /* UX-APPLE-6：会话列表 — 卡片间距（DM / 群共用） */
-  .hailuo-chat-list {
-    @apply min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5;
+  /* UX-POLISH-2：二级页面统一卡片 / 输入框 / 按钮语言（与首页 #eff3f4 / #2f3336 结构线同源） */
+  .hailuo-card {
+    @apply rounded-2xl border border-[#eff3f4] bg-white dark:border-[#2f3336] dark:bg-black;
+  }
+  .hailuo-input {
+    @apply w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-500 transition focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-400/30 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50 dark:placeholder:text-zinc-500;
+  }
+  .hailuo-btn-primary {
+    @apply inline-flex items-center justify-center rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .hailuo-btn-secondary {
+    @apply inline-flex items-center justify-center rounded-full border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-900;
+  }
+  .hailuo-page-title {
+    @apply text-[19px] font-extrabold tracking-tight text-zinc-950 dark:text-zinc-50;
+  }
+  /* UX-POLISH-2：设置页右侧等内部滚动容器隐藏原生滚动条，保持三栏结构线干净 */
+  .hailuo-hide-scrollbar {
+    scrollbar-width: none;
+  }
+  .hailuo-hide-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 
-  /* UX-APPLE-6：会话行壳 + 选中左边条 */
+  /* UX-APPLE-6：会话列表 — 卡片间距（DM / 群共用） */
+  .hailuo-chat-list {
+    @apply min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2;
+  }
+
+  /* UX-APPLE-6 / UX-POLISH-2：会话行壳 + 选中左边条（去掉渐变与重阴影，贴齐整站扁平语言） */
   .hailuo-chat-row {
     @apply flex w-full items-start gap-3 rounded-2xl border border-l-4 px-3 py-2.5 text-left transition;
   }
   .hailuo-chat-row-idle {
-    @apply border-white/80 border-l-transparent bg-white/90 shadow-sm hover:-translate-y-px hover:border-sky-100 hover:shadow-md dark:border-zinc-700 dark:bg-zinc-900/80 dark:hover:border-zinc-600;
+    @apply border-transparent border-l-transparent bg-transparent hover:border-[#eff3f4] hover:bg-zinc-50 dark:hover:border-[#2f3336] dark:hover:bg-white/[0.04];
   }
   .hailuo-chat-row-selected {
-    @apply border-sky-300 border-l-sky-500 bg-gradient-to-r from-sky-200 via-sky-100 to-white shadow-md ring-1 ring-sky-200 dark:border-sky-700 dark:border-l-sky-400 dark:from-sky-500/30 dark:via-sky-500/10 dark:to-zinc-900 dark:ring-sky-800;
+    @apply border-sky-100 border-l-sky-500 bg-sky-50 dark:border-sky-900/60 dark:border-l-sky-400 dark:bg-sky-500/10;
   }
 
-  /* UX-APPLE-6：气泡 — 最大宽度 + 圆角（出/入方向） */
+  /* UX-APPLE-6：气泡 — 最大宽度 + 圆角（出/入方向；UX-POLISH-2 去渐变、走 AA 主色） */
   .hailuo-chat-bubble {
     max-width: min(78%, 22rem);
-    @apply rounded-2xl px-3.5 py-2.5 text-sm shadow-md;
+    @apply rounded-2xl px-3.5 py-2.5 text-sm shadow-sm;
   }
   .hailuo-chat-bubble-out {
-    @apply rounded-br-md border border-sky-400/40 bg-gradient-to-br from-sky-500 to-sky-600 text-white shadow-sky-600/25;
+    @apply rounded-br-md border border-transparent bg-accent-strong text-accent-contrast;
   }
   .hailuo-chat-bubble-in {
-    @apply rounded-bl-md border border-white/80 bg-white/95 text-zinc-900 shadow-zinc-900/5 dark:border-zinc-600 dark:bg-zinc-800/95 dark:text-zinc-50 dark:shadow-black/30;
+    @apply rounded-bl-md border border-[#eff3f4] bg-white text-zinc-900 dark:border-[#2f3336] dark:bg-zinc-900 dark:text-zinc-50;
   }
 
   /* UX-APPLE-6：输入区 — 统一底栏 + 底部安全区（键盘/刘海） */
   .hailuo-chat-composer {
-    @apply border-t border-zinc-200/80 bg-gradient-to-t from-zinc-100 to-white px-2 pt-2.5 shadow-[0_-4px_16px_rgba(15,23,42,0.04)] dark:border-zinc-700 dark:from-zinc-950 dark:to-zinc-900;
+    @apply border-t border-[#eff3f4] bg-white px-2 pt-2.5 dark:border-[#2f3336] dark:bg-black;
     padding-bottom: max(0.625rem, env(safe-area-inset-bottom, 0px));
   }
 

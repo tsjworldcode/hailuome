@@ -107,18 +107,18 @@ function AttachmentPreview({ attachment }: { attachment: PrivateNoteAttachmentIt
   const meta = [attachment.mime, formatSize(attachment.size_bytes)].filter(Boolean).join(' · ');
   if (attachment.mime.startsWith('image/')) {
     return (
-      <div class="mt-2 overflow-hidden rounded-xl border border-white/20 bg-white/10">
+      <div class="mt-2 overflow-hidden rounded-xl border border-black/10 bg-black/5">
         {url ? (
           <img src={url} alt={attachmentLabel(attachment)} class="max-h-72 w-full object-contain" />
         ) : (
-          <div class="flex h-28 items-center justify-center gap-2 text-sm text-white/80">
+          <div class="flex h-28 items-center justify-center gap-2 text-sm text-accent-contrast/80">
             {failed ? <ImageIcon size={18} aria-hidden="true" /> : <Loader2 size={18} class="animate-spin" aria-hidden="true" />}
             <span>{failed ? t('privateNotesImageLoadFailed') : t('privateNotesImageLoading')}</span>
           </div>
         )}
         <button
           type="button"
-          class="flex items-center justify-between gap-3 px-3 py-2 text-xs text-white/80 hover:bg-white/10"
+          class="flex items-center justify-between gap-3 px-3 py-2 text-xs text-accent-contrast/80 hover:bg-black/5"
           onClick={() => void handleDownload()}
         >
           <span class="min-w-0 truncate">{attachmentLabel(attachment)}</span>
@@ -130,13 +130,13 @@ function AttachmentPreview({ attachment }: { attachment: PrivateNoteAttachmentIt
   return (
     <button
       type="button"
-      class="mt-2 flex items-center gap-3 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm text-white hover:bg-white/15"
+      class="mt-2 flex items-center gap-3 rounded-xl border border-black/10 bg-black/5 px-3 py-2 text-sm text-accent-contrast hover:bg-black/10"
       onClick={() => void handleDownload()}
     >
       <FileUp size={18} class="shrink-0" aria-hidden="true" />
       <span class="min-w-0 flex-1">
         <span class="block truncate">{attachmentLabel(attachment)}</span>
-        {meta && <span class="block truncate text-xs text-white/70">{meta}</span>}
+        {meta && <span class="block truncate text-xs text-accent-contrast/70">{meta}</span>}
       </span>
       {downloading ? <Loader2 size={15} class="shrink-0 animate-spin" aria-hidden="true" /> : <Download size={15} class="shrink-0" aria-hidden="true" />}
     </button>
@@ -431,9 +431,9 @@ export function PrivateNotes() {
 
   return (
     <section class="flex h-full min-h-0 flex-col">
-      <header class="sticky top-0 z-10 border-b border-zinc-200/80 bg-white/95 px-4 py-3 backdrop-blur dark:border-zinc-800/80 dark:bg-black/95">
+      <header class="sticky top-0 z-10 border-b border-[#eff3f4] bg-white/95 px-4 py-3 backdrop-blur dark:border-[#2f3336] dark:bg-black/95">
         <div class="flex items-center justify-between gap-3">
-          <h1 class="text-xl font-bold text-zinc-950 dark:text-zinc-50">{t('privateNotesTitle')}</h1>
+          <h1 class="hailuo-page-title">{t('privateNotesTitle')}</h1>
           <div class="ml-auto flex items-center gap-2">
             {!serverEncryptionEnabled && (
               <button
@@ -537,7 +537,7 @@ export function PrivateNotes() {
 
         {displayItems.length === 0 ? (
           <div class="flex min-h-[45vh] items-center justify-center text-center">
-            <p class="text-sm text-zinc-500 dark:text-zinc-400">
+            <p class="rounded-2xl border-2 border-dashed border-zinc-300 px-8 py-10 text-sm text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
               {search.trim() ? t('privateNotesEmptySearch') : t('privateNotesEmpty')}
             </p>
           </div>
@@ -547,7 +547,7 @@ export function PrivateNotes() {
               const isEditing = editingId === item.id;
               return (
                 <li key={item.id} class="flex justify-end">
-                  <article class="max-w-[86%] rounded-2xl rounded-br-md bg-sky-600 px-4 py-3 text-white shadow-sm dark:bg-sky-500">
+                  <article class="max-w-[86%] rounded-2xl rounded-br-md bg-accent-strong px-4 py-3 text-accent-contrast shadow-sm">
                     {isEditing ? (
                       <div class="space-y-2">
                         <textarea
@@ -559,7 +559,7 @@ export function PrivateNotes() {
                         <div class="flex items-center justify-end gap-1">
                           <button
                             type="button"
-                            class="inline-flex h-9 w-9 items-center justify-center rounded-full text-white/90 hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50"
+                            class="inline-flex h-9 w-9 items-center justify-center rounded-full text-accent-contrast/90 hover:bg-black/10 disabled:cursor-not-allowed disabled:opacity-50"
                             aria-label={t('privateNotesSaveAria')}
                             disabled={saving || !canSavePrivateNoteEdit(editingText.trim(), item.attachments.length)}
                             onClick={() => void handleUpdate(item.id)}
@@ -568,7 +568,7 @@ export function PrivateNotes() {
                           </button>
                           <button
                             type="button"
-                            class="inline-flex h-9 w-9 items-center justify-center rounded-full text-white/90 hover:bg-white/15"
+                            class="inline-flex h-9 w-9 items-center justify-center rounded-full text-accent-contrast/90 hover:bg-black/10"
                             aria-label={t('privateNotesCancelEditAria')}
                             onClick={() => {
                               setEditingId(null);
@@ -585,12 +585,12 @@ export function PrivateNotes() {
                         {item.attachments.map((attachment) => (
                           <AttachmentPreview key={attachment.id} attachment={attachment} />
                         ))}
-                        <footer class="mt-2 flex items-center justify-between gap-3 text-xs text-white/75">
+                        <footer class="mt-2 flex items-center justify-between gap-3 text-xs text-accent-contrast/75">
                           <span>{renderTime(item)}</span>
                           <span class="flex shrink-0 items-center gap-1">
                             <button
                               type="button"
-                              class="inline-flex h-8 w-8 items-center justify-center rounded-full hover:bg-white/15"
+                              class="inline-flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/10"
                               aria-label={t('privateNotesEditAria')}
                               onClick={() => {
                                 setEditingId(item.id);
@@ -601,7 +601,7 @@ export function PrivateNotes() {
                             </button>
                             <button
                               type="button"
-                              class="inline-flex h-8 w-8 items-center justify-center rounded-full hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50"
+                              class="inline-flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/10 disabled:cursor-not-allowed disabled:opacity-50"
                               aria-label={t('privateNotesDeleteAria')}
                               disabled={deletingId === item.id}
                               onClick={() => requestDelete(item.id)}
@@ -621,7 +621,7 @@ export function PrivateNotes() {
       </div>
 
       <form
-        class="border-t border-zinc-200/80 bg-white px-4 py-3 dark:border-zinc-800/80 dark:bg-black"
+        class="border-t border-[#eff3f4] bg-white px-4 py-3 dark:border-[#2f3336] dark:bg-black"
         onSubmit={(event) => {
           event.preventDefault();
           void handleCreate();
@@ -683,7 +683,7 @@ export function PrivateNotes() {
           />
           <button
             type="submit"
-            class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sky-600 text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:bg-zinc-300 dark:bg-sky-500 dark:hover:bg-sky-400 dark:disabled:bg-zinc-800"
+            class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent-strong text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
             aria-label={t('privateNotesSendAria')}
             disabled={saving || (draft.trim().length === 0 && pendingAttachments.length === 0)}
           >

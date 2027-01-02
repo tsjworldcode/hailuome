@@ -1528,8 +1528,8 @@ export function GroupsChat() {
 
       {/* UX-GROUPS-6b：<960 列表/聊天互斥（窄屏先藏列表保聊天）；≥960 并排且列表缩窄。
           UX-CHAT-ALIGN-1：左缘用 px-4 sm:px-6，与首页 PostCard 同款。 */}
-      <div class="flex min-h-0 flex-1 bg-gradient-to-br from-zinc-100/90 via-slate-100/70 to-emerald-50/40 px-4 py-3 dark:from-zinc-950 dark:via-zinc-950 dark:to-zinc-900 sm:px-6">
-        <div class="flex min-h-0 w-full flex-1 overflow-hidden rounded-2xl border border-zinc-300/80 bg-white/95 shadow-xl shadow-zinc-900/5 ring-1 ring-white/60 dark:border-zinc-600 dark:bg-zinc-900 dark:shadow-black/40 dark:ring-zinc-800">
+      <div class="flex min-h-0 flex-1 bg-white px-4 py-3 dark:bg-black sm:px-6">
+        <div class="flex min-h-0 w-full flex-1 overflow-hidden rounded-2xl border border-[#eff3f4] bg-white dark:border-[#2f3336] dark:bg-black">
           <div
             class={`min-h-0 w-full shrink-0 min-[960px]:w-[170px] min-[960px]:border-r min-[960px]:border-zinc-200 dark:min-[960px]:border-zinc-700 ${
               showChatOnMobile ? 'hidden min-[960px]:flex' : 'flex'

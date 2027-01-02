@@ -10,7 +10,7 @@ import { initLanguage, t } from '../lib/i18n';
 import { formatPublicHandleDisplay } from '../lib/handleDisplay';
 import { showToast } from '../lib/toast';
 import { FriendAcceptConfirmDialog } from './FriendAcceptConfirmDialog';
-import { ShieldAlert } from 'lucide-preact';
+import { Bell, ShieldAlert } from 'lucide-preact';
 
 function describeNotification(item: LocalNotificationItem): string {
   // HANDLE-QUAL-V1：对端可能仍送历史 `alice@reg2`，展示前统一成 `alice:reg2`
@@ -181,11 +181,11 @@ export function Notifications() {
 
   return (
     <section class="mx-auto w-full max-w-xl">
-      <header class="mb-4 flex items-center justify-between gap-3 border-b border-zinc-200 pb-3 dark:border-zinc-800">
-        <h1 class="text-xl font-bold text-zinc-900 dark:text-zinc-50">{t('notificationsTitle')}</h1>
+      <header class="mb-4 flex items-center justify-between gap-3 border-b border-[#eff3f4] pb-3 dark:border-[#2f3336]">
+        <h1 class="hailuo-page-title">{t('notificationsTitle')}</h1>
         <button
           type="button"
-          class="rounded-full border border-zinc-300 px-3 py-1 text-sm text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
+          class="rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
           disabled={marking || items.length === 0}
           onClick={() => void markAllRead()}
         >
@@ -200,14 +200,17 @@ export function Notifications() {
       )}
 
       {items.length === 0 ? (
-        <p class="text-sm text-zinc-500 dark:text-zinc-400">{t('notificationsEmpty')}</p>
+        <div class="hailuo-card flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+          <Bell size={36} aria-hidden="true" class="text-zinc-400 dark:text-zinc-500" />
+          <p class="text-sm text-zinc-500 dark:text-zinc-400">{t('notificationsEmpty')}</p>
+        </div>
       ) : (
-        <ul class="divide-y divide-zinc-200 dark:divide-zinc-800">
+        <ul class="divide-y divide-[#eff3f4] dark:divide-[#2f3336]">
           {items.map((item) => (
             <li
               key={item.id}
               class={
-                'px-1 py-3 text-sm ' +
+                'flex items-start gap-2.5 px-2 py-3.5 text-[15px] leading-6 transition-colors hover:bg-zinc-50/60 dark:hover:bg-white/[0.02] ' +
                 (item.type === 'friend_request_cancelled'
                   ? 'text-fg3'
                   : item.read_at
@@ -220,6 +223,16 @@ export function Notifications() {
                   : undefined
               }
             >
+              {/* UX-POLISH-2：未读左侧小圆点（h-[6px] 避免引入列表头像尺寸） */}
+              {!item.read_at ? (
+                <span
+                  aria-hidden="true"
+                  class="mt-2 h-[6px] w-[6px] shrink-0 rounded-full bg-sky-500"
+                />
+              ) : (
+                <span aria-hidden="true" class="mt-2 h-[6px] w-[6px] shrink-0" />
+              )}
+              <div class="min-w-0 flex-1">
               <p>{describeNotification(item)}</p>
               {item.type === 'friend_request_received' && (
                 <div class="mt-1">
@@ -243,7 +256,7 @@ export function Notifications() {
                   <button
                     type="button"
                     disabled={actionId === item.id}
-                    class="rounded-full bg-sky-600 px-3 py-1 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    class="rounded-full bg-accent-strong px-3 py-1 text-xs font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
                     onClick={() => setAcceptNotifItem(item)}
                     data-testid="notification-friend-accept"
                     aria-label={t('friendAccept')}
@@ -319,8 +332,9 @@ export function Notifications() {
               )}
               <p class="mt-1 text-xs text-fg3">
                 {formatRelativeTime(item.created_at)}
-                {!item.read_at && <span class="ml-2 text-sky-600 dark:text-sky-400">{t('notificationsUnread')}</span>}
+                {!item.read_at && <span class="ml-2 font-medium text-sky-700 dark:text-sky-300">{t('notificationsUnread')}</span>}
               </p>
+              </div>
             </li>
           ))}
         </ul>

@@ -401,7 +401,7 @@ export function Profile(): VNode {
         <p class="mt-2">{t('profileGateEndpointBody')}</p>
         <a
           href="/settings"
-          class="mt-3 inline-block rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-amber-700"
+          class="mt-3 inline-flex rounded-full bg-amber-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-800"
         >
           {t('profileGoSettings')}
         </a>
@@ -417,7 +417,7 @@ export function Profile(): VNode {
         <p class="mt-2">{t('profileGateSessionBody')}</p>
         <button
           type="button"
-          class="mt-3 inline-block rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-amber-700"
+          class="mt-3 inline-flex rounded-full bg-amber-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-800"
           onClick={clearOwnerSessionForLogin}
         >
           {t('profileBackLogin')}
@@ -435,17 +435,21 @@ export function Profile(): VNode {
   return (
     <div class="space-y-5">
       {me.value && (
-        <header class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <header class="hailuo-card p-5">
           <div class="flex flex-col gap-4">
             <div class="flex items-start gap-4">
               {avatarUrl.value ? (
                 <MediaImage
                   src={avatarUrl.value}
                   alt={t('profileAvatarAlt')}
-                  class="h-20 w-20 shrink-0 rounded-full border border-slate-200 object-cover dark:border-zinc-700"
+                  class="h-20 w-20 shrink-0 rounded-full object-cover ring-1 ring-black/5 dark:ring-white/10"
                 />
               ) : (
-                <div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-sky-600 text-2xl font-bold text-white">
+                <div
+                  class="flex h-20 w-20 shrink-0 items-center justify-center rounded-full text-2xl font-bold text-white ring-1 ring-black/5 dark:ring-white/10"
+                  style={`background-color: hsl(${profileAvatarHue(me.value.handle || me.value.worker_b_url)}, 54%, 48%)`}
+                  aria-hidden="true"
+                >
                   {me.value.handle.slice(0, 1).toUpperCase()}
                 </div>
               )}
@@ -532,7 +536,7 @@ export function Profile(): VNode {
                 <div class="space-y-2">
                   <button
                     type="button"
-                    class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                    class="rounded-full border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-900"
                     aria-expanded={identityDetailsVisible.value}
                     onClick={() => {
                       identityDetailsVisible.value = !identityDetailsVisible.value;
@@ -574,7 +578,10 @@ export function Profile(): VNode {
                   )}
                 </div>
               )}
-              <a href="/settings" class="w-fit text-xs text-slate-500 hover:text-sky-600 dark:text-zinc-400 dark:hover:text-sky-300">
+              <a
+                href="/settings"
+                class="inline-flex w-fit items-center rounded-full border border-zinc-200 px-3 py-1 text-xs font-medium text-zinc-700 transition hover:border-sky-300 hover:text-sky-700 dark:border-zinc-700 dark:text-zinc-200 dark:hover:border-sky-700 dark:hover:text-sky-300"
+              >
                 {t('profileEditLink')}
               </a>
             </div>
@@ -584,7 +591,7 @@ export function Profile(): VNode {
             <div class="flex shrink-0 flex-col items-start gap-3">
               <button
                 type="button"
-                class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                class="rounded-full border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-900"
                 onClick={() => {
                   // 二维码可能包含公开节点链接，默认折叠，用户明确点击后再渲染。
                   qrVisible.value = !qrVisible.value;
@@ -656,7 +663,7 @@ export function Profile(): VNode {
           <p class="mt-1">{errorMsg.value}</p>
           <button
             type="button"
-            class="mt-3 rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-100 dark:border-rose-700 dark:bg-zinc-900 dark:text-rose-200 dark:hover:bg-zinc-800"
+            class="mt-3 rounded-full border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-100 dark:border-rose-700 dark:bg-zinc-950 dark:text-rose-200 dark:hover:bg-zinc-900"
             onClick={() => void loadInitial()}
           >
             {t('profileRetry')}
@@ -665,25 +672,25 @@ export function Profile(): VNode {
       )}
 
       {loading.value && posts.value.length === 0 && (
-        <section
-          class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-slate-200 bg-slate-50/80 px-4 py-10 text-sm text-slate-500 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-400"
-          aria-busy="true"
-          aria-label={t('profileLoading')}
-        >
-          <span
-            class="h-5 w-5 animate-spin rounded-full border-2 border-slate-300 border-t-sky-600 dark:border-zinc-600 dark:border-t-sky-400"
-            aria-hidden="true"
-          />
-          <p>{t('profileLoading')}</p>
+        <section class="hailuo-card flex flex-col gap-4 p-5" aria-busy="true" aria-label={t('profileLoading')}>
+          <div class="flex items-center gap-4">
+            <div class="h-16 w-16 shrink-0 animate-pulse rounded-full bg-zinc-200 dark:bg-zinc-800" />
+            <div class="flex-1 space-y-2">
+              <div class="h-4 w-32 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" />
+              <div class="h-3 w-24 animate-pulse rounded bg-zinc-100 dark:bg-zinc-900" />
+            </div>
+          </div>
+          <div class="h-16 animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-900" />
+          <p class="sr-only">{t('profileLoading')}</p>
         </section>
       )}
 
       {!loading.value && posts.value.length === 0 && !errorMsg.value && (
-        <section class="rounded-lg border border-slate-200 bg-white p-6 text-center text-sm text-slate-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+        <section class="hailuo-card p-8 text-center text-sm text-zinc-600 dark:text-zinc-300">
           <p>{t('profileEmptyTitle')}</p>
           <a
             href="/composer"
-            class="mt-3 inline-block rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-sky-700"
+            class="mt-3 inline-flex rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover"
           >
             {t('profileFirstPost')}
           </a>
@@ -692,7 +699,7 @@ export function Profile(): VNode {
 
       {posts.value.length > 0 && (
         <section aria-label={t('profilePostList')}>
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-900/50">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#eff3f4] bg-zinc-50/70 px-4 py-2 text-xs dark:border-[#2f3336] dark:bg-white/[0.02]">
             <span class="text-slate-500 dark:text-zinc-400">
               {bulkMode.value
                 ? t('profileBatchSelectedHint', undefined, {
@@ -705,7 +712,7 @@ export function Profile(): VNode {
               {!bulkMode.value ? (
                 <button
                   type="button"
-                  class="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 transition hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  class="rounded-full border border-zinc-300 bg-white px-3 py-1 font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-900"
                   data-ux="profile-batch-manage"
                   onClick={enterBulkMode}
                 >
@@ -715,7 +722,7 @@ export function Profile(): VNode {
                 <>
                   <button
                     type="button"
-                    class="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                    class="rounded-full border border-zinc-300 bg-white px-3 py-1 font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-900"
                     disabled={bulkDeleting.value}
                     onClick={allLoadedSelected ? clearSelectedPosts : selectAllLoadedPosts}
                   >
@@ -723,7 +730,7 @@ export function Profile(): VNode {
                   </button>
                   <button
                     type="button"
-                    class="rounded-md bg-rose-600 px-2.5 py-1 font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-rose-500 dark:hover:bg-rose-400"
+                    class="rounded-full bg-rose-600 px-3 py-1 font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-rose-500 dark:hover:bg-rose-400"
                     data-ux="profile-batch-delete"
                     disabled={selectedCount === 0 || bulkDeleting.value}
                     onClick={() => {
@@ -734,7 +741,7 @@ export function Profile(): VNode {
                   </button>
                   <button
                     type="button"
-                    class="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                    class="rounded-full border border-zinc-300 bg-white px-3 py-1 font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-900"
                     disabled={bulkDeleting.value}
                     onClick={exitBulkMode}
                   >
@@ -782,7 +789,7 @@ export function Profile(): VNode {
           <p>{loadMoreError.value}</p>
           <button
             type="button"
-            class="mt-2 rounded-md bg-rose-600 px-3 py-1 text-xs font-medium text-white hover:bg-rose-700"
+            class="mt-2 inline-flex rounded-full bg-rose-700 px-3 py-1 text-xs font-semibold text-white transition hover:bg-rose-800"
             onClick={() => void loadMore()}
           >
             {t('profileRetryMore')}
@@ -847,6 +854,16 @@ export function Profile(): VNode {
       />
     </div>
   );
+}
+
+/** UX-POLISH-2：个人主页字母头像改用与帖子卡片一致的柔和色相（54% / 48%），避免大块纯蓝抢眼 */
+function profileAvatarHue(seed: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash) % 360;
 }
 
 function extractHostSafe(url: string): string {

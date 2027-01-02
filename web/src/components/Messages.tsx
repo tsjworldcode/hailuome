@@ -1477,7 +1477,7 @@ export function Messages() {
   const renderMessages = messages.filter(m => m.conversation_id === selectedId && !pendingMessageIds.has(m.message_id));
 
   return (
-    <div class="flex h-full min-h-0 w-full flex-col bg-gradient-to-br from-zinc-100/90 via-slate-100/70 to-sky-50/40 dark:from-zinc-950 dark:to-zinc-950">
+    <div class="flex h-full min-h-0 w-full flex-col bg-white dark:bg-black">
       <RtcCallOverlay />
       {(isDmLegacyIdentityPending() || syncIssue || error) && (
         <div class="mx-3 mt-3 space-y-2 md:mx-4">
@@ -1521,15 +1521,15 @@ export function Messages() {
         </div>
       )}
 
-      <div class="flex min-h-0 flex-1 bg-gradient-to-br from-zinc-100/90 via-slate-100/70 to-sky-50/50 px-4 py-3 dark:from-zinc-950 dark:via-zinc-950 dark:to-zinc-900 sm:px-6">
-        <div class="flex min-h-0 w-full flex-1 overflow-hidden rounded-2xl border border-zinc-300/80 bg-white/95 shadow-xl shadow-zinc-900/5 ring-1 ring-white/60 dark:border-zinc-600 dark:bg-zinc-900 dark:shadow-black/40 dark:ring-zinc-800">
+      <div class="flex min-h-0 flex-1 bg-white px-4 py-3 dark:bg-black sm:px-6">
+        <div class="flex min-h-0 w-full flex-1 overflow-hidden rounded-2xl border border-[#eff3f4] bg-white dark:border-[#2f3336] dark:bg-black">
           {/* 左栏：好友列表 + 加好友（UX-MSG-LEFT-1：取消聊天/通讯录 Tab，类似微信） */}
           <div
             class={`min-h-0 w-full shrink-0 min-[960px]:w-[170px] min-[960px]:border-r min-[960px]:border-zinc-200 dark:min-[960px]:border-zinc-700 ${
               showChatOnMobile ? 'hidden min-[960px]:flex' : 'flex'
             }`}
           >
-            <section class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-gradient-to-b from-slate-50 to-white dark:from-zinc-900 dark:to-zinc-950">
+            <section class="flex h-full min-h-0 w-full flex-col overflow-hidden border-r border-[#eff3f4] bg-white dark:border-[#2f3336] dark:bg-black">
               <div class="border-b border-zinc-200/80 px-2 py-2 dark:border-zinc-700">
                 <div class="mb-1.5 flex items-center justify-between gap-1.5 px-0.5">
                   <h1 class="text-sm font-bold text-zinc-950 dark:text-white">{t('navMessages')}</h1>
@@ -1609,19 +1609,19 @@ export function Messages() {
             }`}
           >
             {!chatReady ? (
-              <section class="hidden h-full min-w-0 flex-1 flex-col overflow-hidden bg-gradient-to-b from-white to-zinc-50 dark:bg-zinc-900 min-[960px]:flex">
-                <header class="border-b border-zinc-200/80 bg-white/90 px-4 py-3 backdrop-blur-sm dark:border-zinc-700 dark:bg-zinc-900/90">
+              <section class="hidden h-full min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-black min-[960px]:flex">
+                <header class="border-b border-[#eff3f4] bg-white/90 px-4 py-3 backdrop-blur-sm dark:border-[#2f3336] dark:bg-black/90">
                   <p class="text-sm font-medium text-zinc-700 dark:text-zinc-200">
                     {t('messagesSelectOrEnterHandle')}
                   </p>
                 </header>
-                <div class="flex flex-1 items-center justify-center bg-gradient-to-br from-[#e8f5ec] via-[#eef6f1] to-[#e4eef8] p-6 text-sm text-zinc-500 dark:from-zinc-900 dark:to-zinc-950 dark:text-zinc-400">
+                <div class="flex flex-1 items-center justify-center bg-zinc-50/60 p-6 text-sm text-zinc-500 dark:bg-white/[0.02] dark:text-zinc-400">
                   <p class="text-center">{t('messagesSelectOrEnterHandle')}</p>
                 </div>
               </section>
             ) : (
-              <section class="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-gradient-to-b from-white to-zinc-50 dark:bg-zinc-900">
-                <header class="flex items-center gap-2 border-b border-zinc-200/80 bg-white/90 px-4 py-3 backdrop-blur-sm dark:border-zinc-700 dark:bg-zinc-900/90">
+              <section class="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-black">
+                <header class="flex items-center gap-2 border-b border-[#eff3f4] bg-white/90 px-4 py-3 backdrop-blur-sm dark:border-[#2f3336] dark:bg-black/90">
                   <button
                     type="button"
                     class="rounded-lg p-1 hover:bg-zinc-100 min-[960px]:hidden dark:hover:bg-zinc-800"
@@ -1643,7 +1643,7 @@ export function Messages() {
                   {activePeer ? (
                     <button
                       type="button"
-                      class="rounded-full p-2 text-emerald-700 hover:bg-emerald-50 disabled:opacity-40 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                      class="rounded-full p-2 text-sky-700 hover:bg-sky-50 disabled:opacity-40 dark:text-sky-300 dark:hover:bg-sky-500/10"
                       title={t('rtcStartCall')}
                       aria-label={t('rtcStartCall')}
                       disabled={recording}
@@ -1670,7 +1670,7 @@ export function Messages() {
                 <div
                   ref={chatScrollRef}
                   onScroll={handleDmChatScroll}
-                  class="relative min-h-0 flex-1 space-y-2 overflow-y-auto bg-gradient-to-br from-[#e8f5ec] via-[#eef6f1] to-[#e4eef8] p-3 dark:from-zinc-900 dark:via-zinc-900/90 dark:to-zinc-950 md:p-4"
+                  class="relative min-h-0 flex-1 space-y-2 overflow-y-auto bg-zinc-50/60 p-3 dark:bg-white/[0.02] md:p-4"
                 >
                   {/* DM-RELIABILITY-B：分页游标异常时停止自动加载，提供可恢复重试入口 */}
                   {selectedId && historyIssue && (
@@ -1895,7 +1895,7 @@ export function Messages() {
                 {!atBottomRef.current && newDmCount > 0 && (
                   <button
                     type="button"
-                    class="absolute bottom-32 left-1/2 z-10 -translate-x-1/2 rounded-full bg-gradient-to-br from-sky-500 to-sky-600 px-3 py-1.5 text-xs font-semibold text-white shadow-md shadow-sky-500/30 hover:from-sky-600 hover:to-sky-700"
+                    class="absolute bottom-32 left-1/2 z-10 -translate-x-1/2 rounded-full bg-accent-strong px-3 py-1.5 text-xs font-semibold text-accent-contrast shadow-sm transition hover:bg-accent-strong-hover"
                     onClick={() => scrollDmToBottom(true)}
                   >
                     {t('messagesNewCount', undefined, { count: newDmCount })} ↓
@@ -1904,7 +1904,7 @@ export function Messages() {
 
                 {pendingPreviewUrl && (pendingImage || pendingVoice) && (
                   <div
-                    class="mb-1.5 border-t border-zinc-200 bg-white px-3 pt-3 pb-2 dark:border-zinc-700 dark:bg-zinc-900"
+                    class="mb-1.5 border-t border-[#eff3f4] bg-white px-3 pt-3 pb-2 dark:border-[#2f3336] dark:bg-black"
                     data-ux-audit="11-preview-gap"
                   >
                     <div class="relative inline-block max-w-full">
@@ -1940,7 +1940,7 @@ export function Messages() {
                   </div>
                 )}
 
-                <div class="hailuo-chat-composer dark:to-zinc-900">
+                <div class="hailuo-chat-composer">
                   <div class="flex items-end gap-2">
                     <input
                       ref={imageInputRef}
@@ -1992,7 +1992,7 @@ export function Messages() {
                     </span>
                     {/* UX-MOBILE-FEED-CHAT-1：与记录/群聊同构 — 边框在 textarea，focus 环贴边 */}
                     <textarea
-                      class="hailuo-focus-field max-h-28 min-h-[2.75rem] flex-1 resize-none rounded-2xl border border-zinc-200 bg-white px-3 py-2 text-sm leading-5 text-zinc-900 outline-none placeholder:text-zinc-400 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                      class="hailuo-focus-field max-h-28 min-h-[2.75rem] flex-1 resize-none rounded-2xl border border-[#eff3f4] bg-white px-3 py-2 text-sm leading-5 text-zinc-900 outline-none placeholder:text-zinc-400 disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#2f3336] dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500"
                       placeholder={t('messagesComposePlaceholder')}
                       rows={1}
                       value={compose}
@@ -2013,7 +2013,7 @@ export function Messages() {
                     />
                     <button
                       type="button"
-                      class="mb-0.5 rounded-full bg-gradient-to-br from-sky-500 to-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-sky-500/30 hover:from-sky-600 hover:to-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      class="mb-0.5 rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={!canSend || !peerHandle.trim()}
                       onClick={() => void handleSend()}
                     >

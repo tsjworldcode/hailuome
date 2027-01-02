@@ -50,7 +50,7 @@ export function GroupListPanel({
   onOpenJoinRequests,
 }: GroupListPanelProps) {
   return (
-    <section class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-gradient-to-b from-slate-50 to-white dark:from-zinc-900 dark:to-zinc-950">
+    <section class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-white dark:bg-black">
       <div class="border-b border-zinc-200/80 px-2 py-2 dark:border-zinc-700">
         <div class="mb-1.5 flex items-baseline justify-between gap-1.5 px-0.5">
           <h1 class="text-sm font-bold text-zinc-950 dark:text-white">{t('groupsTitle')}</h1>
@@ -62,7 +62,7 @@ export function GroupListPanel({
         <div class="flex flex-col gap-1.5">
           <button
             type="button"
-            class="w-full rounded-xl bg-gradient-to-br from-sky-500 to-sky-600 px-2 py-1.5 text-[13px] font-semibold text-white shadow-sm shadow-sky-500/25 hover:from-sky-600 hover:to-sky-700"
+            class="w-full rounded-full bg-accent-strong px-2 py-1.5 text-[13px] font-semibold text-accent-contrast transition hover:bg-accent-strong-hover"
             onClick={onCreateClick}
           >
             {t('groupsCreate')}
@@ -104,7 +104,7 @@ export function GroupListPanel({
           <p class="text-xs">{t('groupsPlanHint')}</p>
         </div>
       ) : (
-        <ul class="hailuo-chat-list bg-gradient-to-b from-slate-100/70 to-emerald-50/50 p-1.5 dark:from-zinc-950 dark:to-zinc-900">
+        <ul class="hailuo-chat-list bg-white p-1.5 dark:bg-black">
           {groups.map((g) => {
             const meta = previews[g.group_id];
             const dissolved = Boolean(g.dissolved_at);
@@ -131,8 +131,8 @@ export function GroupListPanel({
                   }}
                 >
                   <span
-                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white shadow-md ring-1 ring-white dark:ring-zinc-800"
-                    style={{ backgroundColor: `hsl(${hue}, 58%, 50%)` }}
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white ring-1 ring-black/5 dark:ring-white/10"
+                    style={{ backgroundColor: `hsl(${hue}, 54%, 48%)` }}
                     aria-hidden="true"
                   >
                     {groupAvatarLetter(g.name)}

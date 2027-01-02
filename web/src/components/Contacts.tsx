@@ -215,7 +215,7 @@ export function Contacts({
         )}
 
         {!loading && items.length > 0 && (
-          <ul class="hailuo-chat-list bg-gradient-to-b from-slate-100/70 to-sky-50/40 p-1.5 dark:from-zinc-950 dark:to-zinc-900">
+          <ul class="hailuo-chat-list bg-white p-1.5 dark:bg-black">
             {items.map((item) => {
               const avatarUrl =
                 item.avatar_key && item.node_url
@@ -237,7 +237,7 @@ export function Contacts({
                     title={t('messagesFriendMenuHint')}
                   >
                     <span
-                      class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-zinc-900 text-[11px] font-bold text-white shadow-md ring-1 ring-white dark:bg-zinc-100 dark:text-zinc-950 dark:ring-zinc-800"
+                      class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-zinc-200 text-[11px] font-bold text-zinc-700 ring-1 ring-black/5 dark:bg-zinc-800 dark:text-zinc-200 dark:ring-white/10"
                       aria-hidden="true"
                     >
                       {avatarUrl ? (

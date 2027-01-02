@@ -268,7 +268,7 @@ export function FriendRequestButton(props: Props): VNode {
           type="button"
           disabled={busy || !requestId}
           onClick={() => setAcceptOpen(true)}
-          class="inline-flex h-8 items-center gap-1 rounded-full bg-sky-600 px-3 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-sky-500"
+          class="inline-flex h-8 items-center gap-1 rounded-full bg-accent-strong px-3 text-xs font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
           aria-label={t('friendAccept')}
           data-testid="friend-request-accept"
         >
@@ -377,7 +377,7 @@ export function FriendRequestButton(props: Props): VNode {
             <label class="block text-xs text-zinc-500 dark:text-zinc-400">
               {t('friendMessageHint')}
               <textarea
-                class="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-400/40 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
+                class="hailuo-input mt-1"
                 rows={3}
                 maxLength={MESSAGE_MAX}
                 value={message}

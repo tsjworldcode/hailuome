@@ -194,9 +194,9 @@ export function QrScannerPanel({ onResult }: QrScannerPanelProps): VNode {
   }, []);
 
   return (
-    <div class="mt-4 rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-black/30">
+    <div class="mt-4 rounded-2xl border border-[#eff3f4] bg-zinc-50/60 p-3 dark:border-[#2f3336] dark:bg-white/[0.02]">
       <div class="flex flex-wrap gap-2">
-        <label class="inline-flex cursor-pointer items-center gap-2 rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800">
+        <label class="inline-flex cursor-pointer items-center gap-2 rounded-full border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-800 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-900">
           <FileScan size={16} aria-hidden={true} />
           {t('qrScannerScanImage')}
           <input
@@ -212,7 +212,7 @@ export function QrScannerPanel({ onResult }: QrScannerPanelProps): VNode {
         </label>
         <button
           type="button"
-          class="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+          class="inline-flex items-center gap-2 rounded-full border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-800 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-900"
           onClick={() => void scanScreen()}
           disabled={scanning}
         >
@@ -222,7 +222,7 @@ export function QrScannerPanel({ onResult }: QrScannerPanelProps): VNode {
         {!scanning ? (
           <button
             type="button"
-            class="inline-flex items-center gap-2 rounded-md bg-sky-600 px-3 py-2 text-xs font-medium text-white transition hover:bg-sky-700"
+            class="inline-flex items-center gap-2 rounded-full bg-accent-strong px-3 py-2 text-xs font-semibold text-accent-contrast transition hover:bg-accent-strong-hover"
             onClick={() => void openCamera()}
           >
             <Camera size={16} aria-hidden={true} />
@@ -231,7 +231,7 @@ export function QrScannerPanel({ onResult }: QrScannerPanelProps): VNode {
         ) : (
           <button
             type="button"
-            class="inline-flex items-center gap-2 rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+            class="inline-flex items-center gap-2 rounded-full border border-zinc-300 bg-white px-3 py-2 text-xs font-medium text-zinc-800 transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-900"
             onClick={stopActiveScan}
           >
             <X size={16} aria-hidden={true} />

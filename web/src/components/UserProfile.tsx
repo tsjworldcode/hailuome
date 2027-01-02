@@ -401,8 +401,8 @@ export function UserProfile(): VNode {
                 />
               ) : (
                 <div
-                  class="flex h-16 w-16 shrink-0 select-none items-center justify-center rounded-full text-2xl font-bold text-white"
-                  style={`background-color: hsl(${avatarHue(profile.nodeUrl || profile.handle)}, 60%, 55%)`}
+                  class="flex h-16 w-16 shrink-0 select-none items-center justify-center rounded-full text-2xl font-bold text-white ring-1 ring-black/5 dark:ring-white/10"
+                  style={`background-color: hsl(${avatarHue(profile.nodeUrl || profile.handle)}, 54%, 48%)`}
                   aria-hidden="true"
                 >
                   {avatarLetter(profile.displayName)}

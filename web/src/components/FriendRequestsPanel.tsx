@@ -364,7 +364,7 @@ export function FriendRequestsPanel({ compact = false, onChanged }: Props): VNod
                   <button
                     type="button"
                     disabled={busyId === item.id}
-                    class="rounded-full bg-sky-600 px-3 py-1 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    class="rounded-full bg-accent-strong px-3 py-1 text-xs font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
                     onClick={() => setAcceptTarget(item)}
                     data-testid="friend-request-accept"
                   >

@@ -391,12 +391,12 @@ export function Follows(): VNode {
   // gate 1：部署入口缺失。生产应由 PUBLIC_WORKER_B_URL / deploy-env.json 自动注入。
   if (ownerBaseUrl.value === null) {
     return (
-      <section class="rounded-lg border border-amber-300 bg-amber-50 p-5 text-sm leading-6 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+      <section class="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm leading-6 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
         <h2 class="text-base font-semibold">{t('followsGateEndpointTitle')}</h2>
         <p class="mt-2">{t('followsGateEndpointBody')}</p>
         <a
           href="/settings"
-          class="mt-3 inline-block rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-amber-700"
+          class="mt-3 inline-flex rounded-full bg-amber-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-800"
         >
           {t('followsGoSettings')}
         </a>
@@ -407,12 +407,12 @@ export function Follows(): VNode {
   // gate 2：会话失效
   if (ownerJwt.value === null) {
     return (
-      <section class="rounded-lg border border-amber-300 bg-amber-50 p-5 text-sm leading-6 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+      <section class="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm leading-6 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
         <h2 class="text-base font-semibold">{t('followsGateSessionTitle')}</h2>
         <p class="mt-2">{t('followsGateSessionBody')}</p>
         <button
           type="button"
-          class="mt-3 inline-block rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-amber-700"
+          class="mt-3 inline-flex rounded-full bg-amber-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-800"
           onClick={clearOwnerSessionForLogin}
         >
           {t('followsBackLogin')}
@@ -423,16 +423,16 @@ export function Follows(): VNode {
 
   return (
     <div class="space-y-5">
-      <header class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+      <header class="hailuo-card p-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <h1 class="text-xl font-bold tracking-tight text-slate-900 dark:text-zinc-50">{t('followsTitle')}</h1>
+          <h1 class="hailuo-page-title">{t('followsTitle')}</h1>
           <div class="flex items-center gap-2">
-            <span class="text-xs text-slate-500 dark:text-zinc-400">{t('followsTotal', undefined, { count: total.value })}</span>
+            <span class="text-xs text-zinc-500 dark:text-zinc-400">{t('followsTotal', undefined, { count: total.value })}</span>
             <button
               type="button"
               disabled={probingPulls.value || follows.value.length === 0}
               onClick={() => { void handleProbePulls(); }}
-              class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              class="rounded-full border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900"
             >
               {probingPulls.value ? t('followsProbing') : t('followsProbeButton')}
             </button>
@@ -447,7 +447,7 @@ export function Follows(): VNode {
       <FriendRequestsPanel compact onChanged={() => void loadList()} />
 
       {(probeMsg.value || probeItems.value.length > 0) && (
-        <section class="rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+        <section class="hailuo-card p-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-sm font-semibold text-slate-900 dark:text-zinc-50">{t('followsProbeTitle')}</h2>
             <button
@@ -511,14 +511,14 @@ export function Follows(): VNode {
         </section>
       )}
 
-      <section class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-        <h2 class="text-sm font-semibold text-slate-900 dark:text-zinc-50">{t('followsAddTitle')}</h2>
+      <section class="hailuo-card p-5">
+        <h2 class="text-sm font-semibold text-zinc-900 dark:text-zinc-50">{t('followsAddTitle')}</h2>
         <form class="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={(e) => void handleAdd(e)}>
           <input
             type="text"
             inputMode="url"
             placeholder={t('followsAddPlaceholder')}
-            class="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50 dark:placeholder:text-zinc-500"
+            class="hailuo-input min-w-0 flex-1"
             value={newUrl.value}
             onInput={(e) => (newUrl.value = (e.currentTarget as HTMLInputElement).value)}
             disabled={adding.value}
@@ -529,7 +529,7 @@ export function Follows(): VNode {
             type="text"
             inputMode="text"
             placeholder={t('followsHandleOptional')}
-            class="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50 dark:placeholder:text-zinc-500"
+            class="hailuo-input min-w-0 flex-1"
             value={newHandle.value}
             onInput={(e) => (newHandle.value = (e.currentTarget as HTMLInputElement).value)}
             disabled={adding.value}
@@ -537,7 +537,7 @@ export function Follows(): VNode {
           />
           <button
             type="submit"
-            class="rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+            class="hailuo-btn-primary shrink-0"
             disabled={adding.value || newUrlTrimmed.value === ''}
           >
             {adding.value ? t('followsAdding') : addIsFriendLink.value ? t('addFriend') : t('followsAdd')}
@@ -592,16 +592,16 @@ export function Follows(): VNode {
           {[0, 1, 2].map((i) => (
             <div
               key={i}
-              class="h-20 animate-pulse rounded-lg border border-slate-200 bg-slate-100"
+              class="h-24 animate-pulse rounded-2xl border border-[#eff3f4] bg-zinc-100/70 dark:border-[#2f3336] dark:bg-zinc-900/60"
             />
           ))}
         </section>
       )}
 
       {!loading.value && follows.value.length === 0 && !errorMsg.value && (
-        <section class="rounded-lg border border-slate-200 bg-white p-6 text-center text-sm text-slate-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
-          <p>{t('followsEmptyTitle')}</p>
-          <p class="mt-1 text-xs text-slate-500 dark:text-zinc-400">{t('followsEmptyBody')}</p>
+        <section class="hailuo-card p-8 text-center text-sm text-zinc-600 dark:text-zinc-300">
+          <p class="font-medium text-zinc-900 dark:text-zinc-50">{t('followsEmptyTitle')}</p>
+          <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{t('followsEmptyBody')}</p>
         </section>
       )}
 
@@ -612,14 +612,14 @@ export function Follows(): VNode {
             return (
             <article
               key={follow.id}
-              class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
+              class="rounded-xl border border-slate-200 bg-white p-4 transition hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700"
             >
               {/* 中文注释：UX-AUDIT-6 — 列表头像与 PostCard 统一 h-10；卡片用 rounded-xl 补回缩尺寸后的视觉重量 */}
               <header class="flex items-start justify-between gap-3">
                 <div class="flex min-w-0 items-start gap-3">
                   <div
-                    class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-bold text-white"
-                    style={`background-color: hsl(${avatarHue(follow)}, 62%, 45%)`}
+                    class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-bold text-white ring-1 ring-black/5 dark:ring-white/10"
+                    style={`background-color: hsl(${avatarHue(follow)}, 54%, 48%)`}
                     aria-hidden="true"
                   >
                     {followAvatarUrl(follow) ? (
@@ -676,7 +676,7 @@ export function Follows(): VNode {
                   ) : null}
                   <button
                     type="button"
-                    class="shrink-0 rounded border border-rose-200 px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    class="shrink-0 rounded-full border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/40"
                     onClick={() => openUnfollowDialog(follow)}
                     disabled={deletingUrl.value === follow.node_url || unfollowPending.value}
                     aria-label={t('followsUnfollowAria', undefined, { url: follow.node_url })}

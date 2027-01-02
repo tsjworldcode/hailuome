@@ -98,6 +98,16 @@ function shortPostId(postId: string): string {
   return postId.length > 8 ? `${postId.slice(0, 8)}…` : postId;
 }
 
+/** UX-POLISH-2：书签列表字母头像与帖子卡片同一套柔和色相（54% / 48%） */
+function bookmarkAvatarHue(seed: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash) % 360;
+}
+
 export function BookmarksList(): VNode {
   useEffect(() => {
     initLanguage();
@@ -144,9 +154,9 @@ export function BookmarksList(): VNode {
       <header class="space-y-1">
         <h1
           id="bookmarks-heading"
-          class="flex items-center gap-2 text-2xl font-bold text-zinc-900 dark:text-zinc-50"
+          class="flex items-center gap-2 text-xl font-extrabold tracking-tight text-zinc-950 dark:text-zinc-50"
         >
-          <BookmarkIcon size={24} aria-hidden="true" />
+          <BookmarkIcon size={20} aria-hidden="true" />
           {t('bookmarksTitle')}
         </h1>
         <p class="text-sm text-zinc-600 dark:text-zinc-400">
@@ -173,7 +183,7 @@ export function BookmarksList(): VNode {
         <div
           role="status"
           aria-live="polite"
-          class="rounded-lg border border-zinc-200 bg-white px-4 py-6 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+          class="hailuo-card px-4 py-6 text-center text-sm text-zinc-500 dark:text-zinc-400"
         >
           {t('bookmarksLoading')}
         </div>
@@ -195,7 +205,7 @@ export function BookmarksList(): VNode {
           </p>
           <a
             href="/"
-            class="mt-2 inline-flex items-center rounded-full bg-sky-500 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-600 dark:bg-sky-600 dark:hover:bg-sky-500"
+            class="mt-2 inline-flex items-center rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover"
           >
             {t('bookmarksGoTimeline')}
           </a>
@@ -207,7 +217,7 @@ export function BookmarksList(): VNode {
           <div class="text-xs text-zinc-500 dark:text-zinc-400">
             {t('bookmarksCountLine', undefined, { count: String(total) })}
           </div>
-          <ul role="list" class="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+          <ul role="list" class="overflow-hidden rounded-2xl border border-[#eff3f4] bg-white dark:border-[#2f3336] dark:bg-black">
             {list.map((b) => {
               const removing = removingIds.value.has(b.post_id);
               const handle = deriveHandle(b.snapshot?.author_handle);
@@ -218,10 +228,14 @@ export function BookmarksList(): VNode {
               return (
                 <li
                   key={b.post_id}
-                  class="border-b border-zinc-200 px-4 py-3 last:border-b-0 dark:border-zinc-800"
+                  class="border-b border-[#eff3f4] px-4 py-3 transition-colors last:border-b-0 hover:bg-zinc-50/60 dark:border-[#2f3336] dark:hover:bg-white/[0.02]"
                 >
                   <article class="flex gap-3">
-                    <div class="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full bg-zinc-300 text-base font-bold text-white dark:bg-zinc-700">
+                    <div
+                      class="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full text-base font-bold text-white ring-1 ring-black/5 dark:ring-white/10"
+                      style={`background-color: hsl(${bookmarkAvatarHue(handle)}, 54%, 48%)`}
+                      aria-hidden="true"
+                    >
                       {initial}
                     </div>
                     <div class="min-w-0 flex-1">
