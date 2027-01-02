@@ -489,7 +489,7 @@ export function PostCard({
                     </button>
                     <button
                       type="button"
-                      class="rounded-full bg-sky-600 px-3 py-1 text-xs font-semibold text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      class="rounded-full bg-accent-strong px-3 py-1 text-xs font-semibold text-accent-contrast hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
                       onClick={() => void submitEdit()}
                       disabled={!editCanSave}
                     >
@@ -746,13 +746,14 @@ export function PostCard({
                   maxLength={REPLY_MAX_LENGTH}
                   rows={2}
                   placeholder={t('postReplyPlaceholder')}
+                  aria-label={t('postReplyPlaceholder')}
                   class="hailuo-focus min-h-16 flex-1 resize-y rounded-full border border-transparent bg-transparent px-3 py-2 text-[15px] text-zinc-900 outline-none transition focus:border-sky-500 dark:text-zinc-50 dark:placeholder:text-zinc-500"
                 />
                 <button
                   type="button"
                   onClick={() => void submitReply()}
                   disabled={replyBusy || replyText.trim().length === 0}
-                  class="h-9 shrink-0 self-end rounded-full bg-sky-600 px-4 text-sm font-semibold text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:bg-sky-400"
+                  class="h-9 shrink-0 self-end rounded-full bg-accent-strong px-4 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {replyBusy ? t('postReplySubmitting') : t('postReply')}
                 </button>

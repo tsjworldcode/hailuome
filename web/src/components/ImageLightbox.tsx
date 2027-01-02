@@ -21,6 +21,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { CSSProperties, VNode } from 'preact';
 import { t } from '../lib/i18n';
+import { createFocusTrap } from '../lib/focusTrap';
 import { MediaImage } from './MediaImage';
 
 /**
@@ -39,6 +40,10 @@ const SWIPE_VERTICAL_RATIO = 0.2;
 const PINCH_MIN_DELTA = 8;
 /** 位移超出容差前不算「已开始拖动」 */
 const DRAG_START_THRESHOLD = 6;
+/** UX-AUDIT-13c：快速轻扫速度阈值（px/ms，约 110px/s；与 EMIL RULES 一致） */
+const SWIPE_VELOCITY_THRESHOLD = 0.11;
+/** 抬手前停顿超过该时长视为「手指已停」→ 速度归零（避免停顿后仍按旧速度甩出） */
+const VELOCITY_REST_MS = 50;
 
 export interface ImageLightboxProps {
   /** 待展示的图片 URL 列表（至少 1 张） */
@@ -78,10 +83,13 @@ export function ImageLightbox({
   const [scale, setScale] = useState(MIN_SCALE);
   const [tx, setTx] = useState(0);
   const [ty, setTy] = useState(0);
+  // UX-AUDIT-13c：拖动/双指期间禁用 transform 过渡（track 阶段必须 1:1 跟手），松手才走过渡
+  const [dragging, setDragging] = useState(false);
   const hasMultiple = total > 1;
 
   // UX-APPLE-10c：平移必须跨手势累积，并按裁剪框限制范围，避免松手/再次拖动时回弹或把图片拖出屏幕
   // UX-APPLE-10d：裁剪框改为固定的 90vw×80vh 视口（不再随未放大图片 shrink-to-fit 成一条窄缝）
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const txRef = useRef(0);
   const tyRef = useRef(0);
@@ -132,6 +140,15 @@ export function ImageLightbox({
   const draggingRef = useRef<boolean>(false);
   const pinchActiveRef = useRef<boolean>(false);
   const suppressClickRef = useRef<boolean>(false);
+  /** UX-AUDIT-13c：单指最近一次 move 的位置/速度（px/ms），用于抬手速度甩动判定 */
+  const lastMoveRef = useRef<{ x: number; y: number; t: number; vx: number; vy: number; valid: boolean }>({
+    x: 0,
+    y: 0,
+    t: 0,
+    vx: 0,
+    vy: 0,
+    valid: false,
+  });
 
   const armClickSuppress = (): void => {
     suppressClickRef.current = true;
@@ -142,11 +159,15 @@ export function ImageLightbox({
     return true;
   };
 
-  // ESC / 方向键 / 缩放键；与 body 锁滚动
+  // ESC / 方向键 / 缩放键；与 body / main 锁滚动
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    // UX-AUDIT-13c：实际滚动容器是 main.hailuo-main-scroll（/post/ 裸页是 main），body 锁不到它
+    const mainScroll = document.querySelector<HTMLElement>('main.hailuo-main-scroll, main');
+    const prevMainOverflow = mainScroll?.style.overflow ?? '';
+    if (mainScroll) mainScroll.style.overflow = 'hidden';
 
     function handleKey(event: KeyboardEvent): void {
       // 不拦截用户输入（虽然灯箱全屏但保留扩展位）
@@ -192,8 +213,16 @@ export function ImageLightbox({
     return () => {
       window.removeEventListener('keydown', handleKey);
       document.body.style.overflow = prevOverflow;
+      if (mainScroll) mainScroll.style.overflow = prevMainOverflow;
     };
   }, [hasMultiple, safeIndex, total, onClose, onIndexChange]);
+
+  // UX-AUDIT-13c：焦点进入灯箱（关闭按钮）、Tab 不跑到背景帖子、关闭时还焦点给打开图片的按钮
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    return createFocusTrap(dialog);
+  }, []);
 
   // 切图时重置缩放/位移
   useEffect(() => {
@@ -219,6 +248,7 @@ export function ImageLightbox({
       dragStartRef.current = null;
       draggingRef.current = false;
       pinchActiveRef.current = false;
+      lastMoveRef.current = { x: 0, y: 0, t: 0, vx: 0, vy: 0, valid: false };
     }
 
     function onPointerDown(event: PointerEvent): void {
@@ -228,6 +258,8 @@ export function ImageLightbox({
         const stage = stageRef.current;
         if (!stage || !(event.target instanceof Node) || !stage.contains(event.target)) return;
       }
+      lastMoveRef.current = { x: event.clientX, y: event.clientY, t: performance.now(), vx: 0, vy: 0, valid: false };
+      setDragging(false);
       pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
       const pointCount = pointersRef.current.size;
       if (pointCount === 1) {
@@ -247,6 +279,21 @@ export function ImageLightbox({
 
     function onPointerMove(event: PointerEvent): void {
       if (!pointersRef.current.has(event.pointerId)) return;
+      const now = performance.now();
+      const lastMove = lastMoveRef.current;
+      if (lastMove.valid) {
+        const dt = Math.max(now - lastMove.t, 8);
+        lastMoveRef.current = {
+          x: event.clientX,
+          y: event.clientY,
+          t: now,
+          vx: (event.clientX - lastMove.x) / dt,
+          vy: (event.clientY - lastMove.y) / dt,
+          valid: true,
+        };
+      } else {
+        lastMoveRef.current = { x: event.clientX, y: event.clientY, t: now, vx: 0, vy: 0, valid: true };
+      }
       pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
       const points = Array.from(pointersRef.current.values());
 
@@ -257,6 +304,7 @@ export function ImageLightbox({
         if (!pinchActiveRef.current) {
           if (distDelta < PINCH_MIN_DELTA) return;
           pinchActiveRef.current = true;
+          setDragging(true);
           armClickSuppress();
         }
         const base = startDistanceRef.current || 1;
@@ -276,6 +324,7 @@ export function ImageLightbox({
           }
           draggingRef.current = true;
           armClickSuppress();
+          setDragging(true);
         }
 
         if (scaleRef.current > MIN_SCALE + 0.01) {
@@ -303,6 +352,7 @@ export function ImageLightbox({
         draggingRef.current = true;
         startDistanceRef.current = 0;
         pinchActiveRef.current = false;
+        lastMoveRef.current = { x: remaining.x, y: remaining.y, t: performance.now(), vx: 0, vy: 0, valid: false };
         return;
       }
       if (pointersRef.current.size === 0) {
@@ -313,28 +363,49 @@ export function ImageLightbox({
           const dy = event.clientY - start.y;
           const screenW = window.innerWidth || 1;
           const screenH = window.innerHeight || 1;
-          if (hasMultiple && Math.abs(dx) > screenW * SWIPE_HORIZONTAL_RATIO && Math.abs(dx) > Math.abs(dy)) {
+          // UX-AUDIT-13c：距离阈值 + 速度甩动（抬手 50ms 内有效）；反向甩回优先取消
+          const now = performance.now();
+          const lastMove = lastMoveRef.current;
+          const rested = !lastMove.valid || now - lastMove.t > VELOCITY_REST_MS;
+          const vx = rested ? 0 : lastMove.vx;
+          const vy = rested ? 0 : lastMove.vy;
+          const movingHorizontally = Math.abs(dx) > Math.abs(dy);
+          const movingVertically = Math.abs(dy) > Math.abs(dx);
+          const flickedBackX = movingHorizontally && Math.abs(vx) >= SWIPE_VELOCITY_THRESHOLD && Math.sign(vx) !== Math.sign(dx || 1);
+          const flickedBackY = movingVertically && dy > 0 && vy <= -SWIPE_VELOCITY_THRESHOLD;
+          const flickNext = movingHorizontally && dx < 0 && vx <= -SWIPE_VELOCITY_THRESHOLD && !flickedBackX;
+          const flickPrev = movingHorizontally && dx > 0 && vx >= SWIPE_VELOCITY_THRESHOLD && !flickedBackX;
+          const horizontalOut = Math.abs(dx) > screenW * SWIPE_HORIZONTAL_RATIO && movingHorizontally && !flickedBackX;
+          if (hasMultiple && dx !== 0 && (horizontalOut || flickNext || flickPrev)) {
             armClickSuppress();
             if (dx < 0) goNext();
             else goPrev();
+            setDragging(false);
             resetPan();
             resetDragState();
             return;
           }
-          if (dy > screenH * SWIPE_VERTICAL_RATIO && Math.abs(dy) > Math.abs(dx)) {
+          const flickDown = movingVertically && dy > 0 && vy >= SWIPE_VELOCITY_THRESHOLD && !flickedBackY;
+          const verticalOut = dy > 0 && dy > screenH * SWIPE_VERTICAL_RATIO && movingVertically && !flickedBackY;
+          if (flickDown || verticalOut) {
             armClickSuppress();
+            setDragging(false);
             onClose();
             resetDragState();
             return;
           }
+          setDragging(false);
           resetPan();
         }
+        // 双指缩放结束 / 已放大平移松手也要恢复过渡（否则 transform 会一直无过渡）
+        setDragging(false);
         resetDragState();
       }
     }
 
     function onPointerCancel(): void {
       resetPan();
+      setDragging(false);
       resetDragState();
     }
 
@@ -390,13 +461,13 @@ export function ImageLightbox({
     resetPan();
   }
   function onWheel(event: WheelEvent): void {
+    // UX-AUDIT-13c：灯箱是模态覆盖层，任何滚轮都不应把背后页面 roll 走（单图也一样）
+    event.preventDefault();
     // 仅在用户主动表达「想缩放」时（ctrl/meta 按下）生效；普通滚轮在桌面也用于翻页
     if (event.ctrlKey || event.metaKey) {
-      event.preventDefault();
       bumpScale(event.deltaY < 0 ? SCALE_STEP : -SCALE_STEP);
     } else if (hasMultiple) {
       // 无修饰键的滚轮 → 切图（更顺手）
-      event.preventDefault();
       if (event.deltaY > 0) goNext();
       else if (event.deltaY < 0) goPrev();
     }
@@ -406,11 +477,13 @@ export function ImageLightbox({
   const imageStyle: CSSProperties = {
     transform,
     transformOrigin: 'center center',
-    transition: 'transform 120ms ease-out',
+    // UX-AUDIT-13c：拖动/双指期间无过渡（1:1 跟手），松手/复位时才用强 ease-out 收束
+    transition: dragging ? 'none' : 'transform 140ms cubic-bezier(0.23, 1, 0.32, 1)',
   };
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label={alt || t('lightboxCloseAria')}
@@ -435,7 +508,7 @@ export function ImageLightbox({
             disabled={scale <= MIN_SCALE}
             aria-label={t('lightboxZoomOut')}
             title={t('lightboxZoomOut')}
-            class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
+            class="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <span aria-hidden="true" class="text-lg leading-none">−</span>
           </button>
@@ -445,7 +518,7 @@ export function ImageLightbox({
             disabled={scale >= MAX_SCALE}
             aria-label={t('lightboxZoomIn')}
             title={t('lightboxZoomIn')}
-            class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
+            class="inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <span aria-hidden="true" class="text-lg leading-none">+</span>
           </button>
@@ -454,7 +527,7 @@ export function ImageLightbox({
             onClick={fitWidth}
             aria-label={t('lightboxFitWidth')}
             title={t('lightboxFitWidth')}
-            class="inline-flex h-9 items-center justify-center rounded-full bg-white/10 px-3 text-xs text-white transition hover:bg-white/20"
+            class="inline-flex h-11 items-center justify-center rounded-full bg-white/10 px-3 text-xs text-white transition hover:bg-white/20"
           >
             {t('lightboxFitWidth')}
           </button>
@@ -463,7 +536,8 @@ export function ImageLightbox({
             onClick={onClose}
             aria-label={t('lightboxCloseAria')}
             title={t('lightboxClose')}
-            class="ml-1 inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+            data-dialog-autofocus
+            class="ml-1 inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
           >
             <svg
               width="18"

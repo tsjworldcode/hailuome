@@ -9,6 +9,10 @@
 //   语义 token；当前阶段不发明新色名，避免与 Tailwind 默认调色板冲突
 module.exports = {
   darkMode: 'class',
+  // UX-AUDIT-13b：hover: 只对真正支持 hover + 精细指针的设备生效，避免触屏点按后 hover 态粘住
+  future: {
+    hoverOnlyWhenSupported: true,
+  },
   content: [
     './src/**/*.{astro,html,js,jsx,md,mdx,svelte,ts,tsx,vue}',
   ],
@@ -95,10 +99,19 @@ module.exports = {
         accent: {
           DEFAULT: 'rgb(var(--accent) / <alpha-value>)',
           bg: 'rgb(var(--accent-bg) / <alpha-value>)',
+          // UX-AUDIT-13a：AA 级主按钮底/前景与 hover（浅色 sky-700，深色 sky-400 + 深字）
+          strong: 'rgb(var(--accent-strong) / <alpha-value>)',
+          'strong-hover': 'rgb(var(--accent-strong-hover) / <alpha-value>)',
+          contrast: 'rgb(var(--accent-contrast) / <alpha-value>)',
         },
+        // UX-AUDIT-13a：链接与状态文字 token（浅/深双端均 ≥ 4.5:1）
+        link: 'rgb(var(--fg-link) / <alpha-value>)',
         danger: 'rgb(var(--danger) / <alpha-value>)',
         success: 'rgb(var(--success) / <alpha-value>)',
         warning: 'rgb(var(--warning) / <alpha-value>)',
+        'danger-strong': 'rgb(var(--danger-strong) / <alpha-value>)',
+        'success-strong': 'rgb(var(--success-strong) / <alpha-value>)',
+        'warning-strong': 'rgb(var(--warning-strong) / <alpha-value>)',
         'border-1': 'rgb(var(--border-1) / <alpha-value>)',
         'border-2': 'rgb(var(--border-2) / <alpha-value>)',
       },

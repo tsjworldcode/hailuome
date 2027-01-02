@@ -415,7 +415,7 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
     remaining < 0
       ? 'text-rose-600 font-semibold dark:text-rose-400'
       : remaining <= 20
-        ? 'text-amber-600 dark:text-amber-400'
+        ? 'text-warning-strong'
         : 'text-fg3';
 
   const onPosted = props.onPosted;
@@ -432,7 +432,7 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
       <div class="flex gap-3">
         {/* 站主头像占位：随界面语言显示 Me/我，与 PostCard 头像同直径 */}
         <div
-          class="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full bg-sky-600 text-base font-bold text-white dark:bg-sky-500"
+          class="flex h-10 w-10 shrink-0 select-none items-center justify-center rounded-full bg-accent-strong text-base font-bold text-accent-contrast"
           aria-hidden="true"
         >
           {t('composerAvatarLabel')}
@@ -446,6 +446,7 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
             rows={2}
             maxLength={2000}
             placeholder={t('composerPlaceholder')}
+            aria-label={t('composerLabel')}
             value={icContent.value}
             onInput={(e) => {
               icContent.value = (e.currentTarget as HTMLTextAreaElement).value;
@@ -458,11 +459,11 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
           {icOtherDraftCount.value > 0 && (
             <p class="text-xs text-zinc-500 dark:text-zinc-400" role="status">
               {t('composerDraftsPrefix', undefined, { count: icOtherDraftCount.value })}
-              <a href="/composer" class="ml-1 font-medium text-sky-600 hover:underline dark:text-sky-400">
+              <a href="/composer" class="ml-1 font-medium text-link hover:underline">
                 {t('composerFullPage')}
               </a>
               <span class="mx-1 text-zinc-400">/</span>
-              <a href="/settings" class="ml-1 font-medium text-sky-600 hover:underline dark:text-sky-400">
+              <a href="/settings" class="ml-1 font-medium text-link hover:underline">
                 {t('composerManageInSettings')}
               </a>
             </p>
@@ -530,7 +531,7 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
           {/* 成功 flash（1.5s 自动消失） */}
           {icSuccessFlash.value && (
             <p
-              class="text-xs text-emerald-600 dark:text-emerald-400"
+              class="text-xs text-success-strong"
               role="status"
               aria-live="polite"
             >
@@ -606,7 +607,7 @@ export function InlineComposer(props: InlineComposerProps = {}): VNode {
               <button
                 type="submit"
                 disabled={!icCanSubmit.value}
-                class="min-w-[72px] rounded-full bg-sky-500 px-5 py-2 text-sm font-bold text-white transition-colors hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-sky-500 dark:hover:bg-sky-400"
+                class="min-w-[72px] rounded-full bg-accent-strong px-5 py-2 text-sm font-bold text-accent-contrast transition-colors hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {icSubmitting.value ? t('composerSubmitting') : t('composerSubmit')}
               </button>

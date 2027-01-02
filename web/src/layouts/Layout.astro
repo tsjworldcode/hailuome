@@ -102,11 +102,15 @@ const deployRegistry = (import.meta.env.PUBLIC_REGISTRY_URL ?? '').trim().replac
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- UX-AUDIT-13b：viewport-fit=cover 让 env(safe-area-inset-*) 在 iOS 生效；interactive-widget 让安卓软键盘收缩布局视口 -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <meta name="color-scheme" content="light dark" />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#3b5bdb" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0c0a09" media="(prefers-color-scheme: dark)" />
+    <!-- UX-AUDIT-13b：theme-color 由 ThemeScript / ThemeToggle 按用户显式主题同步，无 media 让 OS 主题不再覆盖手动选择 -->
+    <meta name="theme-color" content="#ffffff" data-hailuo-theme-color />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icon-192.svg" />
     <link rel="manifest" href="/manifest.json" />

@@ -35,7 +35,7 @@ export const SETTINGS_OPTION_ROW_CLASS =
 
 /** 主按钮 */
 export const SETTINGS_PRIMARY_BTN_CLASS =
-  'rounded-full bg-sky-500 px-5 py-2 text-sm font-bold text-white transition hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-sky-500 dark:hover:bg-sky-400';
+  'rounded-full bg-accent-strong px-5 py-2 text-sm font-bold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50';
 
 /** 次按钮 */
 export const SETTINGS_SECONDARY_BTN_CLASS =

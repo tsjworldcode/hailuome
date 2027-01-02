@@ -130,6 +130,8 @@ const FEED_LIMIT = 20;
 const NEW_POSTS_POLL_MS = 45_000;
 
 type TabKey = 'for-you' | 'following' | 'friends';
+const FEED_TAB_ORDER: readonly TabKey[] = ['for-you', 'following', 'friends'];
+const FEED_TABPANEL_ID = 'timeline-feed-panel';
 
 interface TabBucket {
   /** 展示用 posts：for-you tab 在 ranking on 时是 rerank 后的结果，off 时与 rawPosts 一致 */
@@ -715,7 +717,7 @@ function Tabs(): VNode {
         >
           <button
             type="button"
-            class="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-sky-500 px-4 py-1.5 text-sm font-semibold text-white shadow-lg shadow-sky-500/30 transition hover:bg-sky-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 dark:bg-sky-400 dark:text-zinc-950 dark:hover:bg-sky-300"
+            class="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-accent-strong px-4 py-1.5 text-sm font-semibold text-accent-contrast shadow-lg shadow-sky-500/30 transition hover:bg-accent-strong-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
             data-ux="feed-new-posts-banner"
             onClick={showPendingNewPosts}
           >
@@ -742,14 +744,35 @@ function TabButton({ tab, label }: TabButtonProps): VNode {
   const stateCls = isActive
     ? 'font-semibold text-zinc-900 dark:text-zinc-50'
     : 'font-medium text-zinc-500 hover:bg-zinc-100/70 dark:text-zinc-400 dark:hover:bg-zinc-900/60';
+
+  // UX-AUDIT-13d：标准 tabs 键盘导航（左右方向键 / Home / End）+ roving tabindex
+  function handleKeyDown(event: KeyboardEvent): void {
+    const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
+    if (!keys.includes(event.key)) return;
+    event.preventDefault();
+    let index = FEED_TAB_ORDER.indexOf(tab);
+    if (event.key === 'ArrowRight') index = (index + 1) % FEED_TAB_ORDER.length;
+    else if (event.key === 'ArrowLeft') index = (index - 1 + FEED_TAB_ORDER.length) % FEED_TAB_ORDER.length;
+    else if (event.key === 'Home') index = 0;
+    else index = FEED_TAB_ORDER.length - 1;
+    const next = FEED_TAB_ORDER[index];
+    const tablist = (event.currentTarget as HTMLElement).parentElement;
+    if (activeTab.value !== next) activeTab.value = next;
+    tablist?.querySelector<HTMLButtonElement>(`[role="tab"][data-tab="${next}"]`)?.focus();
+  }
+
   return (
     <button
       type="button"
+      id={`feed-tab-${tab}`}
       role="tab"
       aria-selected={isActive ? 'true' : 'false'}
+      aria-controls={FEED_TABPANEL_ID}
       aria-current={isActive ? 'page' : undefined}
+      tabIndex={isActive ? 0 : -1}
       class={`${baseCls} ${stateCls}`}
       data-tab={tab}
+      onKeyDown={handleKeyDown}
       onClick={() => {
         if (activeTab.value === tab) return;
         activeTab.value = tab;
@@ -797,7 +820,7 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
   // 首屏加载中
   if (bucket.loading.value) {
     return (
-      <ul>
+      <ul id={FEED_TABPANEL_ID} role="tabpanel" aria-labelledby={`feed-tab-${tab}`} aria-busy="true">
         {[0, 1, 2].map((i) => (
           <li
             key={i}
@@ -811,7 +834,7 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
   // 错误态
   if (bucket.errorMsg.value) {
     return (
-      <section class="m-4 rounded-3xl border border-rose-200 bg-rose-50/90 p-5 text-sm leading-6 text-rose-900 shadow-sm dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-200">
+      <section id={FEED_TABPANEL_ID} role="tabpanel" aria-labelledby={`feed-tab-${tab}`} class="m-4 rounded-3xl border border-rose-200 bg-rose-50/90 p-5 text-sm leading-6 text-rose-900 shadow-sm dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-200">
         <h2 class="text-base font-semibold">{t('feedLoadFailed')}</h2>
         <p class="mt-2">{bucket.errorMsg.value}</p>
         <button
@@ -847,7 +870,7 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
           ? t('feedEmptyFriends')
           : t('feedEmptyFollowing');
     return (
-      <div>
+      <div id={FEED_TABPANEL_ID} role="tabpanel" aria-labelledby={`feed-tab-${tab}`}>
         {/* REL-FIX-12：空态也**先**显示关系信号条 ——
             「投递 giveup（对方压根没收到）」恰恰会导致好友动态为空，
             而这正是站主最需要看到信号的时刻（否则只看到「还没有互粉好友的动态」，
@@ -868,7 +891,7 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
 
   // 帖子列表 + sentinel
   return (
-    <div class="pb-8">
+    <div id={FEED_TABPANEL_ID} role="tabpanel" aria-labelledby={`feed-tab-${tab}`} class="pb-8">
       {/* REL-FIX-12：好友 tab 的关系信号条（在帖子列表上方，不阻断浏览） */}
       {relationSignals.length > 0 && (
         <FriendsRelationSignals
@@ -941,7 +964,7 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
           <p class="mt-1">{bucket.loadMoreError.value}</p>
           <button
             type="button"
-            class="mt-3 rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-amber-700"
+            class="mt-3 rounded-md bg-amber-700 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-amber-800"
             disabled={bucket.loadingMore.value}
             onClick={() => {
               bucket.loadMoreError.value = null;
@@ -963,7 +986,7 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
       )}
       {!bucket.hasMore.value && (
         <p
-          class="mx-6 mb-8 mt-5 rounded-full border border-zinc-300 bg-zinc-50 px-3 py-2 text-center text-xs text-sky-600 dark:border-zinc-700 dark:bg-zinc-900/60 dark:text-sky-300"
+          class="mx-6 mb-8 mt-5 rounded-full border border-zinc-300 bg-zinc-50 px-3 py-2 text-center text-xs text-link dark:border-zinc-700 dark:bg-zinc-900/60"
           data-ux="feed-end"
         >
           {t('feedEnd')}

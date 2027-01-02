@@ -268,7 +268,7 @@ export function PostDetail(): VNode {
         {isGuest && (
           <a
             href="/"
-            class="shrink-0 rounded-full bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-700"
+            class="shrink-0 rounded-full bg-accent-strong px-3 py-1.5 text-xs font-semibold text-accent-contrast transition hover:bg-accent-strong-hover"
           >
             {t('postDetailLogin')}
           </a>
@@ -290,7 +290,7 @@ export function PostDetail(): VNode {
             {status.loginRequired ? (
               <a
                 href="/"
-                class="inline-flex items-center gap-1.5 rounded-full bg-sky-600 px-4 py-1.5 text-sm font-semibold text-white transition hover:bg-sky-700"
+                class="inline-flex items-center gap-1.5 rounded-full bg-accent-strong px-4 py-1.5 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover"
               >
                 {t('postDetailGoLogin')}
               </a>
@@ -299,7 +299,7 @@ export function PostDetail(): VNode {
                 <button
                   type="button"
                   onClick={() => setReloadKey((k) => k + 1)}
-                  class="inline-flex items-center gap-1.5 rounded-full bg-sky-600 px-4 py-1.5 text-sm font-semibold text-white transition hover:bg-sky-700"
+                  class="inline-flex items-center gap-1.5 rounded-full bg-accent-strong px-4 py-1.5 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover"
                 >
                   <RefreshCw size={14} aria-hidden="true" />
                   {t('postDetailRetry')}

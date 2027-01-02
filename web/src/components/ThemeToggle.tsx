@@ -70,6 +70,11 @@ function applyTheme(c: ThemeChoice): void {
     document.documentElement.classList.remove('dark');
   }
   document.documentElement.dataset.theme = resolved;
+  // UX-AUDIT-13b：主题切换时同步状态栏 / 浏览器栏颜色（与 ThemeScript 同口径）
+  const themeMetas = document.querySelectorAll('meta[name="theme-color"]');
+  for (const meta of Array.from(themeMetas)) {
+    meta.setAttribute('content', resolved === 'dark' ? '#09090b' : '#ffffff');
+  }
 }
 
 /** 写存储 + 应用；用户点击 / 跨标签 storage 事件均调用 */

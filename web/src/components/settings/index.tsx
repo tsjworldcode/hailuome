@@ -173,7 +173,7 @@ function Settings(): VNode {
             <Bookmark size={13} aria-hidden="true" />
             {t('navBookmarks')}
           </a>
-          <AppVersionBadge class="text-[11px] leading-4 text-zinc-400 dark:text-zinc-500" />
+          <AppVersionBadge class="text-[11px] leading-4 text-fg3" />
         </div>
 
         {/* UX-APPLE-4：本页筛选（纯前端） */}

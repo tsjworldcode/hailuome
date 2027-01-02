@@ -46,6 +46,11 @@
       var doc = root.ownerDocument || document;
       var meta = doc.querySelector('meta[name="color-scheme"]');
       if (meta) meta.setAttribute('content', theme === 'dark' ? 'dark' : 'light');
+      // UX-AUDIT-13b：状态栏 / 浏览器栏颜色跟随用户显式主题（白 / zinc-950），不再被系统主题覆盖
+      var themeMetas = doc.querySelectorAll('meta[name="theme-color"]');
+      for (var i = 0; i < themeMetas.length; i++) {
+        themeMetas[i].setAttribute('content', theme === 'dark' ? '#09090b' : '#ffffff');
+      }
     }
 
     function applyTheme() {
@@ -80,6 +85,10 @@
       document.documentElement.dataset.theme = fallbackTheme;
       var fallbackMeta = document.querySelector('meta[name="color-scheme"]');
       if (fallbackMeta) fallbackMeta.setAttribute('content', fallbackTheme === 'dark' ? 'dark' : 'light');
+      var fallbackThemeMetas = document.querySelectorAll('meta[name="theme-color"]');
+      for (var j = 0; j < fallbackThemeMetas.length; j++) {
+        fallbackThemeMetas[j].setAttribute('content', fallbackTheme === 'dark' ? '#09090b' : '#ffffff');
+      }
     }
   })();
 </script>

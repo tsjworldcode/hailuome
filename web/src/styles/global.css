@@ -38,6 +38,10 @@
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* UX-AUDIT-13b：移动端平台基线 —— 禁止字体膨胀 / 点击灰色高亮 / 整页下拉刷新与回弹 */
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
   }
   html.dark {
     color-scheme: dark;
@@ -53,6 +57,27 @@
     line-height: 1.5;
     /* 减少移动端双击缩放延迟，不影响捏合缩放 */
     touch-action: manipulation;
+    overscroll-behavior: none;
+  }
+
+  /* UX-AUDIT-13b：控件文字不长按选中（正文仍可选）；按压缩放反馈配合透明 tap-highlight */
+  :where(button, [role="button"], summary) {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  :where(button, [role="button"], a):active {
+    opacity: 0.85;
+  }
+
+  /* UX-AUDIT-13b：iOS Safari 聚焦 <16px 输入框会整页放大且不回弹；粗指针设备统一 16px 起步，
+   * 选择器权重高于普通 utility class，覆盖 text-[14px]/text-[15px]/text-sm 等组件写法。 */
+  @media (pointer: coarse) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+    textarea,
+    select {
+      font-size: 16px;
+    }
   }
   /* 标题略再收紧；字重约 600（苹果感） */
   h1,
@@ -87,6 +112,8 @@
 @layer utilities {
   .hailuo-main-scroll {
     scrollbar-gutter: stable;
+    /* UX-AUDIT-13b：内部滚动容器到边界不把滚动链传给外层/触发下拉刷新 */
+    overscroll-behavior-y: contain;
   }
 
   /* TIMELINE-WHEEL-SCROLL-1：首页时间线隐藏原生滚动条（X/Twitter 风格），

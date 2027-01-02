@@ -24,7 +24,7 @@ function renderSegments(text: string, keyPrefix: string): VNode[] {
         href={seg.value}
         target="_blank"
         rel="noopener noreferrer nofollow"
-        class="break-all text-sky-600 hover:underline dark:text-sky-400"
+        class="break-all text-link hover:underline"
       >
         {seg.value}
       </a>

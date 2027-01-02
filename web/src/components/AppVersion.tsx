@@ -59,7 +59,7 @@ export function AppVersion(): VNode | null {
   return (
     <>
       <SettingsSectionHeader sectionKey="appVersion" title={t('appVersionAria')} />
-      <p class="text-center text-[11px] leading-5 text-slate-400 dark:text-zinc-500" aria-label={t('appVersionAria')}>
+      <p class="text-center text-[11px] leading-5 text-fg3" aria-label={t('appVersionAria')}>
         {label}
       </p>
     </>

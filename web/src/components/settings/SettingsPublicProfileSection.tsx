@@ -69,7 +69,7 @@ export function SettingsPublicProfileSection(): VNode | null {
                     {t('settingsAvatarClear')}
                   </button>
                 )}
-                <p class="mt-1 text-xs text-slate-500 dark:text-zinc-500">{t('settingsAvatarHint')}</p>
+                <p class="mt-1 text-xs text-fg3">{t('settingsAvatarHint')}</p>
               </div>
             </div>
 
@@ -100,7 +100,7 @@ export function SettingsPublicProfileSection(): VNode | null {
                 class={SETTINGS_INPUT_CLASS}
                 placeholder={t('settingsBioPlaceholder')}
               />
-              <p class="mt-1 text-right text-xs text-slate-400">{[...profileBioInput.value].length}/280</p>
+              <p class="mt-1 text-right text-xs text-fg3">{[...profileBioInput.value].length}/280</p>
             </div>
 
             <div>
@@ -116,7 +116,7 @@ export function SettingsPublicProfileSection(): VNode | null {
                 class={SETTINGS_INPUT_CLASS}
                 placeholder="name@example.com"
               />
-              <p class="mt-1 text-xs text-slate-500 dark:text-zinc-500">{t('settingsContactEmailHint')}</p>
+              <p class="mt-1 text-xs text-fg3">{t('settingsContactEmailHint')}</p>
             </div>
 
             <button

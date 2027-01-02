@@ -4,9 +4,10 @@
  */
 import type { VNode } from 'preact';
 import { createPortal } from 'preact/compat';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { LogOut, X } from 'lucide-preact';
 import { t } from '../lib/i18n';
+import { createFocusTrap } from '../lib/focusTrap';
 
 interface Props {
   readonly pending: boolean;
@@ -16,6 +17,7 @@ interface Props {
 
 export function LogoutConfirmDialog({ pending, onCancel, onConfirm }: Props): VNode {
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const handleKeydown = (event: KeyboardEvent): void => {
@@ -35,6 +37,14 @@ export function LogoutConfirmDialog({ pending, onCancel, onConfirm }: Props): VN
     };
   }, []);
 
+  // UX-AUDIT-13c：弹窗挂载后聚焦取消按钮、Tab 留在弹窗内、卸载还焦点
+  useEffect(() => {
+    if (!portalRoot) return;
+    const section = sectionRef.current;
+    if (!section) return;
+    return createFocusTrap(section);
+  }, [portalRoot]);
+
   if (!portalRoot) return <></>;
 
   return createPortal(
@@ -46,6 +56,7 @@ export function LogoutConfirmDialog({ pending, onCancel, onConfirm }: Props): VN
       }}
     >
       <section
+        ref={sectionRef}
         class="w-full max-w-[400px] overflow-hidden rounded-2xl border border-zinc-200 bg-white text-zinc-900 shadow-2xl dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
         role="dialog"
         aria-modal="true"
@@ -84,6 +95,7 @@ export function LogoutConfirmDialog({ pending, onCancel, onConfirm }: Props): VN
             type="button"
             disabled={pending}
             onClick={onCancel}
+            data-dialog-autofocus
             class="rounded-full border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-800 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-600 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:bg-zinc-800"
             data-i18n="navLogoutDialogCancel"
           >
