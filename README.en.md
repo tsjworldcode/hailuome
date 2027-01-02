@@ -16,6 +16,20 @@ Sign in and try publishing a post to see it in the timeline. Everyone shares thi
 
 Hailuome is an open-source, self-hosted social network. You need GitHub and Cloudflare accounts, with no VPS to maintain. The basic setup targets the free tier. Usage limits and optional service fees apply.
 
+## Sign-in screens in Chinese and English
+
+<p align="center">
+  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/login.png">
+    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/login.png" alt="Hailuome Chinese owner login — self-hosted social platform" width="340" />
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/login.en.png">
+    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/login.en.png" alt="Hailuome English owner login — personal social node" width="340" />
+  </a>
+</p>
+
+## Home timeline after sign-in
+
 <p align="center">
   <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/home.png">
     <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/home.png" alt="Hailuome home timeline — decentralized social network feed" width="880" />
@@ -36,21 +50,6 @@ Hailuome is an open-source, self-hosted social network. You need GitHub and Clou
 For a quick signup, a hosted platform is simpler. Choose Hailuome if you want to run your own site and follow friends across nodes. Discovery relies on the Hailuome registry. Public posts can be copied by readers.
 
 [Android source](https://github.com/tsjworldcode/hailuo-android) (Android 10+) · [Alternate website](https://ava1314.eu.org/en/)
-
-<details>
-<summary>View the Chinese and English sign-in screens</summary>
-
-<p align="center">
-  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/login.png">
-    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/login.png" alt="Hailuome Chinese owner login — self-hosted social platform" width="340" />
-  </a>
-  &nbsp;&nbsp;
-  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/login.en.png">
-    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/login.en.png" alt="Hailuome English owner login — personal social node" width="340" />
-  </a>
-</p>
-
-</details>
 
 ## What you get
 
