@@ -4,7 +4,7 @@
 
 你在自己的站点发一张照片，关注你的朋友就能在他们的海螺首页看到，直接给你留言。你们各自管理自己的站点。
 
-**[开始部署](#deploy)** · [看看是否适合我](#compare) · [官方网站](https://hailuome.pages.dev/) · [下载安卓版](https://github.com/tsjworldcode/hailuo-android/releases/latest)
+**[开始部署](#deploy)** · [免登录看截图](./docs/images/home.png) · [适合我吗？](#compare) · [官网](https://hailuome.pages.dev/) · [下载安卓版](https://github.com/tsjworldcode/hailuo-android/releases/latest)
 
 海螺是开源的自托管社交网络。准备好 GitHub 和 Cloudflare 账号即可开始，无需维护 VPS。基础部署按免费套餐设计，超出额度或使用可选服务可能产生费用。
 
