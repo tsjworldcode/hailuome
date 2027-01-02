@@ -1670,7 +1670,7 @@ export function Messages() {
                 <div
                   ref={chatScrollRef}
                   onScroll={handleDmChatScroll}
-                  class="relative min-h-0 flex-1 space-y-2 overflow-y-auto bg-zinc-50/60 p-3 dark:bg-white/[0.02] md:p-4"
+                  class="hailuo-hide-scrollbar relative min-h-0 flex-1 space-y-2 overflow-y-auto bg-zinc-50/60 p-3 dark:bg-white/[0.02] md:p-4"
                 >
                   {/* DM-RELIABILITY-B：分页游标异常时停止自动加载，提供可恢复重试入口 */}
                   {selectedId && historyIssue && (
@@ -1746,16 +1746,16 @@ export function Messages() {
                               {m.plaintext && (
                                 <p class="whitespace-pre-wrap break-words">{m.plaintext}</p>
                               )}
-                              <p class="mt-1 text-right text-[10px] text-sky-100">
+                              <p class="mt-1 text-right text-[10px] text-accent-contrast/70">
                                 {formatRelativeTime(m.created_at)}
                               </p>
                               {m.delivery_status === 'pending' && (
-                                <p class="mt-0.5 text-right text-[10px] text-amber-100" data-delivery-status="pending">
+                                <p class="mt-0.5 text-right text-[10px] font-medium text-accent-contrast" data-delivery-status="pending">
                                   {t('messagesPendingCheck')}
                                 </p>
                               )}
                               {m.delivery_status === 'failed' && (
-                                <p class="mt-0.5 text-right text-[10px] text-rose-100" data-delivery-status="failed">
+                                <p class="mt-0.5 text-right text-[10px] font-medium text-accent-contrast" data-delivery-status="failed">
                                   {t('messagesDeliveryFailedShort')}
                                 </p>
                               )}

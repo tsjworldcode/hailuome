@@ -148,7 +148,7 @@ export function TotpSettings({ mustChangeCredentials }: Props): VNode {
           <button
           type="button"
           disabled={busy.value}
-          class="mt-4 rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-700 disabled:opacity-60"
+          class="mt-4 rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:opacity-60"
           onClick={() => {
             void (async () => {
               busy.value = true;
@@ -207,7 +207,7 @@ export function TotpSettings({ mustChangeCredentials }: Props): VNode {
           <button
             type="button"
             disabled={busy.value}
-            class="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-700 disabled:opacity-60"
+            class="rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:opacity-60"
             onClick={() => {
               void (async () => {
                 busy.value = true;
@@ -295,7 +295,7 @@ export function TotpSettings({ mustChangeCredentials }: Props): VNode {
           <button
             type="button"
             disabled={busy.value}
-            class="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-700 disabled:opacity-60"
+            class="rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:opacity-60"
             onClick={() => {
               void (async () => {
                 busy.value = true;

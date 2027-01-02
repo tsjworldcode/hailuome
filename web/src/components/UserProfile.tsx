@@ -371,7 +371,7 @@ export function UserProfile(): VNode {
             <button
               type="button"
               onClick={() => setReloadKey((k) => k + 1)}
-              class="inline-flex items-center gap-1.5 rounded-full bg-sky-600 px-4 py-1.5 text-sm font-semibold text-white transition hover:bg-sky-700"
+              class="inline-flex items-center gap-1.5 rounded-full bg-accent-strong px-4 py-1.5 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover"
             >
               <RefreshCw size={14} aria-hidden="true" />
               {t('userProfileRetry')}

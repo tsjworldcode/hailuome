@@ -56,7 +56,7 @@ export function SettingsEndpointSection(): VNode {
               <div class="flex flex-wrap gap-2 pt-1">
                 <button
                   type="submit"
-                  class="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-sky-700"
+                  class="rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover"
                 >
                   {t('settingsPrivateEndpointSave')}
                 </button>

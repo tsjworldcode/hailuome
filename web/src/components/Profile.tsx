@@ -518,7 +518,7 @@ export function Profile(): VNode {
                 <p class="text-sm text-slate-600 dark:text-zinc-300">
                   <span class="text-slate-500 dark:text-zinc-400">{t('profileRegistrationEmailPrefix')}</span>
                   <span class="break-all">{me.value.registration_email}</span>
-                  <span class="ml-2 text-xs text-slate-400 dark:text-zinc-500">
+                  <span class="ml-2 text-xs text-fg3">
                     {t('profileRegistrationEmailPrivateHint')}
                   </span>
                 </p>

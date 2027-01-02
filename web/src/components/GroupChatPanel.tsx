@@ -470,7 +470,7 @@ export function GroupChatPanel({
           <div
             ref={scrollRef}
             onScroll={handleScroll}
-            class="relative min-h-0 flex-1 space-y-2 overflow-y-auto bg-zinc-50/60 p-3 dark:bg-white/[0.02] md:p-4"
+            class="hailuo-hide-scrollbar relative min-h-0 flex-1 space-y-2 overflow-y-auto bg-zinc-50/60 p-3 dark:bg-white/[0.02] md:p-4"
           >
         {/* M-RT-3：顶部加载更早按钮 — 滚到顶自动触发；显式按钮给键盘 / 触屏备用 */}
         {(hasMoreHistory || loadingOlder) && (
@@ -556,7 +556,7 @@ export function GroupChatPanel({
                         />
                       )}
                       {m.plaintext && <p class="whitespace-pre-wrap break-words leading-relaxed">{m.plaintext}</p>}
-                      <p class="mt-1 text-right text-[10px] text-sky-100/90">
+                      <p class="mt-1 text-right text-[10px] text-accent-contrast/70">
                         {formatRelativeTime(m.created_at)}
                       </p>
                     </div>

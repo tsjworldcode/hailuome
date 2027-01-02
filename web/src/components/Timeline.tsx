@@ -696,7 +696,8 @@ function Tabs(): VNode {
   const pendingCount = buckets[activeTab.value].pendingNewPosts.value.length;
   return (
     <header class="sticky top-0 z-20 shrink-0 border-b border-[#eff3f4] bg-white/85 backdrop-blur-md dark:border-[#2f3336] dark:bg-black/85">
-      <div class="flex items-center justify-between gap-3 px-4 pb-1 pt-3">
+      {/* UX-POLISH-4：手机端隐藏标题+语言切换行（NavBar 已有 logo + 退出），只保留 Tabs，头部省约 45px */}
+      <div class="hidden items-center justify-between gap-3 px-4 pb-1 pt-3 md:flex">
         <h1 class="text-[20px] font-bold tracking-tight text-zinc-900 dark:text-zinc-50">{t('homeTitle')}</h1>
         <CompactLanguageToggle />
       </div>

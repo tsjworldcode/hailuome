@@ -92,11 +92,11 @@ export function LanguageToggle(): VNode {
 
   return (
     <section
-      class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-900"
+      class="hailuo-card p-5"
       aria-labelledby="language-toggle-heading"
     >
       <SettingsSectionHeader sectionKey="language" title={t('languageTitle')} />
-      <p class="mt-1 text-xs leading-5 text-slate-600 dark:text-zinc-400">
+      <p class="mt-1 text-xs leading-5 text-zinc-600 dark:text-zinc-400">
         {t('languageDescription')}
       </p>
       <LanguageButtons />

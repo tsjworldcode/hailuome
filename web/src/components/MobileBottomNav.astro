@@ -2,8 +2,23 @@
 // M7-5b-7 移动端底部 Tab Bar（X / Twitter / Instagram 移动版同源思路）。
 // M17-17：删独立「好友」；补「消息」（原底栏无消息入口，删好友后必须加）
 // ANDROID-NARROW-1：作为窄屏主内容区下方的常规 flex 子项（随 body 高度自适应），
-// 不再 fixed 覆盖内容；退出按钮保留在顶部 NavBar，底部只放页面 Tab，避免 9 项挤在 360dp 屏。
-import { House, Feather, UserRound, Users, NotebookPen, Settings, MessagesSquare, MessageCircle } from 'lucide-preact';
+// 不再 fixed 覆盖内容；退出按钮保留在顶部 NavBar，底部只放页面 Tab。
+// UX-POLISH-4：8 项挤在 360dp 屏 → 5 个主入口（首页/发帖/消息/通知/个人主页）+ 更多底部弹层
+// （关注/群聊/记录/书签/设置），静态 HTML + 极小事件委托脚本，零 Preact 水合。
+import {
+  House,
+  Feather,
+  UserRound,
+  Users,
+  NotebookPen,
+  Settings,
+  MessagesSquare,
+  MessageCircle,
+  Bell,
+  Bookmark,
+  Menu,
+  X,
+} from 'lucide-preact';
 
 interface Props {
   active?: 'home' | 'composer' | 'profile' | 'follows' | 'friends' | 'notes' | 'bookmarks' | 'messages' | 'notifications' | 'groups' | 'settings' | 'register' | 'certify';
@@ -19,16 +34,30 @@ interface NavItem {
   icon: typeof House;
 }
 
-const items: ReadonlyArray<NavItem> = [
+// 主入口：底部固定 5 个 + 右侧「更多」
+const primaryItems: ReadonlyArray<NavItem> = [
   { key: 'home', href: '/', label: '首页', icon: House },
   { key: 'composer', href: '/composer', label: '发帖', icon: Feather },
-  { key: 'profile', href: '/profile', label: '个人主页', icon: UserRound },
-  { key: 'follows', href: '/follows', label: '关注', icon: Users },
   { key: 'messages', href: '/messages', label: '消息', icon: MessageCircle },
+  { key: 'notifications', href: '/notifications', label: '通知', icon: Bell },
+  { key: 'profile', href: '/profile', label: '个人主页', icon: UserRound },
+];
+
+// 更多弹层：次级入口（保留原 8 项中的 5 项 + 书签）
+const moreItems: ReadonlyArray<NavItem> = [
+  { key: 'follows', href: '/follows', label: '关注', icon: Users },
   { key: 'groups', href: '/groups/', label: '群聊', icon: MessagesSquare },
   { key: 'notes', href: '/notes', label: '记录', icon: NotebookPen },
+  { key: 'bookmarks', href: '/bookmarks/', label: '书签', icon: Bookmark },
   { key: 'settings', href: '/settings', label: '设置', icon: Settings },
 ];
+
+const isMoreActive = moreItems.some((item) => item.key === active);
+
+const itemBaseCls =
+  'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[10px] leading-tight tracking-tight transition-colors';
+const itemActiveCls = `${itemBaseCls} font-semibold text-sky-700 dark:text-sky-300`;
+const itemIdleCls = `${itemBaseCls} font-medium text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100`;
 ---
 
 <nav
@@ -37,22 +66,18 @@ const items: ReadonlyArray<NavItem> = [
   aria-label="移动端底部导航"
   data-i18n-attr="aria-label:mobileNav"
 >
-  {items.map((item) => {
+  {primaryItems.map((item) => {
     const Icon = item.icon;
     const isActive = active === item.key;
-    const baseCls =
-      'flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-0.5 py-1 text-[10px] leading-tight tracking-tight transition-colors';
-    const cls = isActive
-      ? `${baseCls} font-semibold text-sky-700 dark:text-sky-300`
-      : `${baseCls} font-medium text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100`;
+    const keyCap = `${item.key.charAt(0).toUpperCase()}${item.key.slice(1)}`;
     return (
       <a
         href={item.href}
-        class={cls}
+        class={isActive ? itemActiveCls : itemIdleCls}
         aria-current={isActive ? 'page' : undefined}
         aria-label={item.label}
         data-astro-prefetch="false"
-        data-i18n-attr={`aria-label:nav${item.key.charAt(0).toUpperCase()}${item.key.slice(1)}`}
+        data-i18n-attr={`aria-label:nav${keyCap}`}
       >
         <span
           class={`flex h-7 w-10 items-center justify-center rounded-full transition-colors ${
@@ -61,8 +86,151 @@ const items: ReadonlyArray<NavItem> = [
         >
           <Icon size={20} strokeWidth={isActive ? 2.4 : 1.9} aria-hidden="true" />
         </span>
-        <span class="whitespace-nowrap" data-i18n={`nav${item.key.charAt(0).toUpperCase()}${item.key.slice(1)}`}>{item.label}</span>
+        <span class="whitespace-nowrap" data-i18n={`nav${keyCap}`}>{item.label}</span>
       </a>
     );
   })}
+  <button
+    type="button"
+    class={isMoreActive ? itemActiveCls : itemIdleCls}
+    aria-expanded="false"
+    aria-controls="mobile-more-sheet"
+    aria-haspopup="dialog"
+    aria-label="更多"
+    data-mobile-more-toggle
+    data-i18n-attr="aria-label:navMore"
+  >
+    <span
+      class={`flex h-7 w-10 items-center justify-center rounded-full transition-colors ${
+        isMoreActive ? 'bg-sky-50 dark:bg-sky-500/15' : ''
+      }`}
+    >
+      <Menu size={20} strokeWidth={isMoreActive ? 2.4 : 1.9} aria-hidden="true" />
+    </span>
+    <span class="whitespace-nowrap" data-i18n="navMore">更多</span>
+  </button>
 </nav>
+
+{/* UX-POLISH-4：更多底部弹层（默认隐藏；打开后显示次级页面入口） */}
+<div
+  id="mobile-more-sheet"
+  class="fixed inset-0 z-40 hidden md:hidden"
+  data-mobile-more-sheet
+  role="dialog"
+  aria-modal="true"
+  aria-label="更多功能"
+  data-i18n-attr="aria-label:navMoreTitle"
+>
+  <button
+    type="button"
+    class="absolute inset-0 h-full w-full bg-black/40 backdrop-blur-[2px]"
+    data-mobile-more-close
+    aria-label="关闭"
+    data-i18n-attr="aria-label:navMoreClose"
+    tabindex="-1"
+  ></button>
+  <div class="absolute inset-x-0 bottom-0 max-h-[80dvh] overflow-y-auto rounded-t-3xl border-t border-[#eff3f4] bg-white px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-3 shadow-2xl dark:border-zinc-800 dark:bg-zinc-950">
+    <div class="mx-auto mb-2.5 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700" aria-hidden="true"></div>
+    <div class="mb-3 flex items-center justify-between">
+      <h2 class="text-base font-bold text-zinc-900 dark:text-zinc-50" data-i18n="navMoreTitle">更多功能</h2>
+      <button
+        type="button"
+        class="inline-flex h-9 w-9 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+        data-mobile-more-close
+        aria-label="关闭"
+        data-i18n-attr="aria-label:navMoreClose"
+      >
+        <X size={18} aria-hidden="true" />
+      </button>
+    </div>
+    <ul class="grid grid-cols-3 gap-2">
+      {moreItems.map((item) => {
+        const Icon = item.icon;
+        const isActive = active === item.key;
+        const keyCap = `${item.key.charAt(0).toUpperCase()}${item.key.slice(1)}`;
+        return (
+          <li>
+            <a
+              href={item.href}
+              class={`flex flex-col items-center gap-1.5 rounded-2xl border px-2 py-3 text-[11px] font-medium transition-colors ${
+                isActive
+                  ? 'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-500/10 dark:text-sky-200'
+                  : 'border-[#eff3f4] bg-zinc-50/60 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-white/[0.03] dark:text-zinc-200 dark:hover:bg-white/[0.06]'
+              }`}
+              aria-current={isActive ? 'page' : undefined}
+              aria-label={item.label}
+              data-astro-prefetch="false"
+              data-i18n-attr={`aria-label:nav${keyCap}`}
+            >
+              <span
+                class={`flex h-8 w-8 items-center justify-center rounded-full ${
+                  isActive
+                    ? 'bg-white text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
+                    : 'bg-white text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300'
+                }`}
+              >
+                <Icon size={18} strokeWidth={isActive ? 2.3 : 1.9} aria-hidden="true" />
+              </span>
+              <span class="whitespace-nowrap" data-i18n={`nav${keyCap}`}>{item.label}</span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  </div>
+</div>
+
+<script is:inline>
+  (() => {
+    if (window.__hailuoMobileMoreBound) return;
+    window.__hailuoMobileMoreBound = true;
+
+    function setMoreSheet(open) {
+      const sheet = document.getElementById('mobile-more-sheet');
+      if (!sheet) return;
+      sheet.classList.toggle('hidden', !open);
+      document.querySelectorAll('[data-mobile-more-toggle]').forEach((btn) => {
+        if (btn instanceof HTMLElement) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      if (open) {
+        const first = sheet.querySelector('a[href], button:not([tabindex="-1"])');
+        if (first instanceof HTMLElement) first.focus({ preventScroll: true });
+      } else {
+        const toggle = document.querySelector('[data-mobile-more-toggle]');
+        if (toggle instanceof HTMLElement) toggle.focus({ preventScroll: true });
+      }
+    }
+
+    document.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      if (target.closest('[data-mobile-more-toggle]')) {
+        const sheet = document.getElementById('mobile-more-sheet');
+        if (!sheet) return;
+        setMoreSheet(sheet.classList.contains('hidden'));
+        return;
+      }
+      if (target.closest('[data-mobile-more-close]')) {
+        setMoreSheet(false);
+        return;
+      }
+      if (target.closest('#mobile-more-sheet a[href]')) {
+        setMoreSheet(false);
+      }
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      const sheet = document.getElementById('mobile-more-sheet');
+      if (sheet && !sheet.classList.contains('hidden')) {
+        event.preventDefault();
+        setMoreSheet(false);
+      }
+    });
+
+    document.addEventListener('astro:before-swap', () => {
+      const sheet = document.getElementById('mobile-more-sheet');
+      if (sheet && sheet instanceof HTMLElement) sheet.classList.add('hidden');
+    });
+  })();
+</script>

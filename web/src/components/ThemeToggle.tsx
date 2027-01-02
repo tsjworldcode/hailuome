@@ -183,7 +183,7 @@ export function ThemeToggle(): VNode {
               class={
                 'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition ' +
                 (active
-                  ? 'bg-sky-600 text-white shadow-sm hover:bg-sky-700 dark:bg-sky-500 dark:text-white dark:hover:bg-sky-400'
+                  ? 'bg-accent-strong text-accent-contrast shadow-sm transition hover:bg-accent-strong-hover'
                   : 'text-slate-700 hover:bg-white hover:text-slate-950 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-50')
               }
             >
@@ -194,7 +194,7 @@ export function ThemeToggle(): VNode {
         })}
       </div>
       {!mounted.value && (
-        <p class="mt-2 text-xs text-slate-500 dark:text-zinc-500">{t('themeInit')}</p>
+        <p class="mt-2 text-xs text-slate-500 dark:text-zinc-400">{t('themeInit')}</p>
       )}
     </section>
   );

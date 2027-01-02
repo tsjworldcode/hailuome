@@ -115,6 +115,34 @@
     scrollbar-gutter: stable;
     /* UX-AUDIT-13b：内部滚动容器到边界不把滚动链传给外层/触发下拉刷新 */
     overscroll-behavior-y: contain;
+    /* UX-POLISH-3：二级页通用滚动条收敛为细条（深色模式不再出现系统粗白条） */
+    scrollbar-width: thin;
+    scrollbar-color: rgba(113, 113, 122, 0.35) transparent;
+  }
+  .hailuo-main-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .hailuo-main-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .hailuo-main-scroll::-webkit-scrollbar-thumb {
+    background-color: rgba(113, 113, 122, 0.32);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  .hailuo-main-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(113, 113, 122, 0.55);
+  }
+  .dark .hailuo-main-scroll {
+    scrollbar-color: rgba(161, 161, 170, 0.4) transparent;
+  }
+  .dark .hailuo-main-scroll::-webkit-scrollbar-thumb {
+    background-color: rgba(161, 161, 170, 0.38);
+  }
+  .dark .hailuo-main-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(161, 161, 170, 0.6);
   }
 
   /* TIMELINE-WHEEL-SCROLL-1：首页时间线隐藏原生滚动条（X/Twitter 风格），

@@ -641,7 +641,7 @@ export function Follows(): VNode {
                       {followHandleLabel(follow)}
                     </p>
                     {registryMeta.length > 0 ? (
-                      <ul class="mt-1 space-y-0.5 text-xs text-slate-400 dark:text-zinc-500">
+                      <ul class="mt-1 space-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                         {registryMeta.map((line) => (
                           <li key={line} class="truncate" title={line}>
                             {line}
@@ -649,7 +649,7 @@ export function Follows(): VNode {
                         ))}
                       </ul>
                     ) : (
-                      <p class="mt-1 text-xs text-slate-400 dark:text-zinc-500">
+                      <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                         {t('followsUserIdMissing')}
                       </p>
                     )}
@@ -685,7 +685,7 @@ export function Follows(): VNode {
                   </button>
                 </div>
               </header>
-              <dl class="mt-3 grid grid-cols-1 gap-1 text-xs text-slate-500 sm:grid-cols-3">
+              <dl class="mt-3 grid grid-cols-1 gap-1 text-xs text-zinc-500 dark:text-zinc-400 sm:grid-cols-3">
                 <div>
                   <dt class="inline font-medium text-slate-600 dark:text-zinc-400">{t('followsFollowedAt')}</dt>
                   <dd class="inline" title={follow.followed_at}>
@@ -698,7 +698,7 @@ export function Follows(): VNode {
                     {follow.last_active ? (
                       <span title={follow.last_active}>{formatRelativeTime(follow.last_active)}</span>
                     ) : (
-                      <span class="text-slate-400">{t('followsNeverFetched')}</span>
+                      <span class="text-zinc-500 dark:text-zinc-400">{t('followsNeverFetched')}</span>
                     )}
                   </dd>
                 </div>

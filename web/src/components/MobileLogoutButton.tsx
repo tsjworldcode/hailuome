@@ -19,7 +19,7 @@ export function MobileLogoutButton({ variant }: Props): VNode {
 
   const baseLabel = pending ? t('navLoggingOut') : t('navLogout');
   const topCls =
-    'flex h-10 shrink-0 items-center justify-center rounded-full px-3 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-rose-700 disabled:opacity-60 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-rose-400';
+    'flex h-8 shrink-0 items-center justify-center rounded-full px-2.5 text-[11px] font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-rose-700 disabled:opacity-60 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-rose-400';
   const bottomCls =
     'flex flex-1 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[10px] font-normal text-zinc-600 transition hover:text-rose-700 disabled:opacity-60 dark:text-zinc-400 dark:hover:text-rose-400';
 
