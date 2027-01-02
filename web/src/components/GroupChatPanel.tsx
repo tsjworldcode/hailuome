@@ -635,7 +635,7 @@ export function GroupChatPanel({
                   {p.status === 'failed' && (
                     <button
                       type="button"
-                      class="mt-1 inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                      class="mt-1 inline-flex items-center gap-1 rounded-full bg-danger-strong px-2.5 py-1 text-[11px] font-semibold text-accent-contrast transition hover:bg-danger-strong-hover"
                       aria-label={t('groupsRetryAria')}
                       onClick={() => onRetryPending?.(p.tempId)}
                     >

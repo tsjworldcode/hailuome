@@ -396,7 +396,7 @@ export function Follows(): VNode {
         <p class="mt-2">{t('followsGateEndpointBody')}</p>
         <a
           href="/settings"
-          class="mt-3 inline-flex rounded-full bg-amber-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-800"
+          class="mt-3 inline-flex rounded-full bg-warning-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-warning-strong-hover"
         >
           {t('followsGoSettings')}
         </a>
@@ -412,7 +412,7 @@ export function Follows(): VNode {
         <p class="mt-2">{t('followsGateSessionBody')}</p>
         <button
           type="button"
-          class="mt-3 inline-flex rounded-full bg-amber-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-800"
+          class="mt-3 inline-flex rounded-full bg-warning-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-warning-strong-hover"
           onClick={clearOwnerSessionForLogin}
         >
           {t('followsBackLogin')}
@@ -738,7 +738,7 @@ export function Follows(): VNode {
         confirmLabel={t('followsUnfollowDialogConfirm')}
         confirmPendingLabel={t('followsUnfollowDialogPending')}
         icon={<UserMinus size={20} strokeWidth={2} aria-hidden="true" />}
-        confirmClassName="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700 disabled:cursor-wait disabled:opacity-70 dark:bg-rose-500 dark:hover:bg-rose-400"
+        confirmClassName="rounded-full bg-danger-strong px-4 py-2 text-sm font-semibold text-accent-contrast shadow-sm transition hover:bg-danger-strong-hover disabled:cursor-wait disabled:opacity-70"
         onCancel={() => {
           if (!unfollowPending.value) unfollowTarget.value = null;
         }}

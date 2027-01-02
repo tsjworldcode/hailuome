@@ -92,7 +92,7 @@ export function RtcCallOverlay() {
             <>
               <button
                 type="button"
-                class="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600 text-white shadow hover:bg-emerald-500"
+                class="flex h-14 w-14 items-center justify-center rounded-full bg-success-strong text-accent-contrast shadow transition hover:bg-success-strong-hover"
                 aria-label={t('rtcAccept')}
                 onClick={() => void callSession.acceptIncoming()}
               >
@@ -100,7 +100,7 @@ export function RtcCallOverlay() {
               </button>
               <button
                 type="button"
-                class="flex h-14 w-14 items-center justify-center rounded-full bg-rose-600 text-white shadow hover:bg-rose-500"
+                class="flex h-14 w-14 items-center justify-center rounded-full bg-danger-strong text-accent-contrast shadow transition hover:bg-danger-strong-hover"
                 aria-label={t('rtcReject')}
                 onClick={() => void callSession.rejectIncoming()}
               >
@@ -130,7 +130,7 @@ export function RtcCallOverlay() {
               )}
               <button
                 type="button"
-                class="flex h-14 w-14 items-center justify-center rounded-full bg-rose-600 text-white shadow hover:bg-rose-500"
+                class="flex h-14 w-14 items-center justify-center rounded-full bg-danger-strong text-accent-contrast shadow transition hover:bg-danger-strong-hover"
                 aria-label={t('rtcHangup')}
                 onClick={() => void callSession.hangup()}
               >

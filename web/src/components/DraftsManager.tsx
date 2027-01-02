@@ -235,7 +235,7 @@ export function DraftsManager(): VNode {
                     type="button"
                     onClick={() => void handleDeleteAllConfirm()}
                     disabled={deletingAll.value}
-                    class="rounded-md bg-rose-600 px-2 py-1 text-xs font-medium text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-rose-400"
+                    class="rounded-full bg-danger-strong px-2.5 py-1 text-xs font-semibold text-accent-contrast transition hover:bg-danger-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {deletingAll.value ? t('draftsManagerDeleting') : t('draftsManagerConfirmDelete')}
                   </button>

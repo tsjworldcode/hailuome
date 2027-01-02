@@ -440,7 +440,7 @@ export function LocalDataPanel(): VNode {
               type="button"
               onClick={() => void handleClearConfirm()}
               disabled={clearing.value}
-              class="rounded-md bg-rose-600 px-2 py-1 text-xs font-medium text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-rose-400"
+              class="rounded-full bg-danger-strong px-2.5 py-1 text-xs font-semibold text-accent-contrast transition hover:bg-danger-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {clearing.value ? t('localDataClearing') : t('localDataClearConfirm')}
             </button>
@@ -500,7 +500,7 @@ export function LocalDataPanel(): VNode {
               type="button"
               onClick={() => void handleImportConfirm()}
               disabled={importing.value}
-              class="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:bg-amber-400"
+              class="rounded-full bg-warning-strong px-3 py-1.5 text-xs font-semibold text-accent-contrast transition hover:bg-warning-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {importing.value ? t('localDataImporting') : t('localDataImportConfirmButton')}
             </button>

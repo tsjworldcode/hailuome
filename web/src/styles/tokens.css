@@ -40,8 +40,11 @@
   --accent-contrast: 255 255 255;    /* 主按钮前景白 */
   --fg-link: 3 105 161;              /* 链接 sky-700（白底 5.93:1） */
   --success-strong: 4 120 87;        /* 状态成功文字 emerald-700（白底 5.48:1） */
+  --success-strong-hover: 6 95 70;   /* 成功按钮 hover emerald-800（白字 7.68:1） */
   --warning-strong: 180 83 9;        /* 状态警告文字 amber-700（白底 5.02:1） */
+  --warning-strong-hover: 146 64 14; /* 警告按钮 hover amber-800（白字 7.25:1） */
   --danger-strong: 190 18 60;        /* 状态危险文字 rose-700（白底 6.29:1） */
+  --danger-strong-hover: 159 18 57;  /* 危险按钮 hover rose-800（白字 8.46:1） */
 
   /* 状态色（非文字填充 / 图标基线） */
   --danger: 244 63 94;     /* rose-500 */
@@ -90,8 +93,11 @@ html.dark {
   --accent-contrast: 9 9 11;         /* zinc-950 */
   --fg-link: 56 189 248;             /* sky-400（黑底 9.29:1） */
   --success-strong: 110 231 183;     /* emerald-300（zinc-950 底 13.05:1） */
+  --success-strong-hover: 167 243 208;/* emerald-200 */
   --warning-strong: 252 211 77;      /* amber-300（zinc-950 底 13.80:1） */
+  --warning-strong-hover: 253 230 138;/* amber-200 */
   --danger-strong: 253 164 175;      /* rose-300（zinc-950 底 10.52:1） */
+  --danger-strong-hover: 254 205 211;/* rose-200 */
 
   --border-1: 39 39 42;  /* zinc-800 */
   --border-2: 63 63 70;  /* zinc-700 */

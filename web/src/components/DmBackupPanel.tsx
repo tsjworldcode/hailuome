@@ -378,7 +378,7 @@ export function DmBackupPanel(): VNode {
               type="button"
               disabled={dmImporting.value}
               onClick={() => void handleDmImportConfirm()}
-              class="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+              class="rounded-full bg-warning-strong px-3 py-1.5 text-xs font-semibold text-accent-contrast transition hover:bg-warning-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {dmImporting.value ? t('dmBackupImporting') : t('dmBackupImportConfirmButton')}
             </button>

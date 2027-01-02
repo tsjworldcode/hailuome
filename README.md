@@ -1,31 +1,36 @@
-# 海螺节点（Hailuome）— 自托管的去中心化社交网络
+# 海螺 Hailuome · 自己搭一个微博，和朋友跨站互动
 
-[简体中文](./README.md) | [English](./README.en.md)
+**简体中文** · [English](./README.en.md)
 
-> **让你的个人社交节点，运行在你自己的 Cloudflare 账号里。**
->
-> 海螺节点（Hailuome）是一套面向个人和独立社区的**去中心化社交网络**方案，也是一个无需自己维护 VPS 的**自托管社交平台**：在 Cloudflare Workers 上运行 Worker A（私密写层）+ Worker B（公开读层）+ Web Worker（Static Assets 静态前端 + Owner Gateway），用 D1 / KV 保存你的帖子、关注、私信与群聊数据。它相当于一个由你掌控的**私有社交服务器**，也是可直接部署的 **Serverless 社交网络** 节点。
->
-> 所有数据都在你自己的 Cloudflare 账号里，项目创建者无法访问。
+你在自己的站点发一张照片，关注你的朋友就能在他们的海螺首页看到，直接给你留言。你们各自管理自己的站点。
 
-- **数据自主**：帖子、关注、私信、群聊等数据存在你的 Cloudflare D1 / KV 中。
-- **私信与群聊端到端加密**：私信和群聊消息内容在浏览器端加密，服务端只做转发与存储密文。
-- **读写分离**：Worker A 处理本人写入与鉴权，公网地址永不暴露；Worker B 是粉丝和其他节点唯一的公开读入口。
-- **低运维门槛**：基于 Cloudflare Workers + D1 + KV 的 Serverless 架构（Web 前端由 Web Worker Static Assets 与同名 Pages 双入口同步托管，中国大陆优先用 `pages.dev`），不需要自己维护 Linux 服务器（需要配置 GitHub 与 Cloudflare）。
-- **开源可扩展**：AGPL-3.0-only 开源，欢迎参与测试、部署与改进。
+**[开始部署](#deploy)** · [看看是否适合我](#compare) · [官方网站](https://hailuome.pages.dev/) · [下载安卓版](https://github.com/tsjworldcode/hailuo-android/releases/latest)
 
----
+海螺是开源的自托管社交网络。准备好 GitHub 和 Cloudflare 账号即可开始，无需维护 VPS。基础部署按免费套餐设计，超出额度或使用可选服务可能产生费用。
 
-## 在线体验与官网
+<p align="center">
+  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/home.png">
+    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/home.png" alt="海螺节点首页信息流 — 去中心化社交网络时间线" width="880" />
+  </a>
+</p>
 
-- **在线体验节点（5da477）**：[https://hailuo-web-5da477-67d8947e7678d16c63786f498d09.pages.dev/](https://hailuo-web-5da477-67d8947e7678d16c63786f498d09.pages.dev/)
-- **体验节点 登录名：admin123456   密码:admin123456@**
-- **安卓客户端（Android APK）**：[下载最新版 APK](https://github.com/tsjworldcode/hailuo-android/releases/latest)（Android 10 及以上，[源码](https://github.com/tsjworldcode/hailuo-android)）
-- **官方网站**：[https://ava1314.eu.org/](https://ava1314.eu.org/) / [https://hailuome.pages.dev/](https://hailuome.pages.dev/)
+<a id="compare"></a>
 
----
+## 海螺适合你吗？
 
-## 界面预览
+| 你想做什么？ | 社交平台 | 独立博客 | 海螺 |
+|---|---|---|---|
+| 开始使用 | 注册账号 | 选托管服务或自己建站 | 用 GitHub Actions 部署到自己的 Cloudflare 账号 |
+| 管理内容 | 平台代管，导出方式各异 | 取决于托管方案 | 帖子保存在自己的账号，可导出迁移 |
+| 看朋友的更新 | 关注同一平台的账号 | 常用 RSS 或邮件订阅 | 在自己的时间线看其他海螺站点的动态 |
+| 私下聊天 | 取决于平台 | 通常另用聊天工具 | 互关后可私信。私信与群聊端到端加密，服务端只做转发与存储密文 |
+
+想注册后直接使用，现成的社交平台更省事。愿意自己部署，又想在独立站点间互相关注，可以试试海螺。发现新节点依赖海螺注册中心，公开内容可能被读者另行保存。
+
+[安卓客户端源码](https://github.com/tsjworldcode/hailuo-android)（Android 10 及以上） · [备用官网](https://ava1314.eu.org/)
+
+<details>
+<summary>展开查看中英文登录界面</summary>
 
 <p align="center">
   <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/login.png">
@@ -37,17 +42,7 @@
   </a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/home.png">
-    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/home.png" alt="海螺节点首页信息流 — 去中心化社交网络时间线" width="880" />
-  </a>
-</p>
-
-<p align="center"><sub>中文登录页 / English login / 首页信息流（点击图片查看原图）</sub></p>
-
-> 截图来自实际运行的节点，界面以当前版本为准。
-
----
+</details>
 
 ## 功能一览
 
@@ -87,6 +82,8 @@ flowchart LR
 - **不是“完全没有中心化依赖”**：节点通过海螺注册中心和节点协议互联；注册中心不可用时，节点本地数据与节点间直连读取仍保留，但发现、登记等能力会受影响。
 
 ---
+
+<a id="deploy"></a>
 
 ## 快速部署（GitHub Actions）
 

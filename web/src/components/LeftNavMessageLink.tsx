@@ -41,7 +41,7 @@ export function LeftNavMessageLink({ active = false }: Props) {
         <MessageCircle size={26} strokeWidth={active ? 2.5 : 2} aria-hidden="true" />
         {count > 0 && (
           <span
-            class="absolute -right-1 -top-1 min-w-[1.1rem] rounded-full bg-rose-500 px-1 text-center text-[10px] font-bold leading-4 text-white"
+            class="absolute -right-1 -top-1 min-w-[1.1rem] rounded-full bg-danger-strong px-1 text-center text-[10px] font-bold leading-4 text-accent-contrast"
             aria-label={t('navUnreadDmAria', undefined, { count })}
           >
             {count > 99 ? '99+' : count}

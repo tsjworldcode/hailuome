@@ -267,7 +267,7 @@ export function SettingsRegistryDiagnosticsSection(): VNode {
               type="button"
               disabled={dailySyncRunning.value || logsLoading.value || manualSyncCooldownHours.value !== null}
               onClick={() => { void handleRunDailySyncNow(); }}
-              class="rounded-md bg-violet-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:bg-violet-400"
+              class="rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {dailySyncRunning.value ? t('settingsDailySyncRunning') : t('settingsDailySyncRunNow')}
             </button>
@@ -473,7 +473,7 @@ export function SettingsRegistryDiagnosticsSection(): VNode {
               type="button"
               disabled={federationProbeRunning.value || dailySyncRunning.value}
               onClick={() => { void handleFederationProbeLookup(); }}
-              class="rounded-md bg-violet-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:bg-violet-400"
+              class="rounded-full bg-accent-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-accent-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {federationProbeRunning.value
                 ? t('settingsFederationProbeRunning')
@@ -497,7 +497,7 @@ export function SettingsRegistryDiagnosticsSection(): VNode {
               type="button"
               disabled={officialPulling.value || logsLoading.value}
               onClick={() => { void handlePullOfficialFeedNow(); }}
-              class="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-emerald-400"
+              class="rounded-full bg-success-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-success-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {officialPulling.value ? t('settingsLogsPulling') : t('settingsLogsPullOfficial')}
             </button>
@@ -582,7 +582,7 @@ export function SettingsRegistryDiagnosticsSection(): VNode {
         confirmLabel={t('settingsRegistryTokenRotateDialogConfirm')}
         confirmPendingLabel={t('settingsRegistryTokenRotateDialogPending')}
         icon={<KeyRound size={20} strokeWidth={2} aria-hidden="true" />}
-        confirmClassName="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700 disabled:cursor-wait disabled:opacity-70 dark:bg-rose-500 dark:hover:bg-rose-400"
+        confirmClassName="rounded-full bg-danger-strong px-4 py-2 text-sm font-semibold text-accent-contrast shadow-sm transition hover:bg-danger-strong-hover disabled:cursor-wait disabled:opacity-70"
         onCancel={() => {
           if (!rotateRegistryTokenPending.value) registryTokenConfirmKind.value = null;
         }}

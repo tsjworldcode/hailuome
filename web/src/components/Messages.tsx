@@ -1571,7 +1571,7 @@ export function Messages() {
                   {/* 入站待处理请求数（有多少人在等我回应） */}
                   {unreadFriendRequestCount.value > 0 && (
                     <span
-                      class="absolute -right-1 -top-1 min-w-[1rem] rounded-full bg-rose-500 px-1 text-center text-[9px] font-bold leading-3.5 text-white"
+                      class="absolute -right-1 -top-1 min-w-[1rem] rounded-full bg-danger-strong px-1 text-center text-[9px] font-bold leading-3.5 text-accent-contrast"
                       data-testid="messages-contacts-unread-badge"
                       aria-label={t('friendPendingCount', undefined, {
                         count: unreadFriendRequestCount.value,
@@ -1865,7 +1865,7 @@ export function Messages() {
                             {pFailed && (
                               <button
                                 type="button"
-                                class="mt-1 inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                                class="mt-1 inline-flex items-center gap-1 rounded-full bg-danger-strong px-2.5 py-1 text-[11px] font-semibold text-accent-contrast transition hover:bg-danger-strong-hover"
                                 aria-label={t('messagesRetryAria')}
                                 onClick={() => void handleRetryDmPending(p.tempId)}
                               >
@@ -1875,7 +1875,7 @@ export function Messages() {
                             {p.status === 'expired' && (
                               <button
                                 type="button"
-                                class="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
+                                class="mt-1 inline-flex items-center gap-1 rounded-full bg-warning-strong px-2.5 py-1 text-[11px] font-semibold text-accent-contrast transition hover:bg-warning-strong-hover"
                                 onClick={() => void handleRetryDmPending(p.tempId, true)}
                               >
                                 {t('messagesResendAsNew')}
@@ -1968,7 +1968,7 @@ export function Messages() {
                       type="button"
                       class={`mb-0.5 rounded-full p-2 disabled:opacity-40 ${
                         recording
-                          ? 'bg-rose-600 text-white hover:bg-rose-500'
+                          ? 'bg-danger-strong text-accent-contrast hover:bg-danger-strong-hover'
                           : 'text-zinc-600 hover:bg-zinc-200 dark:text-zinc-300 dark:hover:bg-zinc-800'
                       }`}
                       title={recording ? t('messagesStopRecording') : t('messagesRecordVoice')}
@@ -2042,7 +2042,7 @@ export function Messages() {
         confirmLabel={t('messagesDeleteDialogConfirm')}
         confirmPendingLabel={t('messagesDeleteDialogPending')}
         icon={<Trash2 size={20} strokeWidth={2} aria-hidden="true" />}
-        confirmClassName="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700 disabled:cursor-wait disabled:opacity-70 dark:bg-rose-500 dark:hover:bg-rose-400"
+        confirmClassName="rounded-full bg-danger-strong px-4 py-2 text-sm font-semibold text-accent-contrast shadow-sm transition hover:bg-danger-strong-hover disabled:cursor-wait disabled:opacity-70"
         onCancel={() => {
           if (!deletingConversation) setDeleteConfirmOpen(false);
         }}

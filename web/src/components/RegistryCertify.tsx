@@ -258,7 +258,7 @@ export function RegistryCertify(): VNode {
           <p class="mt-2 text-sm text-amber-800 dark:text-amber-200">{t('registryCertifyNeedRegisterBody')}</p>
           <a
             href="/register"
-            class="mt-4 inline-block rounded-full bg-amber-600 px-6 py-2 text-sm font-bold text-white hover:bg-amber-700"
+            class="mt-4 inline-flex rounded-full bg-warning-strong px-6 py-2 text-sm font-bold text-accent-contrast transition hover:bg-warning-strong-hover"
           >
             {t('registryCertifyGoRegister')}
           </a>

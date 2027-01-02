@@ -746,7 +746,7 @@ export function RegistryRegister(): VNode {
                   <button
                     type="button"
                     onClick={() => startAppend(endpoint.registry_id)}
-                    class="shrink-0 rounded-full bg-amber-600 px-4 py-1.5 text-sm font-bold text-white hover:bg-amber-700"
+                    class="shrink-0 rounded-full bg-warning-strong px-4 py-1.5 text-sm font-bold text-accent-contrast transition hover:bg-warning-strong-hover"
                   >
                     {t('registryGoRegister')}
                   </button>
@@ -979,7 +979,7 @@ export function RegistryRegister(): VNode {
                       onClick={() => {
                         void handleOutboundClaim();
                       }}
-                      class="w-full rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      class="w-full rounded-full bg-success-strong px-5 py-2.5 text-sm font-bold text-accent-contrast transition hover:bg-success-strong-hover disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {outboundClaimLoading.value
                         ? t('registryOutboundClaiming')

@@ -370,7 +370,7 @@ export function Composer(): VNode {
         <p class="mt-2">{t('composerGateEndpointBody')}</p>
         <a
           href="/settings"
-          class="mt-3 inline-block rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-amber-700"
+          class="mt-3 inline-flex rounded-full bg-warning-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-warning-strong-hover"
         >
           {t('composerSettings')}
         </a>
@@ -386,7 +386,7 @@ export function Composer(): VNode {
         <p class="mt-2">{t('composerGateSessionBody')}</p>
         <button
           type="button"
-          class="mt-3 inline-block rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-amber-700"
+          class="mt-3 inline-flex rounded-full bg-warning-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-warning-strong-hover"
           onClick={clearOwnerSessionForLogin}
         >
           {t('composerReturnLogin')}

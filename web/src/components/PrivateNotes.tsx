@@ -701,7 +701,7 @@ export function PrivateNotes() {
         confirmLabel={t('privateNotesDeleteDialogConfirm')}
         confirmPendingLabel={t('privateNotesDeleteDialogPending')}
         icon={<Trash2 size={20} strokeWidth={2} aria-hidden="true" />}
-        confirmClassName="rounded-full bg-rose-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-700 disabled:cursor-wait disabled:opacity-70 dark:bg-rose-500 dark:hover:bg-rose-400"
+        confirmClassName="rounded-full bg-danger-strong px-4 py-2 text-sm font-semibold text-accent-contrast shadow-sm transition hover:bg-danger-strong-hover disabled:cursor-wait disabled:opacity-70"
         onCancel={() => {
           if (deletingId === null) setDeleteTargetId(null);
         }}

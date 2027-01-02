@@ -1,32 +1,36 @@
-# Hailuome — Self-hosted Decentralized Social Network on Cloudflare Workers
+# Hailuome · A microblog of your own
 
-**English** | [简体中文](./README.md)
+[简体中文](./README.md) · **English**
 
-> **Run your own Personal Social Node inside your Cloudflare account.**
->
-> Hailuome is a **Decentralized Social Network** and **Self-hosted Social Network** designed for individuals and independent communities. It runs as a **Serverless Social Platform** on Cloudflare Workers — Worker A (private write layer) + Worker B (public read layer) + Web Worker (Static Assets frontend + Owner Gateway) — with D1 and KV storing your posts, follows, direct messages, and group chats. No VPS to maintain; it is effectively your own **private social server** on a serverless stack.
->
-> All node data stays in your own Cloudflare account. The project maintainers cannot access it.
+Post a photo on your site. Friends who follow you from their own Hailuome sites can see it in their timelines and reply across sites.
 
-- **Data ownership**: posts, follows, direct messages, and group chats live in your Cloudflare D1 / KV.
-- **End-to-end encrypted DMs and group chats**: private message and group chat content is encrypted in the browser; the server only relays and stores ciphertext.
-- **Separated read/write layers**: Worker A handles owner writes and authentication and is never exposed publicly; Worker B is the only public read entry point for followers and other nodes.
-- **Low operational overhead**: built on Cloudflare Workers, D1, and KV (the web frontend is served by both Web Worker Static Assets and a same-named Pages dual entry; prefer `pages.dev` in mainland China). No VPS to maintain (you still configure GitHub and Cloudflare).
-- **Open source**: licensed under AGPL-3.0-only. Contributions, deployment feedback, and testing are welcome.
+**[Deploy your site](#deploy)** · [Compare options](#compare) · [Website](https://hailuome.pages.dev/en/) · [Android APK](https://github.com/tsjworldcode/hailuo-android/releases/latest)
 
----
+Hailuome is an open-source, self-hosted social network. You need GitHub and Cloudflare accounts, with no VPS to maintain. The basic setup targets the free tier. Usage limits and optional service fees apply.
 
-## Live node and official website
+<p align="center">
+  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/home.png">
+    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/home.png" alt="Hailuome home timeline — decentralized social network feed" width="880" />
+  </a>
+</p>
 
-- **Live node (5da477)**: [https://hailuo-web-5da477-67d8947e7678d16c63786f498d09.pages.dev/](https://hailuo-web-5da477-67d8947e7678d16c63786f498d09.pages.dev/)
-- **Android app (APK)**: [Download the latest APK](https://github.com/tsjworldcode/hailuo-android/releases/latest) (Android 10+; [source](https://github.com/tsjworldcode/hailuo-android))
-- **Official website**: [https://ava1314.eu.org/en/](https://ava1314.eu.org/en/) / [https://hailuome.pages.dev/](https://hailuome.pages.dev/)
+<a id="compare"></a>
 
-> The live node accepts only the original owner username and password; no public demo or guest account is offered.
+## Which setup fits you?
 
----
+| What matters to you? | Social platform | Independent blog | Hailuome |
+|---|---|---|---|
+| Getting started | Create an account | Choose a host or run your own site | Deploy to your Cloudflare account with GitHub Actions |
+| Managing posts | The platform hosts them. Export options vary. | Depends on your hosting setup | Store posts in your own account and export them when you move |
+| Following friends | Follow accounts on the platform | Often via RSS or email | Read posts from other Hailuome sites in your own timeline |
+| Private conversations | Varies by platform | Usually a separate app | End-to-end encryption for DMs between mutual followers and for group chats |
 
-## Screenshots
+For a quick signup, a hosted platform is simpler. Choose Hailuome if you want to run your own site and follow friends across nodes. Discovery relies on the Hailuome registry. Public posts can be copied by readers.
+
+[Android source](https://github.com/tsjworldcode/hailuo-android) (Android 10+) · [Alternate website](https://ava1314.eu.org/en/)
+
+<details>
+<summary>View the Chinese and English sign-in screens</summary>
 
 <p align="center">
   <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/login.png">
@@ -38,17 +42,7 @@
   </a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/tsjworldcode/hailuome/blob/main/docs/images/home.png">
-    <img src="https://raw.githubusercontent.com/tsjworldcode/hailuome/main/docs/images/home.png" alt="Hailuome home timeline — decentralized social network feed" width="880" />
-  </a>
-</p>
-
-<p align="center"><sub>Chinese login / English login / Home timeline (click an image to open the full-size screenshot)</sub></p>
-
-> These screenshots show a running node. The current interface may differ.
-
----
+</details>
 
 ## What you get
 
@@ -87,6 +81,8 @@ flowchart LR
 - **Not "zero centralization"**: nodes connect through the Hailuo Registry and the node protocol. If the registry is unavailable, local data and direct reads between known nodes still work, but registration, lookup, and other registry-dependent features are affected.
 
 ---
+
+<a id="deploy"></a>
 
 ## Quick start (GitHub Actions)
 

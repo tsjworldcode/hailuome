@@ -840,7 +840,7 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
         <p class="mt-2">{bucket.errorMsg.value}</p>
         <button
           type="button"
-          class="mt-3 rounded-md bg-rose-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-rose-700"
+          class="mt-3 rounded-full bg-danger-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-danger-strong-hover"
           onClick={() => {
             bucket.errorMsg.value = null;
             bucket.loading.value = true;
@@ -965,7 +965,7 @@ function Body({ tab, bucket, workerBUrl, publicWorkerBUrl, cachedOwnerIdentity, 
           <p class="mt-1">{bucket.loadMoreError.value}</p>
           <button
             type="button"
-            class="mt-3 rounded-md bg-amber-700 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-amber-800"
+            class="mt-3 rounded-full bg-warning-strong px-4 py-2 text-sm font-semibold text-accent-contrast transition hover:bg-warning-strong-hover"
             disabled={bucket.loadingMore.value}
             onClick={() => {
               bucket.loadMoreError.value = null;
