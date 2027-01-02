@@ -23,8 +23,6 @@
 - **安卓客户端（Android APK）**：[下载最新版 APK](https://github.com/tsjworldcode/hailuo-android/releases/latest)（Android 10 及以上，[源码](https://github.com/tsjworldcode/hailuo-android)）
 - **官方网站**：[https://ava1314.eu.org/](https://ava1314.eu.org/) / [https://hailuome.pages.dev/](https://hailuome.pages.dev/)
 
-> 在线节点仅使用原站主账号密码登录，不提供公开试用或访客账号。
-
 ---
 
 ## 界面预览
